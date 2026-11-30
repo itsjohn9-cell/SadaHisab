@@ -26,7 +26,9 @@ import {
   DEFAULT_COORDINATOR_GROUPS,
   DEFAULT_KEMATI
 } from './defaultData';
-import { convertToPKR } from '../services/fxService';
+import { convertBetweenCurrencies, convertToPKR } from '../services/fxService';
+
+export const SHEET_BASELINE_MIGRATION_KEY = 'sheet_baseline_2026_11_30_v1';
 
 export interface AppSetting {
   key: string;
@@ -81,67 +83,176 @@ export class SadaHisabDatabase extends Dexie {
 
 export const db = new SadaHisabDatabase();
 
+/**
+ * Reset all account totals, Khums snapshots, and spending logs to the deduplicated
+ * Google Sheet baseline (Totals gid=1328045165 + Khums gid=66221109), while preserving
+ * recurring monthly bills/labels (roster_items, sponsorships, coordinator_groups, merchant_rules).
+ */
+export async function resetToSheetBaseline(preserveCustomBills = true): Promise<void> {
+  await db.transaction(
+    'rw',
+    [
+      db.accounts,
+      db.transactions,
+      db.fx_rates,
+      db.khums_snapshots,
+      db.loans,
+      db.kemati_records,
+      db.roster_items,
+      db.sponsorships,
+      db.merchant_rules,
+      db.coordinator_groups,
+      db.app_settings
+    ],
+    async () => {
+      await db.transactions.clear();
+      await db.accounts.clear();
+      await db.accounts.bulkAdd(DEFAULT_ACCOUNTS);
+
+      await db.fx_rates.clear();
+      await db.fx_rates.bulkAdd(DEFAULT_FX_RATES);
+
+      await db.khums_snapshots.clear();
+      await db.khums_snapshots.bulkAdd(HISTORICAL_KHUMS_SNAPSHOTS);
+
+      await db.loans.clear();
+      if (DEFAULT_LOANS.length > 0) await db.loans.bulkAdd(DEFAULT_LOANS);
+
+      await db.kemati_records.clear();
+      if (DEFAULT_KEMATI.length > 0) await db.kemati_records.bulkAdd(DEFAULT_KEMATI);
+
+      if (!preserveCustomBills || (await db.roster_items.count()) === 0) {
+        await db.roster_items.clear();
+        await db.roster_items.bulkAdd(DEFAULT_ROSTER_ITEMS);
+      } else {
+        // Ensure every existing roster item points to a valid account ID
+        const validIds = new Set(DEFAULT_ACCOUNTS.map(a => a.id));
+        const existingRoster = await db.roster_items.toArray();
+        for (const item of existingRoster) {
+          if (!validIds.has(item.sourceAccountId)) {
+            const fallback =
+              item.currency === 'AED' ? 'adcb-aed' : item.currency === 'USD' ? 'wise-usd' : 'al-habib-pkr';
+            await db.roster_items.update(item.id, { sourceAccountId: fallback });
+          }
+        }
+        for (const item of DEFAULT_ROSTER_ITEMS) {
+          const exists = await db.roster_items.get(item.id);
+          if (!exists) await db.roster_items.add(item);
+        }
+      }
+
+      if ((await db.sponsorships.count()) === 0) {
+        await db.sponsorships.bulkAdd(DEFAULT_SPONSORSHIPS);
+      }
+      if ((await db.merchant_rules.count()) === 0) {
+        await db.merchant_rules.bulkAdd(DEFAULT_MERCHANT_RULES);
+      }
+      if ((await db.coordinator_groups.count()) === 0) {
+        await db.coordinator_groups.bulkAdd(DEFAULT_COORDINATOR_GROUPS);
+      }
+
+      await db.app_settings.put({ key: SHEET_BASELINE_MIGRATION_KEY, value: new Date().toISOString() });
+    }
+  );
+}
+
+// Add or subtract an amount in any currency to an existing account (logs an audit transaction)
+export async function adjustAccountBalance(params: {
+  accountId: string;
+  amount: number;
+  inputCurrency: string;
+  mode: 'ADD' | 'SUBTRACT' | 'SET';
+  category?: string;
+  note?: string;
+}): Promise<{ accountName: string; newBalance: number; accountCurrency: string }> {
+  const { accountId, amount, inputCurrency, mode, category = 'Balance Update', note } = params;
+  const account = await db.accounts.get(accountId);
+  if (!account) throw new Error('Account not found');
+
+  const { convertedAmount: amountInAccountCur } = await convertBetweenCurrencies(
+    Math.abs(amount),
+    inputCurrency,
+    account.currency
+  );
+
+  if (mode === 'SET') {
+    const txs = await db.transactions.toArray();
+    let txDelta = 0;
+    for (const tx of txs) {
+      if (tx.sourceAccountId === account.id && ['EXPENSE', 'CREDIT_CARD_PAYMENT', 'RECONCILIATION_ADJUSTMENT', 'TRANSFER', 'CREDIT_CARD_SWIPE'].includes(tx.type)) {
+        txDelta -= Number(tx.amount || 0);
+      }
+      if (tx.destinationAccountId === account.id && ['TRANSFER', 'INCOME', 'CREDIT_CARD_PAYMENT', 'RECONCILIATION_ADJUSTMENT'].includes(tx.type)) {
+        txDelta += Number(tx.amount || 0);
+      }
+    }
+    const targetInitial = Math.round((amountInAccountCur - txDelta) * 100) / 100;
+    await db.accounts.update(account.id, {
+      initialBalance: targetInitial,
+      currentBalance: Math.round(amountInAccountCur * 100) / 100,
+      updatedAt: new Date().toISOString()
+    });
+    return {
+      accountName: account.name,
+      newBalance: Math.round(amountInAccountCur * 100) / 100,
+      accountCurrency: account.currency
+    };
+  }
+
+  const [{ amountPKR }, { rate: crossRate }] = await Promise.all([
+    convertToPKR(Math.abs(amount), inputCurrency),
+    convertBetweenCurrencies(1, inputCurrency, account.currency)
+  ]);
+
+  const isAdd = mode === 'ADD';
+  const tx: Transaction = {
+    id: `bal-${Date.now()}`,
+    date: new Date().toISOString().split('T')[0],
+    type: isAdd ? 'INCOME' : 'EXPENSE',
+    amount: amountInAccountCur,
+    currency: account.currency,
+    convertedAmountPKR: amountPKR,
+    fxRateUsed: crossRate,
+    category,
+    merchantOrRecipient: note?.trim() || `${isAdd ? 'Added' : 'Subtracted'} ${amount} ${inputCurrency}`,
+    sourceAccountId: isAdd ? undefined : account.id,
+    destinationAccountId: isAdd ? account.id : undefined,
+    description: note?.trim() || `Quick balance update (${amount} ${inputCurrency})`,
+    status: 'CONFIRMED',
+    sourceChannel: 'MANUAL',
+    createdAt: new Date().toISOString()
+  };
+
+  await db.transactions.add(tx);
+  await recalculateAllAccountBalances();
+  const updated = await db.accounts.get(account.id);
+  return {
+    accountName: account.name,
+    newBalance: updated?.currentBalance ?? amountInAccountCur,
+    accountCurrency: account.currency
+  };
+}
+
 // Seed initial default accounts, FX rates, historical snapshots, merchant rules, roster items and loans
 export async function initializeDatabase() {
-  const accountCount = await db.accounts.count();
-  if (accountCount === 0) {
-    await db.accounts.bulkAdd(DEFAULT_ACCOUNTS);
+  const migrationDone = await db.app_settings.get(SHEET_BASELINE_MIGRATION_KEY);
+  if (!migrationDone) {
+    await resetToSheetBaseline(true);
   } else {
-    // Add any newly configured accounts that are missing
-    for (const acc of DEFAULT_ACCOUNTS) {
-      const exists = await db.accounts.get(acc.id);
-      if (!exists) {
-        await db.accounts.add(acc);
-      }
+    const accountCount = await db.accounts.count();
+    if (accountCount === 0) {
+      await db.accounts.bulkAdd(DEFAULT_ACCOUNTS);
     }
-  }
 
-  const fxCount = await db.fx_rates.count();
-  if (fxCount === 0) {
-    await db.fx_rates.bulkAdd(DEFAULT_FX_RATES);
-  }
-
-  const khumsCount = await db.khums_snapshots.count();
-  if (khumsCount === 0) {
-    await db.khums_snapshots.bulkAdd(HISTORICAL_KHUMS_SNAPSHOTS);
-  }
-
-  const sponsCount = await db.sponsorships.count();
-  if (sponsCount === 0) {
-    await db.sponsorships.bulkAdd(DEFAULT_SPONSORSHIPS);
-  }
-
-  const rulesCount = await db.merchant_rules.count();
-  if (rulesCount === 0) {
-    await db.merchant_rules.bulkAdd(DEFAULT_MERCHANT_RULES);
-  }
-
-  const rosterCount = await db.roster_items.count();
-  if (rosterCount === 0) {
-    await db.roster_items.bulkAdd(DEFAULT_ROSTER_ITEMS);
-  } else {
-    // Merge new roster items if missing
-    for (const item of DEFAULT_ROSTER_ITEMS) {
-      const exists = await db.roster_items.get(item.id);
-      if (!exists) {
-        await db.roster_items.add(item);
-      }
+    const fxCount = await db.fx_rates.count();
+    if (fxCount === 0) {
+      await db.fx_rates.bulkAdd(DEFAULT_FX_RATES);
     }
-  }
 
-  const loansCount = await db.loans.count();
-  if (loansCount === 0) {
-    await db.loans.bulkAdd(DEFAULT_LOANS);
-  }
-
-  const coordCount = await db.coordinator_groups.count();
-  if (coordCount === 0) {
-    await db.coordinator_groups.bulkAdd(DEFAULT_COORDINATOR_GROUPS);
-  }
-
-  const kematiCount = await db.kemati_records.count();
-  if (kematiCount === 0) {
-    await db.kemati_records.bulkAdd(DEFAULT_KEMATI);
+    const khumsCount = await db.khums_snapshots.count();
+    if (khumsCount === 0) {
+      await db.khums_snapshots.bulkAdd(HISTORICAL_KHUMS_SNAPSHOTS);
+    }
   }
 
   // Initialize blocked OTP counter & settings

@@ -9,8 +9,8 @@ import { Transaction, Account, Sponsorship, LoanRecord, KhumsSnapshot, Currency,
 import { checkExactDuplicate, checkFuzzyDuplicate } from './deduplicationEngine';
 import { convertToPKR } from './fxService';
 
-export const DEFAULT_SHEET_ID = '1UybhQ6dyrudvKTqgGF7yXy2Y8m6XILTNRJus5r-leUQ';
-export const DEFAULT_SHEET_URL = `https://docs.google.com/spreadsheets/d/${DEFAULT_SHEET_ID}/edit`;
+export const DEFAULT_SHEET_ID = '1Bh1hquZWW1DiM-exX4cjl5o3JzJbUw4e2J_YoEpmRS4';
+export const DEFAULT_SHEET_URL = `https://docs.google.com/spreadsheets/d/${DEFAULT_SHEET_ID}/edit?gid=1328045165#gid=1328045165`;
 export const DEFAULT_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzeslSOrs58SfuOfgrIM43mmJH-OA4ufBtcHMs-dBuJIMn1s9FkwRoCp23_IiV7VWbiHg/exec';
 
 export interface GoogleSheetSyncConfig {
@@ -970,7 +970,7 @@ function mapAccountNameToId(name: string, accounts: Account[], currency: Currenc
 /**
  * Simple CSV parser helper
  */
-function parseCSVToArray(text: string): string[][] {
+export function parseCSVToArray(text: string): string[][] {
   const lines = text.split(/\r?\n/).filter(line => line.trim().length > 0);
   return lines.map(line => {
     const result = [];
@@ -990,4 +990,61 @@ function parseCSVToArray(text: string): string[][] {
     result.push(cur.trim());
     return result;
   });
+}
+
+/**
+ * Import account balances directly from an exported Google Sheet `Totals` tab CSV.
+ * Deduplicates identical rows (e.g. duplicate Paypal / Shares rows) and updates balances.
+ */
+export async function importTotalsCsvText(csvText: string): Promise<{ updatedCount: number; skippedDuplicates: number }> {
+  const rows = parseCSVToArray(csvText);
+  const headerIdx = rows.findIndex(r =>
+    r.some(c => c.toLowerCase().includes('income') && c.toLowerCase().includes('destination')) &&
+    r.some(c => c.toLowerCase() === 'currency')
+  );
+  if (headerIdx === -1) {
+    throw new Error('Could not find "Income Destination" and "Currency" columns in CSV.');
+  }
+
+  const header = rows[headerIdx].map(c => c.toLowerCase());
+  const nameCol = header.findIndex(c => c.includes('destination'));
+  const curCol = header.findIndex(c => c === 'currency');
+  const actualCol = header.findIndex(c => c.includes('total (actual)'));
+
+  const accounts = await db.accounts.toArray();
+  const seen = new Set<string>();
+  let updatedCount = 0;
+  let skippedDuplicates = 0;
+
+  for (let i = headerIdx + 1; i < rows.length; i++) {
+    const row = rows[i];
+    const rawName = (row[nameCol] || '').replace(/\s+/g, ' ').trim();
+    if (!rawName) continue;
+    const rawCur = (row[curCol] || 'PKR').trim().toUpperCase();
+    const rawVal = (row[actualCol] || '0').replace(/,/g, '');
+    const match = rawVal.match(/-?[0-9]+(?:\.[0-9]+)?/);
+    const balance = match ? parseFloat(match[0]) : 0;
+
+    const dedupeKey = `${rawName.toLowerCase()}|${rawCur}|${balance}`;
+    if (seen.has(dedupeKey)) {
+      skippedDuplicates++;
+      continue;
+    }
+    seen.add(dedupeKey);
+
+    const existing = accounts.find(
+      a => a.name.toLowerCase() === rawName.toLowerCase() && a.currency.toUpperCase() === rawCur
+    );
+    if (existing) {
+      await db.accounts.update(existing.id, {
+        initialBalance: balance,
+        currentBalance: balance,
+        updatedAt: new Date().toISOString()
+      });
+      updatedCount++;
+    }
+  }
+
+  await recalculateAllAccountBalances();
+  return { updatedCount, skippedDuplicates };
 }

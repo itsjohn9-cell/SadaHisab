@@ -28,17 +28,20 @@ import {
   Shield,
   FileText
 } from 'lucide-react';
-import { db } from '../db/db';
+import { db, resetToSheetBaseline } from '../db/db';
+import { importTotalsCsvText } from '../services/googleSheetSync';
 import { Transaction } from '../types';
 import { TimeMachineCard } from './TimeMachineCard';
 import { generateExecutiveHtmlDossier } from '../services/exportExecutiveReport';
 
 interface ImportExportViewProps {
   onRefreshData: () => void;
+  onOpenGoogleSheetModal?: () => void;
 }
 
 export const ImportExportView: React.FC<ImportExportViewProps> = ({
-  onRefreshData
+  onRefreshData,
+  onOpenGoogleSheetModal
 }) => {
   const [isProcessing, setIsProcessing] = useState(false);
   const [healingSummary, setHealingSummary] = useState<ExcelHealingSummary | null>(null);
@@ -82,8 +85,40 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
       return;
     }
 
+    if (file.name.endsWith('.json')) {
+      const text = await file.text();
+      const res = await restoreJSONBackup(text);
+      if (res.success) {
+        setSuccessMessage('JSON backup restored successfully!');
+        setTimeout(() => setSuccessMessage(null), 5000);
+        onRefreshData();
+      } else {
+        setErrorMessage(res.message);
+      }
+      return;
+    }
+
+    if (file.name.endsWith('.csv')) {
+      try {
+        setIsProcessing(true);
+        setErrorMessage(null);
+        const text = await file.text();
+        const res = await importTotalsCsvText(text);
+        setSuccessMessage(
+          `Updated ${res.updatedCount} accounts from Totals CSV (${res.skippedDuplicates} duplicates skipped).`
+        );
+        setTimeout(() => setSuccessMessage(null), 6000);
+        onRefreshData();
+      } catch (err: any) {
+        setErrorMessage(`CSV import error: ${err.message}`);
+      } finally {
+        setIsProcessing(false);
+      }
+      return;
+    }
+
     if (!file.name.endsWith('.xlsx') && !file.name.endsWith('.xls')) {
-      setErrorMessage('Please upload a valid Excel (.xlsx / .xls) workbook or an encrypted .sadavault / .khumsvault file.');
+      setErrorMessage('Please upload an Excel (.xlsx/.xls), Totals (.csv), JSON (.json), or encrypted (.khumsvault) file.');
       return;
     }
 
@@ -276,22 +311,31 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center space-x-2">
-            <button
-              onClick={() => setShowEncryptModal(true)}
-              className="flex items-center space-x-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-md shadow-emerald-950/40 transition"
-            >
-              <Lock className="h-4 w-4" />
-              <span>Export .khumsvault</span>
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenGoogleSheetModal && (
+              <button
+                onClick={onOpenGoogleSheetModal}
+                className="flex items-center space-x-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-md transition"
+              >
+                <FileSpreadsheet className="h-4 w-4" />
+                <span>Google Sheet Sync</span>
+              </button>
+            )}
 
             <button
-              onClick={handleRunSimulation}
-              disabled={isProcessing}
-              className="flex items-center space-x-1.5 px-3.5 py-2 bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/40 rounded-xl text-xs font-semibold transition"
+              onClick={async () => {
+                if (!confirm('Reset all account balances, transactions, and Khums to your Google Sheet baseline (keeping your monthly bills/labels)?')) {
+                  return;
+                }
+                await resetToSheetBaseline(true);
+                onRefreshData();
+                setSuccessMessage('Reset complete: Totals & Khums synced to Sheet baseline; monthly bills kept.');
+                setTimeout(() => setSuccessMessage(null), 5000);
+              }}
+              className="flex items-center space-x-1.5 px-3.5 py-2 bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/40 rounded-xl text-xs font-semibold transition"
             >
-              <Sparkles className="h-4 w-4 text-indigo-400" />
-              <span>Simulate Excel Import</span>
+              <RotateCcw className="h-4 w-4 text-amber-400" />
+              <span>Reset to Sheet Baseline</span>
             </button>
           </div>
         </div>
@@ -329,23 +373,34 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
       >
         <UploadCloud className="h-12 w-12 mx-auto text-emerald-400 mb-3 animate-pulse" />
         <h4 className="text-base font-bold text-white">
-          Drop your Excel workbook or .khumsvault file here
+          Drop your Excel, Totals CSV, JSON, or .khumsvault file here
         </h4>
         <p className="text-xs text-slate-400 mt-1 max-w-md mx-auto">
-          Supports 11-sheet workbook formats (.xlsx / .xls) and passphrase-protected AES-256 (.khumsvault) archives.
+          Supports Excel (.xlsx/.xls), exported Google Sheet Totals (.csv), readable JSON (.json), and encrypted (.khumsvault) backups.
         </p>
 
-        <div className="flex items-center justify-center space-x-3 mt-5">
+        <div className="flex flex-wrap items-center justify-center gap-2.5 mt-5">
           <label className="inline-flex items-center space-x-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-lg shadow-emerald-950/40 cursor-pointer transition">
             <FileSpreadsheet className="h-4 w-4" />
-            <span>Select Excel (.xlsx)</span>
+            <span>Import Excel / Totals CSV</span>
             <input
               type="file"
-              accept=".xlsx, .xls"
+              accept=".xlsx,.xls,.csv"
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (file) handleFileUpload(file);
               }}
+              className="hidden"
+            />
+          </label>
+
+          <label className="inline-flex items-center space-x-2 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 rounded-xl text-xs font-semibold shadow-md cursor-pointer transition">
+            <FileJson className="h-4 w-4" />
+            <span>Restore JSON</span>
+            <input
+              type="file"
+              accept=".json"
+              onChange={handleRestoreJSON}
               className="hidden"
             />
           </label>

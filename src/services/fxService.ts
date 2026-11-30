@@ -2,12 +2,34 @@ import { db } from '../db/db';
 import { Currency, FXRate, FXValuationMode } from '../types';
 import { DEFAULT_FX_RATES } from '../db/defaultData';
 
+const EXTRA_FX_CACHE_KEY = 'sada_fx_all_pkr_map';
+
+const FALLBACK_PKR_RATES: Record<string, number> = {
+  PKR: 1.0,
+  USD: 276.41,
+  AED: 75.25,
+  GBP: 360.48,
+  SAR: 73.66,
+  MYR: 66.99,
+  IQD: 0.1824,
+  KWD: 901.5,
+  EUR: 291.2,
+};
+
 export function getFXValuationMode(): FXValuationMode {
   return (localStorage.getItem('sada_fx_mode') as FXValuationMode) || 'CONSERVATIVE_SPREAD';
 }
 
 export function setFXValuationMode(mode: FXValuationMode): void {
   localStorage.setItem('sada_fx_mode', mode);
+}
+
+function getExtraRateMap(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(EXTRA_FX_CACHE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  return {};
 }
 
 export async function getAllFXRates(): Promise<FXRate[]> {
@@ -18,37 +40,98 @@ export async function getAllFXRates(): Promise<FXRate[]> {
   return rates;
 }
 
+export function getSyncFXRate(
+  currency: Currency,
+  fxRates: FXRate[],
+  modeOverride?: FXValuationMode
+): number {
+  const code = String(currency || 'PKR').toUpperCase();
+  if (code === 'PKR') return 1.0;
+
+  const mode = modeOverride || getFXValuationMode();
+  const rateData = fxRates.find(r => r.currency === code) || DEFAULT_FX_RATES.find(r => r.currency === code);
+  if (rateData) {
+    if (mode === 'LIVE_MID_MARKET') return rateData.liveRate || rateData.effectiveRate;
+    if (mode === 'FIXED_SNAPSHOT') return rateData.snapshotRate || rateData.effectiveRate;
+    return rateData.effectiveRate;
+  }
+
+  const cached = getExtraRateMap();
+  if (cached[code]) return cached[code];
+  return FALLBACK_PKR_RATES[code] || 1.0;
+}
+
+export function convertCurrencySync(
+  amount: number,
+  fromCurrency: Currency,
+  toCurrency: Currency,
+  fxRates: FXRate[],
+  modeOverride?: FXValuationMode
+): number {
+  const fromCode = String(fromCurrency || 'PKR').toUpperCase();
+  const toCode = String(toCurrency || 'PKR').toUpperCase();
+  if (fromCode === toCode) return Math.round(amount * 100) / 100;
+
+  const fromPKR = getSyncFXRate(fromCode, fxRates, modeOverride);
+  const toPKR = getSyncFXRate(toCode, fxRates, modeOverride);
+  if (toPKR <= 0) return 0;
+  return Math.round(((amount * fromPKR) / toPKR) * 100) / 100;
+}
+
 export async function getFXRateFor(currency: Currency, modeOverride?: FXValuationMode): Promise<number> {
-  if (currency === 'PKR') return 1.0;
+  const code = String(currency || 'PKR').toUpperCase();
+  if (code === 'PKR') return 1.0;
   const mode = modeOverride || getFXValuationMode();
 
-  const rateRecord = await db.fx_rates.get(currency);
-  const rateData = rateRecord || DEFAULT_FX_RATES.find(r => r.currency === currency);
+  const rateRecord = await db.fx_rates.get(code);
+  const rateData = rateRecord || DEFAULT_FX_RATES.find(r => r.currency === code);
 
-  if (!rateData) return 1.0;
+  if (rateData) {
+    if (mode === 'LIVE_MID_MARKET') {
+      return rateData.liveRate || rateData.effectiveRate;
+    }
+    if (mode === 'FIXED_SNAPSHOT') {
+      return rateData.snapshotRate || rateData.effectiveRate;
+    }
+    return rateData.effectiveRate;
+  }
 
-  if (mode === 'LIVE_MID_MARKET') {
-    return rateData.liveRate || rateData.effectiveRate;
-  }
-  if (mode === 'FIXED_SNAPSHOT') {
-    return rateData.snapshotRate || rateData.effectiveRate;
-  }
-  // Default: CONSERVATIVE_SPREAD (Live Rate - 1 PKR Spread)
-  return rateData.effectiveRate;
+  const cached = getExtraRateMap();
+  if (cached[code]) return cached[code];
+  return FALLBACK_PKR_RATES[code] || 1.0;
 }
 
 export async function convertToPKR(
-  amount: number, 
-  currency: Currency, 
+  amount: number,
+  currency: Currency,
   modeOverride?: FXValuationMode
 ): Promise<{ amountPKR: number; fxRate: number }> {
-  if (currency === 'PKR') {
+  const code = String(currency || 'PKR').toUpperCase();
+  if (code === 'PKR') {
     return { amountPKR: amount, fxRate: 1.0 };
   }
-  const rate = await getFXRateFor(currency, modeOverride);
+  const rate = await getFXRateFor(code, modeOverride);
   return {
     amountPKR: Math.round(amount * rate * 100) / 100,
     fxRate: rate
+  };
+}
+
+export async function convertBetweenCurrencies(
+  amount: number,
+  fromCurrency: Currency,
+  toCurrency: Currency,
+  modeOverride?: FXValuationMode
+): Promise<{ convertedAmount: number; rate: number }> {
+  const fromCode = String(fromCurrency || 'PKR').toUpperCase();
+  const toCode = String(toCurrency || 'PKR').toUpperCase();
+  if (fromCode === toCode) return { convertedAmount: amount, rate: 1.0 };
+  const fromRate = await getFXRateFor(fromCode, modeOverride);
+  const toRate = await getFXRateFor(toCode, modeOverride);
+  const crossRate = toRate > 0 ? fromRate / toRate : 1.0;
+  return {
+    convertedAmount: Math.round(amount * crossRate * 100) / 100,
+    rate: Math.round(crossRate * 10000) / 10000
   };
 }
 
@@ -65,6 +148,19 @@ export async function updateSnapshotRate(currency: Currency, snapshotRate: numbe
   }
 }
 
+export function getSupportedEntryCurrencies(): string[] {
+  const extra = Object.keys(getExtraRateMap());
+  const base = ['PKR', 'AED', 'USD', 'GBP', 'SAR', 'MYR', 'IQD', 'KWD', 'EUR'];
+  return Array.from(new Set([...base, ...extra])).sort((a, b) => {
+    const idxA = base.indexOf(a);
+    const idxB = base.indexOf(b);
+    if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+    if (idxA !== -1) return -1;
+    if (idxB !== -1) return 1;
+    return a.localeCompare(b);
+  });
+}
+
 export async function fetchLiveFXRates(): Promise<{ success: boolean; message: string; rates?: FXRate[] }> {
   try {
     const res = await fetch('https://open.er-api.com/v6/latest/USD');
@@ -77,15 +173,26 @@ export async function fetchLiveFXRates(): Promise<{ success: boolean; message: s
       throw new Error('Invalid FX API response structure');
     }
 
-    const pkrPerUSD = data.rates.PKR; // e.g. 278.4
+    const pkrPerUSD = data.rates.PKR;
+
+    // Cache all world currencies in PKR so user can convert/add in any currency
+    const allPkrMap: Record<string, number> = { PKR: 1.0 };
+    for (const [code, perUsd] of Object.entries(data.rates as Record<string, number>)) {
+      if (typeof perUsd === 'number' && perUsd > 0) {
+        allPkrMap[code] = Math.round((pkrPerUSD / perUsd) * 10000) / 10000;
+      }
+    }
+    localStorage.setItem(EXTRA_FX_CACHE_KEY, JSON.stringify(allPkrMap));
 
     const currenciesToUpdate: Array<{ currency: Currency; defaultSpread: number; defaultSnapshot: number }> = [
       { currency: 'USD', defaultSpread: -1.0, defaultSnapshot: 278.0 },
       { currency: 'AED', defaultSpread: -1.0, defaultSnapshot: 75.5 },
       { currency: 'SAR', defaultSpread: -1.0, defaultSnapshot: 74.0 },
-      { currency: 'GBP', defaultSpread: -1.0, defaultSnapshot: 350.0 },
-      { currency: 'MYR', defaultSpread: -1.0, defaultSnapshot: 58.0 },
-      { currency: 'IQD', defaultSpread: -0.01, defaultSnapshot: 0.20 }
+      { currency: 'GBP', defaultSpread: -1.0, defaultSnapshot: 360.0 },
+      { currency: 'MYR', defaultSpread: -0.5, defaultSnapshot: 67.0 },
+      { currency: 'IQD', defaultSpread: -0.002, defaultSnapshot: 0.18 },
+      { currency: 'KWD', defaultSpread: -1.0, defaultSnapshot: 901.5 },
+      { currency: 'EUR', defaultSpread: -1.0, defaultSnapshot: 291.2 }
     ];
 
     const updatedRates: FXRate[] = [];
@@ -94,8 +201,8 @@ export async function fetchLiveFXRates(): Promise<{ success: boolean; message: s
       const curRateAgainstUSD = data.rates[item.currency];
       if (curRateAgainstUSD) {
         const liveRatePKR = pkrPerUSD / curRateAgainstUSD;
-        const roundedLive = Math.round(liveRatePKR * 100) / 100;
-        const effective = Math.round((roundedLive + item.defaultSpread) * 100) / 100;
+        const roundedLive = Math.round(liveRatePKR * 10000) / 10000;
+        const effective = Math.round((roundedLive + item.defaultSpread) * 10000) / 10000;
 
         const existing = await db.fx_rates.get(item.currency);
         const snapshot = existing?.snapshotRate || item.defaultSnapshot;
@@ -115,7 +222,6 @@ export async function fetchLiveFXRates(): Promise<{ success: boolean; message: s
       }
     }
 
-    // Keep PKR as 1.0
     await db.fx_rates.put({
       currency: 'PKR',
       baseCurrency: 'PKR',
@@ -128,14 +234,14 @@ export async function fetchLiveFXRates(): Promise<{ success: boolean; message: s
 
     return {
       success: true,
-      message: `Updated exchange rates across all 3 valuation modes (Conservative -1 PKR, Live Mid-Market & Snapshot).`,
+      message: 'Updated live FX rates across all currencies.',
       rates: updatedRates
     };
   } catch (err: any) {
     console.warn('Live FX fetch failed or offline, falling back to cached/default rates:', err);
     return {
       success: false,
-      message: `Offline/Error: Using offline fallback rates (USD=276.53, AED=75.31, etc.). Details: ${err.message}`
+      message: `Offline/Error: Using cached sheet rates. Details: ${err.message}`
     };
   }
 }

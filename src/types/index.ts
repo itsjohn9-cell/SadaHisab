@@ -7,9 +7,12 @@ export type AccountType =
   | 'PRIZE_BOND' 
   | 'CREDIT_CARD' 
   | 'CUSTODIAL' 
-  | 'FOREIGN_CASH';
+  | 'FOREIGN_CASH'
+  | 'LOAN_RECEIVABLE'
+  | 'INVESTMENT';
 
-export type Currency = 'PKR' | 'AED' | 'USD' | 'GBP' | 'SAR' | 'MYR' | 'IQD';
+export type DisplayCurrency = 'PKR' | 'AED' | 'USD';
+export type Currency = 'PKR' | 'AED' | 'USD' | 'GBP' | 'SAR' | 'MYR' | 'IQD' | 'KWD' | 'EUR' | string;
 
 export type AccountCountry = 'PK' | 'AE' | 'INTL';
 
@@ -107,7 +110,8 @@ export interface KhumsSnapshot {
   totalSavingsPKR: number;
   unusedConsumables20PctPKR: number; // Consumables / perfumes
   newUnusedItems25PctPKR: number; // Unused items
-  loansGivenReceivablesPKR: number; // e.g. 328,369 family loan
+  householdLeftPKR?: number; // Household leftover items included in Khums sheet
+  loansGivenReceivablesPKR: number; // Separate receivables added if not in Totals
   kematiLockedEquityPKR?: number; // Accumulated committee savings
   wifeAndCustodialSubtractPKR: number; // Excluded custodial cash
   pendingLiabilitiesCCSubtractPKR: number; // CC / loans taken
@@ -115,7 +119,8 @@ export interface KhumsSnapshot {
   netKhumsableAmountPKR: number;
   khumsCalculated20PctPKR: number;
   extraVoluntaryPKR: number;
-  khumsPaidPKR: number;
+  khumsPayablePKR?: number; // Total obligation = 20% + extraVoluntary
+  khumsPaidPKR: number; // Actual payments made toward this year's Khums
   totalLiquidAssetsPKR?: number;
   consumablesValuePKR?: number;
   newGoodsValuePKR?: number;
@@ -123,7 +128,6 @@ export interface KhumsSnapshot {
   custodialDeductionsPKR?: number;
   creditCardLiabilitiesPKR?: number;
   previousPurifiedCapitalPKR?: number;
-  khumsPayablePKR?: number;
   sahmImamPKR?: number;
   sahmSadatPKR?: number;
   isLocked: boolean;

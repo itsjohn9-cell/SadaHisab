@@ -1,0 +1,186 @@
+import React from 'react';
+import {
+  ClipboardPaste,
+  ScanLine,
+  Mic,
+  Users,
+  Calendar,
+  FileText,
+  HandCoins,
+  Wrench,
+  ShieldCheck,
+  Sliders,
+  AlertCircle,
+  Power,
+  ChevronRight
+} from 'lucide-react';
+import {
+  FeatureRegistryState,
+  OPTIONAL_FEATURES,
+  OptionalFeatureKey,
+  getUnusedEnabledFeatures
+} from '../services/featureFlags';
+import { NavTabType } from './Navbar';
+
+interface MoreFeaturesViewProps {
+  featureState: FeatureRegistryState;
+  onToggleFeature: (key: OptionalFeatureKey, enabled: boolean) => void;
+  onDismissUnusedNudge: (key: OptionalFeatureKey) => void;
+  onLaunchFeature: (key: OptionalFeatureKey, targetTab?: NavTabType) => void;
+  needsReviewCount: number;
+}
+
+export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({
+  featureState,
+  onToggleFeature,
+  onDismissUnusedNudge,
+  onLaunchFeature,
+  needsReviewCount
+}) => {
+  const unusedOver30Days = getUnusedEnabledFeatures(featureState);
+
+  const featureActionMap: Record<OptionalFeatureKey, { icon: React.ReactNode; tab?: NavTabType }> = {
+    sms_paste: { icon: <ClipboardPaste className="h-5 w-5 text-emerald-400" /> },
+    bill_scanner: { icon: <ScanLine className="h-5 w-5 text-teal-400" /> },
+    voice_logger: { icon: <Mic className="h-5 w-5 text-rose-400" /> },
+    coordinators: { icon: <Users className="h-5 w-5 text-cyan-400" />, tab: 'coordinators' },
+    reminders: { icon: <Calendar className="h-5 w-5 text-teal-400" />, tab: 'reminders' },
+    reports: { icon: <FileText className="h-5 w-5 text-amber-400" />, tab: 'reports' },
+    loans: { icon: <HandCoins className="h-5 w-5 text-indigo-400" />, tab: 'loans' },
+    reconcile: { icon: <Wrench className="h-5 w-5 text-amber-400" />, tab: 'reconcile' },
+    healer: { icon: <ShieldCheck className="h-5 w-5 text-amber-300" />, tab: 'healer' },
+    studio: { icon: <Sliders className="h-5 w-5 text-indigo-400" />, tab: 'studio' }
+  };
+
+  const enabledFeatures = OPTIONAL_FEATURES.filter(f => featureState[f.key]?.enabled);
+
+  return (
+    <div className="space-y-6">
+      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5">
+        <h3 className="text-lg font-bold text-white">More Tools & Feature Settings</h3>
+        <p className="text-xs text-slate-400 mt-1">
+          Advanced tools are tucked away here so Home stays simple. Turn off anything you don&apos;t use.
+        </p>
+      </div>
+
+      {/* 30-Day Unused Feature Nudge */}
+      {unusedOver30Days.length > 0 && (
+        <div className="bg-amber-950/60 border border-amber-700/60 rounded-2xl p-4 space-y-2">
+          <div className="flex items-center space-x-2 text-xs font-bold text-amber-200">
+            <AlertCircle className="h-4 w-4 text-amber-400" />
+            <span>Unused for 30+ Days — Simplify Your App?</span>
+          </div>
+          <div className="space-y-2">
+            {unusedOver30Days.map(item => (
+              <div
+                key={item.key}
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-950/70 border border-amber-800/40 rounded-xl p-3 text-xs"
+              >
+                <span className="text-slate-200">
+                  <strong>{item.label}</strong> hasn&apos;t been used in over 30 days.
+                </span>
+                <div className="flex items-center space-x-2 shrink-0">
+                  <button
+                    onClick={() => onToggleFeature(item.key, false)}
+                    className="px-3 py-1 bg-amber-600 hover:bg-amber-500 text-white rounded-lg font-bold"
+                  >
+                    Turn Off
+                  </button>
+                  <button
+                    onClick={() => onDismissUnusedNudge(item.key)}
+                    className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg"
+                  >
+                    Keep
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Active Tools Quick Launcher */}
+      <div className="space-y-3">
+        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+          Enabled Tools ({enabledFeatures.length})
+        </h4>
+        {enabledFeatures.length === 0 ? (
+          <div className="p-6 bg-slate-900/60 border border-slate-800 rounded-2xl text-center text-xs text-slate-400">
+            All optional tools are turned off. Toggle any tool below whenever you need it.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {enabledFeatures.map(f => {
+              const info = featureActionMap[f.key];
+              return (
+                <button
+                  key={f.key}
+                  onClick={() => onLaunchFeature(f.key, info.tab)}
+                  className="p-4 bg-slate-900/90 hover:bg-slate-800/80 border border-slate-800 rounded-2xl text-left flex items-center justify-between transition group"
+                >
+                  <div className="flex items-start space-x-3">
+                    <div className="p-2 rounded-xl bg-slate-950 border border-slate-800 shrink-0">
+                      {info.icon}
+                    </div>
+                    <div>
+                      <div className="text-sm font-bold text-white flex items-center space-x-2">
+                        <span>{f.label}</span>
+                        {f.key === 'healer' && needsReviewCount > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                            {needsReviewCount}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-400 mt-0.5">{f.description}</p>
+                    </div>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-slate-500 group-hover:text-white shrink-0 ml-2" />
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Feature Toggles */}
+      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-3">
+        <div className="flex items-center space-x-2 border-b border-slate-800 pb-3">
+          <Power className="h-4 w-4 text-emerald-400" />
+          <h4 className="text-sm font-bold text-white">Feature Toggles (Auto-checked every 30 days)</h4>
+        </div>
+        <div className="divide-y divide-slate-800/60">
+          {OPTIONAL_FEATURES.map(f => {
+            const rec = featureState[f.key];
+            const enabled = Boolean(rec?.enabled);
+            return (
+              <div key={f.key} className="py-3 flex items-center justify-between gap-4">
+                <div>
+                  <div className="text-xs font-bold text-white">{f.label}</div>
+                  <div className="text-[11px] text-slate-400">
+                    {f.description}
+                    {rec?.lastUsedAt && (
+                      <span className="ml-2 text-slate-500">
+                        &bull; Last used {new Date(rec.lastUsedAt).toLocaleDateString()}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onToggleFeature(f.key, !enabled)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition shrink-0 ${
+                    enabled
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-slate-800 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {enabled ? 'ON' : 'OFF'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};

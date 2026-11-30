@@ -22,6 +22,10 @@ export function formatCurrency(amount: number, currency: Currency = 'PKR'): stri
       return `RM ${formatted}`;
     case 'IQD':
       return `IQD ${formatted}`;
+    case 'KWD':
+      return `KWD ${formatted}`;
+    case 'EUR':
+      return `€${formatted}`;
     default:
       return `${currency} ${formatted}`;
   }

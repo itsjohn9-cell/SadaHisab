@@ -1,19 +1,24 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Account, 
-  Currency, 
-  TransactionType, 
-  Transaction, 
-  FXRate 
+import {
+  Account,
+  Currency,
+  TransactionType,
+  Transaction,
+  FXRate
 } from '../types';
-import { 
-  extractPakistaniPhone, 
-  extractPaymentChannel 
+import {
+  extractPakistaniPhone,
+  extractPaymentChannel
 } from '../services/excelHealer';
-import { convertToPKR } from '../services/fxService';
+import {
+  convertBetweenCurrencies,
+  convertToPKR,
+  getSupportedEntryCurrencies
+} from '../services/fxService';
 import { formatCurrency } from '../utils/formatters';
 import { db, recalculateAllAccountBalances } from '../db/db';
-import { X, ArrowRight, Sparkles, Phone, CreditCard } from 'lucide-react';
+import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
+import { X, Phone, CreditCard } from 'lucide-react';
 
 interface TransactionModalProps {
   isOpen: boolean;
@@ -27,7 +32,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   isOpen,
   onClose,
   accounts,
-  fxRates,
   onSuccess
 }) => {
   const [type, setType] = useState<TransactionType>('EXPENSE');
@@ -35,7 +39,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [currency, setCurrency] = useState<Currency>('PKR');
   const [date, setDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [category, setCategory] = useState<string>('Household');
-  const [subCategory, setSubCategory] = useState<string>('');
   const [merchantOrRecipient, setMerchantOrRecipient] = useState<string>('');
   const [sourceAccountId, setSourceAccountId] = useState<string>('');
   const [destinationAccountId, setDestinationAccountId] = useState<string>('');
@@ -45,15 +48,20 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [convertedPKR, setConvertedPKR] = useState<number>(0);
   const [fxRateUsed, setFxRateUsed] = useState<number>(1.0);
 
-  // Set default account when currency changes
-  useEffect(() => {
-    const defaultAcc = accounts.find(a => a.currency === currency);
-    if (defaultAcc) {
-      setSourceAccountId(defaultAcc.id);
-    }
-  }, [currency, accounts]);
+  const supportedCurrencies = getSupportedEntryCurrencies();
 
-  // Update conversion preview
+  useEffect(() => {
+    if (!isOpen) return;
+    const defaultAcc =
+      accounts.find(a => a.currency === currency && a.currentBalance > 0) ||
+      accounts.find(a => a.currency === currency) ||
+      accounts[0];
+    if (defaultAcc) {
+      if (type === 'INCOME') setDestinationAccountId(defaultAcc.id);
+      else setSourceAccountId(defaultAcc.id);
+    }
+  }, [currency, accounts, isOpen, type]);
+
   useEffect(() => {
     async function updateConversion() {
       if (amount <= 0) {
@@ -67,44 +75,58 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     updateConversion();
   }, [amount, currency]);
 
-  // Auto extract phone and channel when typing merchant / recipient
   const handleMerchantChange = (text: string) => {
     setMerchantOrRecipient(text);
     const phone = extractPakistaniPhone(text);
-    if (phone && !beneficiaryPhone) {
-      setBeneficiaryPhone(phone);
-    }
+    if (phone && !beneficiaryPhone) setBeneficiaryPhone(phone);
     const channel = extractPaymentChannel(text);
-    if (channel && !paymentChannel) {
-      setPaymentChannel(channel);
-    }
+    if (channel && !paymentChannel) setPaymentChannel(channel);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (amount <= 0) return;
 
+    const targetAccountId = type === 'INCOME' ? destinationAccountId : sourceAccountId;
+    const targetAcc = accounts.find(a => a.id === targetAccountId);
+    let finalAmount = Number(amount);
+    let finalCurrency = currency;
+    let noteSuffix = '';
+
+    // If user enters in a currency different from the account's native currency, convert cleanly
+    if (targetAcc && targetAcc.currency !== currency && type !== 'TRANSFER') {
+      const conv = await convertBetweenCurrencies(amount, currency, targetAcc.currency);
+      finalAmount = conv.convertedAmount;
+      finalCurrency = targetAcc.currency;
+      noteSuffix = ` (Entered as ${amount} ${currency})`;
+    }
+
     const newTx: Transaction = {
       id: `tx-${Date.now()}`,
       date,
+      billingMonth: date.slice(0, 7),
       type,
-      amount: Number(amount),
-      currency,
+      amount: finalAmount,
+      currency: finalCurrency,
       convertedAmountPKR: convertedPKR,
       fxRateUsed,
-      category,
-      subCategory: subCategory.trim() || undefined,
+      category: category.trim() || 'Misc',
       merchantOrRecipient: merchantOrRecipient.trim() || undefined,
       sourceAccountId: type !== 'INCOME' ? sourceAccountId : undefined,
       destinationAccountId: type === 'TRANSFER' || type === 'INCOME' ? destinationAccountId : undefined,
       beneficiaryPhone: beneficiaryPhone.trim() || undefined,
       paymentChannel: paymentChannel.trim() || undefined,
-      description: description.trim() || undefined,
-      status: 'CONFIRMED'
+      description: `${description.trim()}${noteSuffix}`.trim() || undefined,
+      status: 'CONFIRMED',
+      sourceChannel: 'MANUAL',
+      createdAt: new Date().toISOString()
     };
 
     await db.transactions.add(newTx);
     await recalculateAllAccountBalances();
+    setAmount(0);
+    setMerchantOrRecipient('');
+    setDescription('');
     onSuccess();
     onClose();
   };
@@ -114,58 +136,36 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 overflow-y-auto">
       <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 my-8">
-        
-        {/* Modal Header */}
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <h3 className="text-lg font-bold text-white tracking-tight">Record Financial Transaction</h3>
+          <h3 className="text-lg font-bold text-white tracking-tight">Log Expense, Income or Transfer</h3>
           <button onClick={onClose} className="p-1 rounded-lg text-slate-400 hover:text-white">
             <X className="h-5 w-5" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          
-          {/* Type Selector Tabs */}
-          <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-semibold">
-            <button
-              type="button"
-              onClick={() => setType('EXPENSE')}
-              className={`py-1.5 rounded-lg transition ${
-                type === 'EXPENSE' ? 'bg-rose-950 text-rose-300 border border-rose-800' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Expense
-            </button>
-            <button
-              type="button"
-              onClick={() => setType('INCOME')}
-              className={`py-1.5 rounded-lg transition ${
-                type === 'INCOME' ? 'bg-emerald-950 text-emerald-300 border border-emerald-800' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Income
-            </button>
-            <button
-              type="button"
-              onClick={() => setType('TRANSFER')}
-              className={`py-1.5 rounded-lg transition ${
-                type === 'TRANSFER' ? 'bg-blue-950 text-blue-300 border border-blue-800' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Transfer
-            </button>
-            <button
-              type="button"
-              onClick={() => setType('CREDIT_CARD_SWIPE')}
-              className={`py-1.5 rounded-lg transition ${
-                type === 'CREDIT_CARD_SWIPE' ? 'bg-purple-950 text-purple-300 border border-purple-800' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              CC Swipe
-            </button>
+          <div className="grid grid-cols-4 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-semibold">
+            {(
+              [
+                { id: 'EXPENSE', label: 'Expense', cls: 'bg-rose-950 text-rose-300 border border-rose-800' },
+                { id: 'INCOME', label: 'Income', cls: 'bg-emerald-950 text-emerald-300 border border-emerald-800' },
+                { id: 'TRANSFER', label: 'Transfer', cls: 'bg-blue-950 text-blue-300 border border-blue-800' },
+                { id: 'CREDIT_CARD_SWIPE', label: 'CC Swipe', cls: 'bg-purple-950 text-purple-300 border border-purple-800' }
+              ] as const
+            ).map(t => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setType(t.id)}
+                className={`py-1.5 rounded-lg transition ${
+                  type === t.id ? t.cls : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
           </div>
 
-          {/* Amount & Currency */}
           <div className="grid grid-cols-3 gap-3">
             <div className="col-span-2">
               <label className="text-xs text-slate-400">Amount</label>
@@ -173,9 +173,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 type="number"
                 step="any"
                 required
-                placeholder="0.00"
+                placeholder="e.g. 2500"
                 value={amount || ''}
-                onChange={(e) => setAmount(parseFloat(e.target.value) || 0)}
+                onChange={e => setAmount(parseFloat(e.target.value) || 0)}
                 className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-base font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
               />
             </div>
@@ -183,28 +183,25 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               <label className="text-xs text-slate-400">Currency</label>
               <select
                 value={currency}
-                onChange={(e) => setCurrency(e.target.value as Currency)}
+                onChange={e => setCurrency(e.target.value as Currency)}
                 className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm font-semibold text-white focus:outline-none focus:border-emerald-500"
               >
-                <option value="PKR">PKR (Rs)</option>
-                <option value="AED">AED (Dh)</option>
-                <option value="USD">USD ($)</option>
-                <option value="GBP">GBP (£)</option>
-                <option value="SAR">SAR (Riyal)</option>
-                <option value="MYR">MYR (RM)</option>
-                <option value="IQD">IQD (Dinar)</option>
+                {supportedCurrencies.map(c => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
 
           {currency !== 'PKR' && amount > 0 && (
             <div className="bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-xs flex items-center justify-between font-mono">
-              <span className="text-slate-400">Effective Converted Rate:</span>
-              <span className="text-emerald-400 font-bold">&asymp; {formatCurrency(convertedPKR, 'PKR')} (@ {fxRateUsed})</span>
+              <span className="text-slate-400">Equivalent in PKR:</span>
+              <span className="text-emerald-400 font-bold">≈ {formatCurrency(convertedPKR, 'PKR')}</span>
             </div>
           )}
 
-          {/* Accounts (Source / Destination) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {type !== 'INCOME' && (
               <div>
@@ -213,11 +210,13 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 </label>
                 <select
                   value={sourceAccountId}
-                  onChange={(e) => setSourceAccountId(e.target.value)}
-                  className="w-full mt-1 px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
+                  onChange={e => setSourceAccountId(e.target.value)}
+                  className="w-full mt-1 px-2.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
                 >
                   {accounts.map(a => (
-                    <option key={a.id} value={a.id}>{a.name}</option>
+                    <option key={a.id} value={a.id}>
+                      {a.name} ({a.currency})
+                    </option>
                   ))}
                 </select>
               </div>
@@ -230,19 +229,20 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 </label>
                 <select
                   value={destinationAccountId}
-                  onChange={(e) => setDestinationAccountId(e.target.value)}
-                  className="w-full mt-1 px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
+                  onChange={e => setDestinationAccountId(e.target.value)}
+                  className="w-full mt-1 px-2.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
                 >
                   <option value="">Select Account...</option>
                   {accounts.map(a => (
-                    <option key={a.id} value={a.id}>{a.name}</option>
+                    <option key={a.id} value={a.id}>
+                      {a.name} ({a.currency})
+                    </option>
                   ))}
                 </select>
               </div>
             )}
           </div>
 
-          {/* Date & Category */}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-xs text-slate-400">Date</label>
@@ -250,78 +250,86 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 type="date"
                 required
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
+                onChange={e => setDate(e.target.value)}
                 className="w-full mt-1 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
               />
             </div>
             <div>
-              <label className="text-xs text-slate-400">Category</label>
+              <label className="text-xs text-slate-400">Category / Label</label>
               <input
                 type="text"
+                list="sada-categories"
                 required
-                placeholder="e.g. School Fees, Groceries"
+                placeholder="e.g. Grocery, Donation, Khums"
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
+                onChange={e => setCategory(e.target.value)}
                 className="w-full mt-1 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
               />
+              <datalist id="sada-categories">
+                {DEFAULT_EXPENSE_CATEGORIES.map(c => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
             </div>
           </div>
 
-          {/* Merchant / Recipient (Spent At) */}
+          <div className="flex flex-wrap gap-1.5">
+            {['Grocery', 'Bill Payment', 'Donation', 'Khums', 'Petrol', 'School', 'Household', 'Family'].map(c => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setCategory(c)}
+                className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold transition ${
+                  category === c
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-slate-950 text-slate-400 hover:text-white border border-slate-800'
+                }`}
+              >
+                {c}
+              </button>
+            ))}
+          </div>
+
           <div>
-            <label className="text-xs text-slate-400">Merchant / Spent At / Recipient</label>
+            <label className="text-xs text-slate-400">Paid To / Description</label>
             <input
               type="text"
-              placeholder="e.g., Mustafa School Fee 03123456789 Easypaisa"
+              placeholder="e.g. Carrefour, Al Qaim, DEWA..."
               value={merchantOrRecipient}
-              onChange={(e) => handleMerchantChange(e.target.value)}
+              onChange={e => handleMerchantChange(e.target.value)}
               className="w-full mt-1 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
             />
           </div>
 
-          {/* Extracted Phone & Channel */}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-xs text-slate-400 flex items-center space-x-1">
                 <Phone className="h-3 w-3 text-emerald-400" />
-                <span>Beneficiary Phone (03xx)</span>
+                <span>Phone (optional)</span>
               </label>
               <input
                 type="text"
-                placeholder="03123456789"
+                placeholder="03xxxxxxxxx"
                 value={beneficiaryPhone}
-                onChange={(e) => setBeneficiaryPhone(e.target.value)}
+                onChange={e => setBeneficiaryPhone(e.target.value)}
                 className="w-full mt-1 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-emerald-300 font-mono"
               />
             </div>
             <div>
               <label className="text-xs text-slate-400 flex items-center space-x-1">
                 <CreditCard className="h-3 w-3 text-cyan-400" />
-                <span>Payment Channel</span>
+                <span>Note (optional)</span>
               </label>
               <input
                 type="text"
-                placeholder="Easypaisa / JazzCash / ADCB"
-                value={paymentChannel}
-                onChange={(e) => setPaymentChannel(e.target.value)}
+                placeholder="Optional note..."
+                value={description}
+                onChange={e => setDescription(e.target.value)}
                 className="w-full mt-1 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
               />
             </div>
           </div>
 
-          {/* Notes / Description */}
-          <div>
-            <label className="text-xs text-slate-400">Description / Memo</label>
-            <input
-              type="text"
-              placeholder="Optional notes..."
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="w-full mt-1 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
-            />
-          </div>
-
-          {/* Form Actions */}
           <div className="flex justify-end space-x-2 pt-3 border-t border-slate-800">
             <button
               type="button"
@@ -334,13 +342,11 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               type="submit"
               className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-md transition"
             >
-              Save Transaction
+              Save
             </button>
           </div>
-
         </form>
       </div>
     </div>
   );
 };
-

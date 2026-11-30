@@ -1,41 +1,45 @@
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { 
-  db, 
-  initializeDatabase, 
-  loadSampleData, 
-  clearSampleData 
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import {
+  db,
+  initializeDatabase
 } from './db/db';
-import { 
-  Account, 
-  Transaction, 
-  FXRate, 
-  KhumsSnapshot, 
-  Sponsorship, 
+import {
+  Account,
+  Transaction,
+  FXRate,
+  KhumsSnapshot,
+  Sponsorship,
+  RosterItem,
   AppSecuritySettings,
-  FXValuationMode
+  DisplayCurrency
 } from './types';
-import { 
-  fetchLiveFXRates, 
-  getFXValuationMode, 
-  setFXValuationMode 
-} from './services/fxService';
-import { 
-  getSecuritySettings, 
+import { fetchLiveFXRates } from './services/fxService';
+import {
+  getSecuritySettings,
   saveSecuritySettings,
-  checkBackupRecency 
+  checkBackupRecency
 } from './services/cryptoSecurity';
+import { getKhumsRemainingPKR } from './services/khumsEngine';
+import {
+  FeatureRegistryState,
+  OptionalFeatureKey,
+  dismissUnusedNudge,
+  getFeatureRegistryState,
+  markFeatureUsed,
+  setFeatureEnabled
+} from './services/featureFlags';
 import { Navbar, NavTabType } from './components/Navbar';
 import { startLiveBridgeListener, broadcastBudgetSnapshot, broadcastFXRates } from './services/liveBridgeSync';
 import { parseSsoHashOnBoot, getActivePassportSession } from './services/sada-bridge';
 import { DashboardView } from './components/DashboardView';
-import { LedgerView } from './components/LedgerView';
-import { HealerQueueView } from './components/HealerQueueView';
+import { BillsAndLedgerView } from './components/BillsAndLedgerView';
 import { KhumsView } from './components/KhumsView';
-import { SponsorshipView } from './components/SponsorshipView';
 import { ImportExportView } from './components/ImportExportView';
+import { MoreFeaturesView } from './components/MoreFeaturesView';
+import { QuickActionHubModal, PlusMenuMode } from './components/QuickActionHubModal';
+import { HealerQueueView } from './components/HealerQueueView';
 import { TransactionModal } from './components/TransactionModal';
 import { MagicInboxView } from './components/MagicInboxView';
-import { MonthlyRosterView } from './components/MonthlyRosterView';
 import { QuickPasteModal } from './components/QuickPasteModal';
 import { ReconciliationAuditView } from './components/ReconciliationAuditView';
 import { AppLockScreen } from './components/AppLockScreen';
@@ -49,10 +53,9 @@ import { BillScannerModal } from './components/BillScannerModal';
 import { VoiceLoggerModal } from './components/VoiceLoggerModal';
 import { CoordinatorManagerView } from './components/CoordinatorManagerView';
 import { NoCodeStudioView } from './components/NoCodeStudioView';
-import { GlobalControlBar, GlobalFilterState } from './components/GlobalControlBar';
 import { GoogleSheetSyncModal } from './components/GoogleSheetSyncModal';
 import { platformBridge } from './services/platformBridge';
-import { Mic } from 'lucide-react';
+import { Plus, ArrowLeft } from 'lucide-react';
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<NavTabType>('dashboard');
@@ -61,60 +64,69 @@ export const App: React.FC = () => {
   const [fxRates, setFxRates] = useState<FXRate[]>([]);
   const [khumsSnapshots, setKhumsSnapshots] = useState<KhumsSnapshot[]>([]);
   const [sponsorships, setSponsorships] = useState<Sponsorship[]>([]);
+  const [rosterItems, setRosterItems] = useState<RosterItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSyncingFX, setIsSyncingFX] = useState(false);
+
+  // Modals
+  const [isPlusHubOpen, setIsPlusHubOpen] = useState(false);
+  const [plusHubMode, setPlusHubMode] = useState<PlusMenuMode>('MENU');
+  const [plusHubAccountId, setPlusHubAccountId] = useState<string | undefined>(undefined);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isQuickPasteOpen, setIsQuickPasteOpen] = useState(false);
   const [isBillScannerOpen, setIsBillScannerOpen] = useState(false);
   const [isVoiceLoggerOpen, setIsVoiceLoggerOpen] = useState(false);
   const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
   const [isGoogleSheetModalOpen, setIsGoogleSheetModalOpen] = useState(false);
+  const [focusKhumsPay, setFocusKhumsPay] = useState(false);
   const [pastedClipboardText, setPastedClipboardText] = useState('');
-  const [primaryCurrency, setPrimaryCurrency] = useState<'PKR' | 'AED' | 'USD'>('PKR');
-  const [globalFilters, setGlobalFilters] = useState<GlobalFilterState>({
-    currency: 'PKR',
-    year: 'ALL',
-    region: 'ALL'
-  });
-  const [fxValuationMode, setFxModeState] = useState<FXValuationMode>(getFXValuationMode);
+
+  // Display Currency (PKR | AED | USD)
+  const [primaryCurrency, setPrimaryCurrency] = useState<DisplayCurrency>('PKR');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Security & App Lock State (Default Locked on App Launch)
+  // Feature Toggles & 30-day usage tracker
+  const [featureState, setFeatureState] = useState<FeatureRegistryState>(getFeatureRegistryState);
+
+  // Security & App Lock State (Always locked on launch)
   const [securitySettings, setSecuritySettings] = useState<AppSecuritySettings>({
-    isAppLockEnabled: false,
+    isAppLockEnabled: true,
     hasBiometrics: false,
-    autoLockTimeoutMs: 300000 // 5 minutes
+    autoLockTimeoutMs: 300000
   });
   const [isLocked, setIsLocked] = useState<boolean>(true);
   const [isPrivacyRevealModalOpen, setIsPrivacyRevealModalOpen] = useState<boolean>(false);
   const lastActivityRef = useRef<number>(Date.now());
 
-  // 14-Day Backup Health Reminder state
+  // 14-Day Backup Health Reminder
   const [backupReminder, setBackupReminder] = useState<{ daysSinceLastBackup: number; needsReminder: boolean }>({
     daysSinceLastBackup: 0,
     needsReminder: false
   });
   const [dismissedReminder, setDismissedReminder] = useState<boolean>(false);
 
-  // Discreet Privacy Mode State (Default Masked on App Launch to prevent shoulder-surfing)
+  // Discreet Privacy Mode (Always masked on launch)
   const [isPrivacyMasked, setIsPrivacyMasked] = useState<boolean>(true);
 
-  // Toggle Discreet Privacy Mode with Security Check on Reveal
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 4000);
+  };
+
   const handleTogglePrivacyMask = () => {
     if (isPrivacyMasked) {
       if (securitySettings.pinHash || securitySettings.hasBiometrics) {
         setIsPrivacyRevealModalOpen(true);
       } else {
         setIsPrivacyMasked(false);
-        showToast('Confidential metrics revealed.');
+        showToast('Balances revealed.');
       }
     } else {
       setIsPrivacyMasked(true);
-      showToast('Discreet Privacy Mode active: metrics masked.');
+      showToast('Balances hidden.');
     }
   };
 
-  // Global Keyboard Shortcut: Ctrl+B / Cmd+B for Privacy Blur
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
@@ -126,26 +138,22 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isPrivacyMasked, securitySettings]);
 
-  // Multi-Platform Bridge Initializer (Offline Storage, Deep Links, Native Alarms)
+  // Multi-Platform Bridge Initializer
   useEffect(() => {
     platformBridge.requestPersistentStorage();
-
     platformBridge.setupDeepLinkListener(({ text, source }) => {
       setPastedClipboardText(text);
       setIsQuickPasteOpen(true);
       showToast(`Pushed from ${source || 'Android Intent'}!`);
     });
-
     platformBridge.schedulePersistentReminders();
 
-    // Boot: Parse SSO hash first and restore session BEFORE starting bridge listener
     let stopBridge: (() => void) | null = null;
     (async () => {
       const sso = await parseSsoHashOnBoot();
       const session = sso || getActivePassportSession();
       if (session && session.sada_uid_hash && session.master_key_raw) {
         stopBridge = startLiveBridgeListener(session.sada_uid_hash, session.master_key_raw);
-        showToast('Connected to Sada Suite Ecosystem');
       }
     })();
 
@@ -154,7 +162,7 @@ export const App: React.FC = () => {
       if (act === 'paste') setIsQuickPasteOpen(true);
       else if (act === 'voice') setIsVoiceLoggerOpen(true);
       else if (act === 'scan') setIsBillScannerOpen(true);
-      else if (act === 'roster') setActiveTab('roster');
+      else if (act === 'roster') setActiveTab('activity');
     };
     window.addEventListener('sadacash-shortcut-action', handleShortcutAction);
     return () => {
@@ -163,33 +171,15 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 4000);
-  };
-
-  const handleFXModeChange = (mode: FXValuationMode) => {
-    setFXValuationMode(mode);
-    setFxModeState(mode);
-    refreshAllData();
-    showToast(`FX Mode Switched: ${
-      mode === 'CONSERVATIVE_SPREAD' 
-        ? 'Conservative (Live - 1 PKR Spread)' 
-        : mode === 'LIVE_MID_MARKET' 
-        ? 'Live Mid-Market' 
-        : 'Fixed Snapshot (Income tab)'
-    }`);
-  };
-
-  // Fetch all state from Dexie IndexedDB
   const refreshAllData = useCallback(async () => {
     try {
-      const [accs, txs, fx, khums, spons, sec, bRecency] = await Promise.all([
+      const [accs, txs, fx, khums, spons, roster, sec, bRecency] = await Promise.all([
         db.accounts.toArray(),
         db.transactions.toArray(),
         db.fx_rates.toArray(),
         db.khums_snapshots.toArray(),
         db.sponsorships.toArray(),
+        db.roster_items.toArray(),
         getSecuritySettings(),
         checkBackupRecency()
       ]);
@@ -199,10 +189,10 @@ export const App: React.FC = () => {
       setFxRates(fx);
       setKhumsSnapshots(khums);
       setSponsorships(spons);
+      setRosterItems(roster);
       setSecuritySettings(sec);
       setBackupReminder(bRecency);
 
-      // Sada Suite: Broadcast budget snapshot to SadaFlow
       const totalBalancePKR = accs.reduce((sum, a) => sum + (a.currency === 'PKR' ? a.currentBalance : 0), 0);
       const totalAED = accs.filter(a => a.currency === 'AED').reduce((sum, a) => sum + a.currentBalance, 0);
       const totalUSD = accs.filter(a => a.currency === 'USD').reduce((sum, a) => sum + a.currentBalance, 0);
@@ -210,25 +200,21 @@ export const App: React.FC = () => {
         totalBalancePKR,
         totalAED,
         totalUSD,
-        accountsCount: accs.length,
+        accountsCount: accs.length
       });
     } catch (err) {
       console.error('Error refreshing local database:', err);
     }
   }, []);
 
-  // Initial mount & URL Scheme Handler for Android Bridge (?quickAdd=...)
   useEffect(() => {
     async function init() {
       setIsLoading(true);
       await initializeDatabase();
       await refreshAllData();
-      
       const sec = await getSecuritySettings();
       setSecuritySettings(sec);
-      // Always require authentication on launch
       setIsLocked(true);
-
       setIsLoading(false);
 
       const urlParams = new URLSearchParams(window.location.search);
@@ -242,12 +228,11 @@ export const App: React.FC = () => {
     init();
   }, [refreshAllData]);
 
-  // 5-Minute Inactivity Auto-Lock Timer
+  // 5-Minute Inactivity Auto-Lock & 2-Min Re-Mask
   useEffect(() => {
     const handleUserActivity = () => {
       lastActivityRef.current = Date.now();
     };
-
     window.addEventListener('mousemove', handleUserActivity);
     window.addEventListener('keydown', handleUserActivity);
     window.addEventListener('click', handleUserActivity);
@@ -255,16 +240,12 @@ export const App: React.FC = () => {
 
     const interval = setInterval(() => {
       const idleTime = Date.now() - lastActivityRef.current;
-      // Auto-remask confidential metrics after 2 minutes of inactivity
       if (!isPrivacyMasked && idleTime >= 120000) {
         setIsPrivacyMasked(true);
       }
-      // Auto-lock entire app after configured timeout (default 5 mins)
-      if (!isLocked) {
-        if (idleTime >= (securitySettings.autoLockTimeoutMs || 300000)) {
-          setIsLocked(true);
-          setIsPrivacyMasked(true);
-        }
+      if (!isLocked && idleTime >= (securitySettings.autoLockTimeoutMs || 300000)) {
+        setIsLocked(true);
+        setIsPrivacyMasked(true);
       }
     }, 10000);
 
@@ -275,51 +256,8 @@ export const App: React.FC = () => {
       window.removeEventListener('touchstart', handleUserActivity);
       clearInterval(interval);
     };
-  }, [securitySettings, isLocked]);
+  }, [securitySettings, isLocked, isPrivacyMasked]);
 
-  // Global Ctrl+V / Cmd+V Anywhere in App
-  useEffect(() => {
-    const handleGlobalPaste = (e: ClipboardEvent) => {
-      if (isLocked) return;
-      const target = e.target as HTMLElement;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
-        return;
-      }
-
-      const pasted = e.clipboardData?.getData('text');
-      if (pasted && pasted.trim().length > 5) {
-        const looksLikeFinancial = /(AED|PKR|Rs|USD|\$|£|debited|credited|spent|used for|paid to|sent to|account|card|balance|otp)/i.test(pasted);
-        if (looksLikeFinancial) {
-          e.preventDefault();
-          setPastedClipboardText(pasted.trim());
-          setIsQuickPasteOpen(true);
-        }
-      }
-    };
-
-    window.addEventListener('paste', handleGlobalPaste);
-    return () => window.removeEventListener('paste', handleGlobalPaste);
-  }, [isLocked]);
-
-  // Load realistic sample data
-  const handleLoadSample = async () => {
-    setIsLoading(true);
-    await loadSampleData();
-    await refreshAllData();
-    setIsLoading(false);
-    showToast('Loaded realistic sample data across ADCB, Al Habib, Wise & Sponsorships.');
-  };
-
-  // Clear sample data
-  const handleClearSample = async () => {
-    setIsLoading(true);
-    await clearSampleData();
-    await refreshAllData();
-    setIsLoading(false);
-    showToast('Sample data cleared. Real local data preserved intact.');
-  };
-
-  // Live FX Sync
   const handleSyncFX = async () => {
     setIsSyncingFX(true);
     const res = await fetchLiveFXRates();
@@ -327,35 +265,40 @@ export const App: React.FC = () => {
     setIsSyncingFX(false);
     showToast(res.message);
 
-    // Broadcast live FX rates across Sada Suite
     const ratesMap: Record<string, number> = {};
     const fxList = await db.fx_rates.toArray();
-    fxList.forEach(r => { ratesMap[r.currency] = r.effectiveRate || r.liveRate; });
+    fxList.forEach(r => {
+      ratesMap[r.currency] = r.effectiveRate || r.liveRate;
+    });
     void broadcastFXRates(ratesMap);
   };
 
-  // Global Filters application
-  const filteredTransactions = useMemo(() => {
-    return transactions.filter(t => {
-      if (globalFilters.year !== 'ALL' && t.date && !t.date.startsWith(globalFilters.year)) {
-        return false;
-      }
-      return true;
-    });
-  }, [transactions, globalFilters.year]);
+  const openPlusMenu = (mode: PlusMenuMode = 'MENU', accountId?: string) => {
+    setPlusHubMode(mode);
+    setPlusHubAccountId(accountId);
+    setIsPlusHubOpen(true);
+  };
 
-  const filteredAccounts = useMemo(() => {
-    return accounts.filter(acc => {
-      if (globalFilters.region === 'PK') return acc.currency === 'PKR' && !acc.isCustodial;
-      if (globalFilters.region === 'AE') return acc.currency === 'AED';
-      if (globalFilters.region === 'INTL') return ['USD', 'GBP', 'SAR', 'MYR', 'IQD'].includes(acc.currency);
-      if (globalFilters.region === 'CUSTODIAL') return acc.isCustodial;
-      return true;
-    });
-  }, [accounts, globalFilters.region]);
+  const handleLaunchOptionalFeature = (key: OptionalFeatureKey, targetTab?: NavTabType) => {
+    setFeatureState(markFeatureUsed(key));
+    if (key === 'sms_paste') setIsQuickPasteOpen(true);
+    else if (key === 'bill_scanner') setIsBillScannerOpen(true);
+    else if (key === 'voice_logger') setIsVoiceLoggerOpen(true);
+    else if (targetTab) setActiveTab(targetTab);
+  };
 
   const needsReviewCount = transactions.filter(t => t.status === 'NEEDS_REVIEW').length;
-  const sampleDataCount = transactions.filter(t => t.isSampleData).length;
+  const khumsPendingBadge = khumsSnapshots.some(k => getKhumsRemainingPKR(k) > 0);
+  const isMoreSubTab = [
+    'magic-inbox',
+    'coordinators',
+    'reminders',
+    'reports',
+    'loans',
+    'reconcile',
+    'healer',
+    'studio'
+  ].includes(activeTab);
 
   if (isLoading) {
     return (
@@ -363,131 +306,156 @@ export const App: React.FC = () => {
         <div className="h-12 w-12 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center animate-pulse">
           <div className="h-6 w-6 rounded-lg bg-emerald-400" />
         </div>
-        <p className="text-sm font-semibold text-slate-300">Initializing Sada Hisab Encrypted Local Database...</p>
+        <p className="text-sm font-semibold text-slate-300">Loading Sada Hisab...</p>
       </div>
     );
   }
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col selection:bg-emerald-500 selection:text-white relative">
-      
-      {/* App Lock Screen Overlay */}
       {isLocked && (
         <AppLockScreen
           securitySettings={securitySettings}
           onUnlock={() => {
             setIsLocked(false);
             lastActivityRef.current = Date.now();
-            showToast('Vault unlocked.');
           }}
-          onSaveSecuritySettings={async (updated) => {
+          onSaveSecuritySettings={async updated => {
             await saveSecuritySettings(updated);
             setSecuritySettings(updated);
           }}
         />
       )}
 
-      {/* Privacy Reveal Verification Modal */}
       <PrivacyRevealModal
         isOpen={isPrivacyRevealModalOpen}
         onClose={() => setIsPrivacyRevealModalOpen(false)}
         onSuccess={() => {
           setIsPrivacyMasked(false);
           lastActivityRef.current = Date.now();
-          showToast('Identity verified. Confidential balances revealed.');
+          showToast('Balances revealed.');
         }}
         securitySettings={securitySettings}
       />
 
-      {/* Top Navbar */}
       <Navbar
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
-        needsReviewCount={needsReviewCount}
-        sampleDataCount={sampleDataCount}
-        onLoadSample={handleLoadSample}
-        onClearSample={handleClearSample}
+        setActiveTab={tab => {
+          setFocusKhumsPay(false);
+          setActiveTab(tab);
+        }}
+        primaryCurrency={primaryCurrency}
+        setPrimaryCurrency={setPrimaryCurrency}
+        onOpenPlusMenu={() => openPlusMenu('MENU')}
+        onOpenSecurityModal={() => setIsSecurityModalOpen(true)}
         onSyncFX={handleSyncFX}
         isSyncingFX={isSyncingFX}
-        onOpenAddModal={() => setIsAddModalOpen(true)}
-        onOpenQuickPaste={(text?: string) => {
-          setPastedClipboardText(text || '');
-          setIsQuickPasteOpen(true);
-        }}
-        onOpenBillScanner={() => setIsBillScannerOpen(true)}
-        onOpenVoiceLogger={() => setIsVoiceLoggerOpen(true)}
-        onOpenSecurityModal={() => setIsSecurityModalOpen(true)}
-        onOpenGoogleSheetModal={() => setIsGoogleSheetModalOpen(true)}
-        primaryCurrency={primaryCurrency}
-        setPrimaryCurrency={setPrimaryCurrency}
-        fxValuationMode={fxValuationMode}
-        setFxValuationMode={handleFXModeChange}
         isPrivacyMasked={isPrivacyMasked}
         onTogglePrivacyMask={handleTogglePrivacyMask}
-        transactions={transactions}
+        khumsPendingBadge={khumsPendingBadge}
+        needsReviewCount={needsReviewCount}
       />
 
-      {/* Global High-Visibility Currency Switcher & Filter Bar */}
-      <GlobalControlBar
-        primaryCurrency={primaryCurrency}
-        setPrimaryCurrency={setPrimaryCurrency}
-        filterState={globalFilters}
-        setFilterState={setGlobalFilters}
-        isPrivacyMasked={isPrivacyMasked}
-        onTogglePrivacyMask={handleTogglePrivacyMask}
-        onOpenGoogleSheetModal={() => setIsGoogleSheetModalOpen(true)}
-        totalTransactionsCount={filteredTransactions.length}
-      />
-
-      {/* Global Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-24 sm:bottom-8 right-4 sm:right-24 z-50 bg-slate-900 border border-emerald-500/50 text-slate-100 px-4 py-3 rounded-2xl shadow-2xl flex items-center space-x-3 text-xs font-semibold animate-in fade-in slide-in-from-bottom-3 max-w-[calc(100vw-2rem)]">
+        <div className="fixed bottom-24 sm:bottom-8 right-4 sm:right-24 z-50 bg-slate-900 border border-emerald-500/50 text-slate-100 px-4 py-3 rounded-2xl shadow-2xl flex items-center space-x-3 text-xs font-semibold max-w-[calc(100vw-2rem)]">
           <span className="h-2 w-2 rounded-full bg-emerald-400 animate-ping shrink-0" />
           <span className="truncate">{toastMessage}</span>
         </div>
       )}
 
-      {/* Floating Microphone Action Button for Instant Voice Logging */}
+      {/* Floating + Action Button */}
       <button
-        onClick={() => setIsVoiceLoggerOpen(true)}
-        className="fixed bottom-[calc(1.5rem+env(safe-area-inset-bottom,0px))] right-4 sm:right-6 z-40 p-3.5 sm:p-4 bg-gradient-to-tr from-rose-600 to-rose-500 hover:from-rose-500 hover:to-rose-400 text-white rounded-full shadow-2xl shadow-rose-600/40 hover:scale-105 active:scale-95 transition-all border-2 border-rose-400/40"
-        title="Hands-Free Voice Logger (Say: 'Paid 365 AED for DEWA from ADCB')"
+        onClick={() => openPlusMenu('MENU')}
+        className="fixed bottom-[calc(1.5rem+env(safe-area-inset-bottom,0px))] right-4 sm:right-6 z-40 p-4 bg-gradient-to-tr from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white rounded-full shadow-2xl shadow-emerald-600/40 hover:scale-105 active:scale-95 transition-all border-2 border-emerald-400/40"
+        title="Quick Add Amount, Expense, Bill, or Khums Payment"
       >
-        <Mic className="w-5 h-5 sm:w-6 sm:h-6" />
+        <Plus className="w-6 h-6" />
       </button>
 
-      {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        
-        {/* 14-Day Automated Backup Health Reminder */}
         {backupReminder.needsReminder && !dismissedReminder && (
           <BackupReminderBanner
             daysSinceLastBackup={backupReminder.daysSinceLastBackup}
-            onOpenBackupModal={() => setActiveTab('import-export')}
+            onOpenBackupModal={() => setActiveTab('backup')}
             onDismiss={() => setDismissedReminder(true)}
           />
         )}
 
+        {isMoreSubTab && (
+          <div className="mb-4">
+            <button
+              onClick={() => setActiveTab('more')}
+              className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl text-xs font-semibold text-slate-300"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Back to More Tools</span>
+            </button>
+          </div>
+        )}
+
         {activeTab === 'dashboard' && (
           <DashboardView
-            accounts={filteredAccounts}
-            transactions={filteredTransactions}
+            accounts={accounts}
+            transactions={transactions}
             fxRates={fxRates}
             khumsSnapshots={khumsSnapshots}
-            sponsorships={sponsorships}
+            rosterItems={rosterItems}
             primaryCurrency={primaryCurrency}
-            setPrimaryCurrency={setPrimaryCurrency}
             onNavigateTab={setActiveTab}
-            onOpenAddModal={() => setIsAddModalOpen(true)}
-            onOpenVoiceLogger={() => setIsVoiceLoggerOpen(true)}
-            onOpenBillScanner={() => setIsBillScannerOpen(true)}
-            onOpenQuickPaste={(text?: string) => {
-              setPastedClipboardText(text || '');
-              setIsQuickPasteOpen(true);
+            onQuickAccountEdit={accId => openPlusMenu('ACCOUNT_AMOUNT', accId)}
+            onOpenPayKhums={() => {
+              setFocusKhumsPay(true);
+              setActiveTab('khums');
             }}
-            onOpenGoogleSheetModal={() => setIsGoogleSheetModalOpen(true)}
+            onOpenPlusMenu={() => openPlusMenu('MENU')}
             isPrivacyMasked={isPrivacyMasked}
             onTogglePrivacyMask={handleTogglePrivacyMask}
+          />
+        )}
+
+        {(activeTab === 'activity' || activeTab === 'roster' || activeTab === 'sponsorships') && (
+          <BillsAndLedgerView
+            accounts={accounts}
+            transactions={transactions}
+            sponsorships={sponsorships}
+            onRefreshData={refreshAllData}
+            onOpenAddTransaction={() => setIsAddModalOpen(true)}
+            onOpenNewBill={() => openPlusMenu('NEW_BILL')}
+            onNavigateToCoordinators={() => handleLaunchOptionalFeature('coordinators', 'coordinators')}
+            isPrivacyMasked={isPrivacyMasked}
+          />
+        )}
+
+        {activeTab === 'khums' && (
+          <KhumsView
+            khumsSnapshots={khumsSnapshots}
+            accounts={accounts}
+            transactions={transactions}
+            fxRates={fxRates}
+            primaryCurrency={primaryCurrency}
+            onRefreshData={refreshAllData}
+            isPrivacyMasked={isPrivacyMasked}
+            focusPaySection={focusKhumsPay}
+          />
+        )}
+
+        {activeTab === 'backup' && (
+          <ImportExportView
+            onRefreshData={refreshAllData}
+            onOpenGoogleSheetModal={() => setIsGoogleSheetModalOpen(true)}
+          />
+        )}
+
+        {activeTab === 'more' && (
+          <MoreFeaturesView
+            featureState={featureState}
+            onToggleFeature={(key, enabled) => {
+              setFeatureState(setFeatureEnabled(key, enabled));
+              showToast(`${enabled ? 'Enabled' : 'Turned off'} feature.`);
+            }}
+            onDismissUnusedNudge={key => setFeatureState(dismissUnusedNudge(key))}
+            onLaunchFeature={handleLaunchOptionalFeature}
+            needsReviewCount={needsReviewCount}
           />
         )}
 
@@ -499,35 +467,10 @@ export const App: React.FC = () => {
           />
         )}
 
-        {activeTab === 'roster' && (
-          <MonthlyRosterView
-            accounts={accounts}
-            onRefreshData={refreshAllData}
-            onNavigateToCoordinators={() => setActiveTab('coordinators')}
-          />
-        )}
-
-        {/* Coordinator Groups & Auto-Splitter */}
-        {activeTab === 'coordinators' && (
-          <CoordinatorManagerView />
-        )}
-
-        {/* Planned Schedules & Calendar Reminders */}
-        {activeTab === 'reminders' && (
-          <PlannedRemindersView />
-        )}
-
-        {/* Advanced Reports & Donation % Tracker */}
-        {activeTab === 'reports' && (
-          <AdvancedReportsView />
-        )}
-
-        {/* Loans, Receivables, Fiqh Checklist & Google Drive Sync */}
-        {activeTab === 'loans' && (
-          <LoansLedgerView />
-        )}
-
-        {/* Financial Integrity & Reconciliation Auditor */}
+        {activeTab === 'coordinators' && <CoordinatorManagerView />}
+        {activeTab === 'reminders' && <PlannedRemindersView />}
+        {activeTab === 'reports' && <AdvancedReportsView />}
+        {activeTab === 'loans' && <LoansLedgerView />}
         {activeTab === 'reconcile' && (
           <ReconciliationAuditView
             accounts={accounts}
@@ -535,18 +478,6 @@ export const App: React.FC = () => {
             onRefreshData={refreshAllData}
           />
         )}
-
-        {activeTab === 'ledger' && (
-          <LedgerView
-            transactions={filteredTransactions}
-            accounts={filteredAccounts}
-            initialFilterTab="ALL"
-            onOpenAddModal={() => setIsAddModalOpen(true)}
-            onRefreshData={refreshAllData}
-            isPrivacyMasked={isPrivacyMasked}
-          />
-        )}
-
         {activeTab === 'healer' && (
           <HealerQueueView
             transactions={transactions}
@@ -554,44 +485,37 @@ export const App: React.FC = () => {
             onRefreshData={refreshAllData}
           />
         )}
-
-        {activeTab === 'khums' && (
-          <KhumsView
-            khumsSnapshots={khumsSnapshots}
-            accounts={accounts}
-            onRefreshData={refreshAllData}
-            isPrivacyMasked={isPrivacyMasked}
-          />
-        )}
-
-        {activeTab === 'sponsorships' && (
-          <SponsorshipView
-            sponsorships={sponsorships}
-            accounts={accounts}
-            onRefreshData={refreshAllData}
-          />
-        )}
-
-        {activeTab === 'import-export' && (
-          <ImportExportView
-            onRefreshData={refreshAllData}
-          />
-        )}
-
         {activeTab === 'studio' && (
-          <NoCodeStudioView
-            accounts={accounts}
-            onRefreshData={refreshAllData}
-          />
+          <NoCodeStudioView accounts={accounts} onRefreshData={refreshAllData} />
         )}
       </main>
 
-      {/* Footer */}
-      <footer className="border-t border-slate-900 bg-slate-950 py-5 text-center text-xs text-slate-500">
-        <p>Sada Hisab &bull; Zero-Trust Local-First Financial & Khums Accounting &bull; AES-256 Vault Protected</p>
+      <footer className="border-t border-slate-900 bg-slate-950 py-4 text-center text-xs text-slate-500">
+        <p>Sada Hisab &bull; Local-First Accounts, Bills &amp; Khums</p>
       </footer>
 
-      {/* Manual Transaction Recording Modal */}
+      <QuickActionHubModal
+        isOpen={isPlusHubOpen}
+        initialMode={plusHubMode}
+        initialAccountId={plusHubAccountId}
+        onClose={() => setIsPlusHubOpen(false)}
+        accounts={accounts}
+        fxRates={fxRates}
+        featureState={featureState}
+        onOpenTransactionModal={() => setIsAddModalOpen(true)}
+        onOpenKhumsPayment={() => {
+          setFocusKhumsPay(true);
+          setActiveTab('khums');
+        }}
+        onOpenQuickPaste={() => handleLaunchOptionalFeature('sms_paste')}
+        onOpenBillScanner={() => handleLaunchOptionalFeature('bill_scanner')}
+        onOpenVoiceLogger={() => handleLaunchOptionalFeature('voice_logger')}
+        onSuccess={msg => {
+          refreshAllData();
+          if (msg) showToast(msg);
+        }}
+      />
+
       <TransactionModal
         isOpen={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
@@ -600,7 +524,6 @@ export const App: React.FC = () => {
         onSuccess={refreshAllData}
       />
 
-      {/* Global Floating Quick Paste SMS Modal (Ctrl+V) */}
       <QuickPasteModal
         isOpen={isQuickPasteOpen}
         onClose={() => setIsQuickPasteOpen(false)}
@@ -609,7 +532,6 @@ export const App: React.FC = () => {
         onSuccess={refreshAllData}
       />
 
-      {/* Multimodal Bill, Receipt & PDF Statement Scanner */}
       <BillScannerModal
         isOpen={isBillScannerOpen}
         onClose={() => setIsBillScannerOpen(false)}
@@ -617,7 +539,6 @@ export const App: React.FC = () => {
         onSuccess={refreshAllData}
       />
 
-      {/* Voice Note / Speech-to-Transaction Logger */}
       <VoiceLoggerModal
         isOpen={isVoiceLoggerOpen}
         onClose={() => setIsVoiceLoggerOpen(false)}
@@ -625,25 +546,22 @@ export const App: React.FC = () => {
         onSuccess={refreshAllData}
       />
 
-      {/* App Lock & Biometrics Settings Modal */}
       <SecuritySettingsModal
         isOpen={isSecurityModalOpen}
         onClose={() => setIsSecurityModalOpen(false)}
         securitySettings={securitySettings}
-        onUpdateSettings={(newSec) => {
+        onUpdateSettings={newSec => {
           setSecuritySettings(newSec);
-          showToast('Security settings updated successfully.');
+          showToast('Security settings updated.');
         }}
       />
 
-      {/* Google Sheet Two-Way Live Sync Hub Modal */}
       <GoogleSheetSyncModal
         isOpen={isGoogleSheetModalOpen}
         onClose={() => setIsGoogleSheetModalOpen(false)}
         onRefreshData={refreshAllData}
         showToast={showToast}
       />
-
     </div>
   );
 };
