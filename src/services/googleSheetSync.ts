@@ -1063,6 +1063,8 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
           paymentChannel: paymentChannel || undefined,
           billingMonth,
           description: notes || undefined,
+          sourceAccountId: txType === 'INCOME' ? undefined : accountId,
+          destinationAccountId: txType === 'INCOME' ? accountId : destAccountId,
           destinationAmount,
           isKhumsPayment: khumsFlag || undefined
         });
@@ -1139,17 +1141,36 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
 }
 
 function mapAccountNameToId(name: string, accounts: Account[], currency: Currency): string {
-  const norm = name.toLowerCase();
+  const norm = name.toLowerCase().trim();
+  const stripped = norm.replace(/\s*\([a-z]{3}\)\s*$/i, '').trim();
+
+  const exactMatch = accounts.find(
+    a => a.name.toLowerCase() === norm || a.name.toLowerCase() === stripped || a.id.toLowerCase() === norm
+  );
+  if (exactMatch) return exactMatch.id;
+
+  if (norm.includes('mashriq') || norm.includes('mashreq')) {
+    if (norm.includes('card')) return 'mashriq-card-aed';
+    if (norm.includes('aed') && !norm.includes('rs')) return 'mashriq-aed';
+    return 'mashriq-rs-pkr';
+  }
+  if (norm.includes('e islamic') || norm.includes('emirates islamic') || norm.includes('switch')) {
+    if (norm.includes('amazon')) return 'e-islamic-amazon-aed';
+    if (norm.includes('cashback') && !norm.includes('switch')) return 'e-islamic-cashback-aed';
+    return 'e-islamic-aed';
+  }
   if (norm.includes('habib')) return 'al-habib-pkr';
   if (norm.includes('nayapay')) return 'nayapay-pkr';
   if (norm.includes('scb') || norm.includes('standard chartered')) return 'scb-pkr';
   if (norm.includes('wallet') || norm.includes('cash')) return 'cash-pkr';
-  if (norm.includes('adcb')) return 'adcb-aed';
+  if (norm.includes('adcb')) {
+    if (norm.includes('lulu')) return 'adcb-lulu-credit-card-aed';
+    if (norm.includes('touch') && norm.includes('card')) return 'adcb-touch-point-credit-card-aed';
+    if (norm.includes('touch')) return 'adcb-touch-points-aed';
+    return 'adcb-aed';
+  }
   if (norm.includes('wise')) return 'wise-usd';
   if (norm.includes('hbl')) return 'hbl-pkr';
-
-  const match = accounts.find(a => a.name.toLowerCase() === norm || a.id.toLowerCase() === norm);
-  if (match) return match.id;
 
   const curMatch = accounts.find(a => a.currency === currency);
   return curMatch ? curMatch.id : 'al-habib-pkr';

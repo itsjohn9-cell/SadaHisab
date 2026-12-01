@@ -1060,7 +1060,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 },
                 {
                   key: 'STORE_WALLETS',
-                  title: 'Store Wallets (Excluded from Cash/Liquid)',
+                  title: 'Wallets (Excluded from Cash/Liquid)',
                   subtitle: 'Amazon Wallet, Noon Wallet, Carrefour, Careem, Daraz',
                   accent: 'text-cyan-300',
                   totalPKR: metrics.storeWalletsTotalPKR,
@@ -1205,6 +1205,102 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   Full Ledger
                 </button>
               )}
+            </div>
+          </div>
+
+          {/* Master Categories Table: Cash (Liquid Only vs Total), Wallets, Transit, Points */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-3">
+            <div>
+              <h5 className="text-sm font-bold text-white">Master Categories (Balance, Income &amp; Expense)</h5>
+              <p className="text-xs text-slate-400">
+                Cash (Liquid Only vs Total), Wallets, Transit, and Points — kept separate from Liquid Cash.
+              </p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="text-[11px] uppercase text-slate-400 border-b border-slate-800">
+                  <tr>
+                    <th className="py-2 pr-2">Master Category</th>
+                    <th className="py-2 px-2 text-right">Current Balance</th>
+                    <th className="py-2 px-2 text-right">Income</th>
+                    <th className="py-2 pl-2 text-right">Expense</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/60">
+                  {(() => {
+                    const currentYM = new Date().toISOString().slice(0, 7);
+                    const accById = new Map(accounts.map(a => [a.id, a]));
+                    const periodTxs = transactions.filter(
+                      t => sourcesPeriod === 'ALL' || (t.date && t.date.startsWith(currentYM))
+                    );
+                    const sumFlowFor = (pred: (a: Account) => boolean) => {
+                      let inc = 0;
+                      let exp = 0;
+                      for (const t of periodTxs) {
+                        if (t.type === 'INCOME' && t.destinationAccountId) {
+                          const acc = accById.get(t.destinationAccountId);
+                          if (acc && pred(acc)) inc += t.convertedAmountPKR || 0;
+                        } else if ((t.type === 'EXPENSE' || t.type === 'CREDIT_CARD_SWIPE') && t.sourceAccountId) {
+                          const acc = accById.get(t.sourceAccountId);
+                          if (acc && pred(acc)) exp += t.convertedAmountPKR || 0;
+                        }
+                      }
+                      return { inc, exp };
+                    };
+                    const isLiquidAcc = (a: Account) =>
+                      !a.isCustodial && ['BANK', 'CASH', 'FOREIGN_CASH', 'DIGITAL_WALLET'].includes(a.type);
+                    const isTotalCashAcc = (a: Account) =>
+                      !['POINTS', 'TRANSIT', 'STORE_WALLET'].includes(a.type);
+
+                    const rows = [
+                      {
+                        label: 'Cash (Liquid Only)',
+                        balPKR: metrics.spendableCashPKR,
+                        ...sumFlowFor(isLiquidAcc),
+                        cls: 'text-emerald-300'
+                      },
+                      {
+                        label: 'Cash (Total incl. Cards & Investments)',
+                        balPKR: metrics.totalNetWorthPKR,
+                        ...sumFlowFor(isTotalCashAcc),
+                        cls: 'text-white'
+                      },
+                      {
+                        label: 'Wallets (Amazon, Noon, Carrefour, Careem, Daraz)',
+                        balPKR: metrics.storeWalletsTotalPKR,
+                        ...sumFlowFor(a => a.type === 'STORE_WALLET'),
+                        cls: 'text-cyan-300'
+                      },
+                      {
+                        label: 'Transit (Nol, Sayer Bus, Salik, Parking)',
+                        balPKR: metrics.transitTotalPKR,
+                        ...sumFlowFor(a => a.type === 'TRANSIT'),
+                        cls: 'text-sky-300'
+                      },
+                      {
+                        label: 'Points (TouchPoints, Share & EI Cashback)',
+                        balPKR: metrics.pointsTotalPKR,
+                        ...sumFlowFor(a => a.type === 'POINTS'),
+                        cls: 'text-amber-300'
+                      }
+                    ];
+                    return rows.map(r => (
+                      <tr key={r.label} className="hover:bg-slate-800/30">
+                        <td className={`py-2 pr-2 font-semibold ${r.cls}`}>{r.label}</td>
+                        <td className="py-2 px-2 text-right font-mono font-bold text-white">
+                          {formatCurrencyMasked(toDisplay(r.balPKR), primaryCurrency, isPrivacyMasked)}
+                        </td>
+                        <td className="py-2 px-2 text-right font-mono text-emerald-400">
+                          {formatCurrencyMasked(toDisplay(r.inc), primaryCurrency, isPrivacyMasked)}
+                        </td>
+                        <td className="py-2 pl-2 text-right font-mono text-rose-300">
+                          {formatCurrencyMasked(toDisplay(r.exp), primaryCurrency, isPrivacyMasked)}
+                        </td>
+                      </tr>
+                    ));
+                  })()}
+                </tbody>
+              </table>
             </div>
           </div>
 
@@ -1454,9 +1550,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               { id: 'AE', label: 'UAE' },
               { id: 'INTL', label: 'Global (USD/GBP)' },
               { id: 'CREDIT_CARD', label: 'Credit Cards' },
-              { id: 'STORE_WALLET', label: 'Store Wallets' },
-              { id: 'TRANSIT', label: 'Transit Cards' },
-              { id: 'POINTS', label: 'Points & Cashback' },
+              { id: 'STORE_WALLET', label: 'Wallets' },
+              { id: 'TRANSIT', label: 'Transit' },
+              { id: 'POINTS', label: 'Points' },
               { id: 'LOAN', label: 'Loans Given' },
               { id: 'INVESTMENT', label: 'Shares / Bonds' },
               { id: 'CUSTODIAL', label: 'Custodial (Wife)' },

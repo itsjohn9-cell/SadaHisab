@@ -57,7 +57,7 @@ export const ACCOUNT_CATEGORY_OPTIONS: { type: AccountType; label: string; hint:
   { type: 'CASH', label: 'Cash in Hand / Cupboard', hint: 'Physical PKR cash & cupboard' },
   { type: 'FOREIGN_CASH', label: 'Foreign Cash', hint: 'Physical AED, USD, GBP, SAR cash' },
   { type: 'DIGITAL_WALLET', label: 'Digital Wallets', hint: 'Easypaisa, JazzCash, SadaPay, NayaPay, Wise' },
-  { type: 'STORE_WALLET', label: 'Store Wallets', hint: 'Amazon Wallet, Noon Wallet, Carrefour, Careem, Daraz' },
+  { type: 'STORE_WALLET', label: 'Wallets', hint: 'Amazon Wallet, Noon Wallet, Carrefour, Careem, Daraz' },
   { type: 'TRANSIT', label: 'Transit & Prepaid Cards', hint: 'Nol Card, Sayer Bus, Salik, Parking Balance' },
   { type: 'POINTS', label: 'Points & Cashback', hint: 'ADCB TouchPoints, Share Cashback, EI Cashback' },
   { type: 'INVESTMENT', label: 'Investments', hint: 'Stocks, mutual funds, term deposits' },

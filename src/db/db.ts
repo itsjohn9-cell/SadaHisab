@@ -40,7 +40,7 @@ export const BANK_REGISTRY_SEED_KEY = 'bank_registry_seed_2026_12_01_v1';
 export const ZERO_CC_PENDING_KEY = 'zero_cc_pending_2026_12_01_v1';
 export const AED_CARDS_TYPE_PATCH_KEY = 'aed_cards_type_patch_2026_12_01_v1';
 export const CC_BALANCES_SYNC_DEC_2026_KEY = 'cc_balances_sync_2026_12_02_v2';
-export const AUDIT_DEC_2026_V3_KEY = 'audit_dec_2026_v3';
+export const AUDIT_DEC_2026_V3_KEY = 'audit_dec_2026_v4';
 
 export interface AppSetting {
   key: string;
@@ -655,72 +655,41 @@ export async function initializeDatabase() {
       if (acc) await db.accounts.update(id, { type: 'STORE_WALLET', updatedAt: nowIso });
     }
 
-    // Log 200,000 PKR Khums payment from Mashriq - Rs if not already recorded
-    const existingTxs = await db.transactions.toArray();
-    const has200kKhums = existingTxs.some(
-      t =>
-        t.sourceAccountId === 'mashriq-rs-pkr' &&
-        Math.abs(Number(t.amount || 0) - 200000) < 1 &&
-        (Boolean(t.isKhumsPayment) || (t.category || '').toLowerCase() === 'khums')
-    );
-    if (!has200kKhums) {
-      await db.transactions.add({
-        id: 'tx-khums-200k-mashriq-2026-12-02',
-        date: '2026-12-02',
-        billingMonth: '2026-12',
-        type: 'EXPENSE',
-        amount: 200000,
-        currency: 'PKR',
-        convertedAmountPKR: 200000,
-        fxRateUsed: 1,
-        category: 'Khums',
-        subCategory: 'Khums Payment',
-        merchantOrRecipient: 'Khums Payment (Mashriq - Rs)',
-        sourceAccountId: 'mashriq-rs-pkr',
-        paymentChannel: 'Direct Bank Transfer',
-        description: '200,000 PKR Khums payment from Mashriq - Rs (balance updated to 270,875.00 PKR)',
-        status: 'CONFIRMED',
-        sourceChannel: 'MANUAL',
-        isKhumsPayment: true
-      });
+    // Roll back synthetic 200k Khums duplicate if v3 created it
+    const v3Duplicate = await db.transactions.get('tx-khums-200k-mashriq-2026-12-02');
+    if (v3Duplicate) {
+      await db.transactions.delete('tx-khums-200k-mashriq-2026-12-02');
       const snaps = await db.khums_snapshots.toArray();
       const latestSnap = [...snaps].sort((a, b) => b.year - a.year)[0];
-      if (latestSnap) {
+      if (latestSnap && (latestSnap.khumsPaidPKR || 0) >= 200000) {
         await db.khums_snapshots.put({
           ...latestSnap,
-          khumsPaidPKR: Math.round(((latestSnap.khumsPaidPKR || 0) + 200000) * 100) / 100
+          khumsPaidPKR: Math.round(((latestSnap.khumsPaidPKR || 0) - 200000) * 100) / 100
         });
       }
     }
 
-    // Calibrate ADCB (22,173.89 AED) and Mashriq - Rs (270,875.00 PKR) using txDelta
-    const allTxs = await db.transactions.toArray();
-    const computeDelta = (accountId: string) => {
-      let delta = 0;
-      for (const tx of allTxs) {
-        if (tx.sourceAccountId === accountId && ['EXPENSE', 'CREDIT_CARD_PAYMENT', 'RECONCILIATION_ADJUSTMENT', 'TRANSFER', 'CREDIT_CARD_SWIPE'].includes(tx.type)) {
-          delta -= Number(tx.amount || 0);
-        }
-        if (tx.destinationAccountId === accountId && ['TRANSFER', 'INCOME', 'CREDIT_CARD_PAYMENT', 'RECONCILIATION_ADJUSTMENT'].includes(tx.type)) {
-          delta += Number(tx.destinationAmount ?? tx.amount ?? 0);
-        }
-      }
-      return delta;
-    };
+    // Restore Nov 30 baselines so actual ledger transactions drive balances accurately
+    const adcbAcc = await db.accounts.get('adcb-aed');
+    if (adcbAcc) {
+      await db.accounts.update('adcb-aed', { initialBalance: 32260.72, updatedAt: nowIso });
+    }
+    const mashriqPkAcc = await db.accounts.get('mashriq-rs-pkr');
+    if (mashriqPkAcc) {
+      await db.accounts.update('mashriq-rs-pkr', { initialBalance: 470875.0, updatedAt: nowIso });
+    }
 
-    const calibrateTargets: Array<{ id: string; target: number }> = [
-      { id: 'adcb-aed', target: 22173.89 },
-      { id: 'mashriq-rs-pkr', target: 270875.0 }
-    ];
-    for (const item of calibrateTargets) {
-      const acc = await db.accounts.get(item.id);
-      if (acc) {
-        const txDelta = computeDelta(item.id);
-        await db.accounts.update(item.id, {
-          initialBalance: Math.round((item.target - txDelta) * 100) / 100,
-          currentBalance: item.target,
-          updatedAt: nowIso
-        });
+    // Fix any existing 200,000 PKR Khums tx that had missing or mis-mapped sourceAccountId
+    const existingTxs = await db.transactions.toArray();
+    for (const tx of existingTxs) {
+      const text = `${tx.description || ''} ${tx.merchantOrRecipient || ''} ${tx.paymentChannel || ''}`.toLowerCase();
+      if (
+        Math.abs(Number(tx.amount || 0) - 200000) < 1 &&
+        tx.currency === 'PKR' &&
+        (Boolean(tx.isKhumsPayment) || (tx.category || '').toLowerCase() === 'khums') &&
+        (!tx.sourceAccountId || (tx.sourceAccountId === 'al-habib-pkr' && (text.includes('mashriq') || text.includes('mashreq'))))
+      ) {
+        await db.transactions.update(tx.id, { sourceAccountId: 'mashriq-rs-pkr' });
       }
     }
 
