@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { db } from '../db/db';
+import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { KematiRecord, Account, Transaction } from '../types';
 import { 
   PiggyBank, 
@@ -101,6 +102,7 @@ export const KematiTrackerCard: React.FC<Props> = ({ onTransactionCreated }) => 
       };
 
       await db.transactions.add(newTx);
+      pushTransactionToGoogleSheet(newTx, 'ADD').catch(() => {});
 
       // Deduct from Al Habib
       const acc = accounts.find(a => a.id === 'al-habib-pkr');

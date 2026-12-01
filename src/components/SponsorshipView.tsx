@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Sponsorship, Account, Currency } from '../types';
+import { Sponsorship, Account, Currency, Transaction } from '../types';
+import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { formatCurrency, formatDatePretty } from '../utils/formatters';
 import { 
   HeartHandshake, 
@@ -75,7 +76,7 @@ export const SponsorshipView: React.FC<SponsorshipViewProps> = ({
     const defaultAccount = accounts.find(a => a.currency === s.currency && (a.id.includes('easypaisa') || a.id.includes('al-habib'))) || accounts[0];
     const today = new Date().toISOString().split('T')[0];
 
-    await db.transactions.add({
+    const tx: Transaction = {
       id: `pay-spons-${s.id}-${Date.now()}`,
       date: today,
       type: 'EXPENSE',
@@ -91,7 +92,9 @@ export const SponsorshipView: React.FC<SponsorshipViewProps> = ({
       paymentChannel: s.preferredChannel,
       description: `Monthly sponsorship payment: ${s.name}`,
       status: 'CONFIRMED'
-    });
+    };
+    await db.transactions.add(tx);
+    pushTransactionToGoogleSheet(tx, 'ADD').catch(() => {});
 
     await db.sponsorships.update(s.id, {
       lastPaidDate: today

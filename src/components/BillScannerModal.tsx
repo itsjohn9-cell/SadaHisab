@@ -28,6 +28,7 @@ import {
   computeTransactionDedupeHash 
 } from '../services/deduplicationEngine';
 import { db, recalculateAllAccountBalances } from '../db/db';
+import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { convertToPKR, getSupportedEntryCurrencies } from '../services/fxService';
 import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
 import { formatCurrency } from '../utils/formatters';
@@ -238,6 +239,7 @@ export const BillScannerModal: React.FC<BillScannerModalProps> = ({
     };
 
     await db.transactions.add(tx);
+    pushTransactionToGoogleSheet(tx, 'ADD').catch(() => {});
     await recalculateAllAccountBalances();
     onSuccess();
     onClose();
@@ -289,6 +291,7 @@ export const BillScannerModal: React.FC<BillScannerModalProps> = ({
         dedupeHash
       };
       await db.transactions.add(tx);
+      pushTransactionToGoogleSheet(tx, 'ADD').catch(() => {});
     }
 
     await recalculateAllAccountBalances();
@@ -375,6 +378,7 @@ export const BillScannerModal: React.FC<BillScannerModalProps> = ({
                   capture="environment"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
+                    e.target.value = '';
                     if (f) handleProcessFile(f);
                   }}
                   className="hidden"
@@ -388,6 +392,7 @@ export const BillScannerModal: React.FC<BillScannerModalProps> = ({
                   accept=".pdf, .jpg, .jpeg, .png, .webp, image/*"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
+                    e.target.value = '';
                     if (f) handleProcessFile(f);
                   }}
                   className="hidden"

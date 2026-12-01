@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { 
   Mic, 
   MicOff, 
@@ -189,6 +190,7 @@ export const VoiceLoggerModal: React.FC<VoiceLoggerModalProps> = ({
     };
 
     await db.transactions.add(tx);
+    pushTransactionToGoogleSheet(tx, 'ADD').catch(() => {});
     await recalculateAllAccountBalances();
     onSuccess();
     onClose();

@@ -492,6 +492,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
         isKhumsPayment: countsAsKhums || undefined
       };
       await db.transactions.add(newTx);
+      pushTransactionToGoogleSheet(newTx, 'ADD').catch(() => {});
       if (
         item.cardLast4 &&
         item.inferredAccountId &&

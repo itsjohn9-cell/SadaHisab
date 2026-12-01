@@ -193,7 +193,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 type="button"
                 onClick={onSyncSheetNow}
                 disabled={sheetSyncStatus === 'SYNCING'}
-                className={`hidden sm:inline-flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold transition ${
+                className={`inline-flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl border text-[10px] sm:text-[11px] font-semibold transition ${
                   sheetSyncStatus === 'ERROR'
                     ? 'bg-rose-500/15 text-rose-300 border-rose-500/40 hover:bg-rose-500/25'
                     : sheetOutboxCount > 0

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { db } from '../db/db';
+import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { LoanRecord, Account, Currency, Transaction } from '../types';
 import {
   HandCoins,
@@ -334,13 +335,15 @@ export const LoansLedgerView: React.FC = () => {
         category: 'Loan Settlement',
         subCategory: isLent ? 'Loan Collection' : 'Loan Repayment',
         merchantOrRecipient: repayingLoan.counterpartyName,
-        sourceAccountId: repaymentAccountId,
+        sourceAccountId: isLent ? undefined : repaymentAccountId,
+        destinationAccountId: isLent ? repaymentAccountId : undefined,
         description: `Loan Repayment: ${repayingLoan.counterpartyName} (${repaymentNotes || 'Partial/Full'})`,
         status: 'CONFIRMED',
         isSampleData: false,
       };
 
       await db.transactions.add(newTx);
+      pushTransactionToGoogleSheet(newTx, 'ADD').catch(() => {});
 
       const acc = accounts.find(a => a.id === repaymentAccountId);
       if (acc) {

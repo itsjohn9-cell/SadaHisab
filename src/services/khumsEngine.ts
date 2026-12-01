@@ -1,6 +1,7 @@
 import { db, recalculateAllAccountBalances } from '../db/db';
 import { Currency, KhumsSnapshot, Transaction } from '../types';
 import { convertBetweenCurrencies, convertToPKR, getFXRateFor } from './fxService';
+import { pushTransactionToGoogleSheet } from './googleSheetSync';
 
 export function getLocalISODate(now = new Date()): string {
   const y = now.getFullYear();
@@ -364,6 +365,7 @@ export async function recordKhumsPayment(params: {
   };
 
   await db.transactions.add(tx);
+  pushTransactionToGoogleSheet(tx, 'ADD').catch(() => {});
   await recalculateAllAccountBalances();
 
   let snapshot = await db.khums_snapshots.get(year);

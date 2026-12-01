@@ -6,6 +6,7 @@ import {
   TransactionType 
 } from '../types';
 import { db, recalculateAllAccountBalances } from '../db/db';
+import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { formatCurrency, formatDatePretty } from '../utils/formatters';
 import { convertToPKR } from '../services/fxService';
 import { 
@@ -87,6 +88,7 @@ export const ReconciliationAuditView: React.FC<ReconciliationAuditViewProps> = (
     };
 
     await db.transactions.add(adjTx);
+    pushTransactionToGoogleSheet(adjTx, 'ADD').catch(() => {});
 
     // Update account with reconciliation metadata
     await db.accounts.update(account.id, {

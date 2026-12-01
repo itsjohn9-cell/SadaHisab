@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { db } from '../db/db';
+import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { RosterItem, Account, Transaction } from '../types';
 import { generateRosterICS, downloadICS } from '../services/calendarExport';
 import {
@@ -148,6 +149,7 @@ export const PlannedRemindersView: React.FC = () => {
     };
 
     await db.transactions.add(newTx);
+    pushTransactionToGoogleSheet(newTx, 'ADD').catch(() => {});
 
     // Update account balance
     if (account) {

@@ -16,6 +16,8 @@ async function main() {
   await sleep(2000);
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const pageErrors = [];
+  page.on('pageerror', err => pageErrors.push(err.message));
 
   try {
     await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'domcontentloaded' });
@@ -52,7 +54,29 @@ async function main() {
     await page.locator('button:has-text("Cancel")').click();
     await page.locator('.sada-modal-card button').first().click();
 
-    console.log('E2E PASS: Dashboard, Google Sheet link, Budgets, and Management Center verified!');
+    // 4. Mobile 5-tab Navigation (Home, Bills, Khums, Backup, More)
+    for (const label of ['Bills', 'Khums', 'Backup', 'More', 'Home']) {
+      await page.locator(`header .grid button:has-text("${label}")`).first().click();
+      await page.waitForTimeout(250);
+    }
+
+    // 5. + Menu -> Add Bill from Picture / PDF (OCR) -> Edit & Save -> Verify in Ledger
+    await page.locator('button[title*="Quick Add"]').click();
+    await page.locator('button:has-text("Add Bill from Picture")').click();
+    await page.locator('button:has-text("DEWA Utility Bill")').click();
+    const merchantInput = page.locator('input[placeholder="Merchant or payee"]');
+    await merchantInput.fill('DEWA Edited E2E');
+    await page.locator('button:has-text("Save to Ledger")').click();
+    await page.waitForTimeout(300);
+
+    await page.locator('header .grid button:has-text("Bills")').first().click();
+    await page.locator('text=DEWA Edited E2E').first().waitFor({ timeout: 3000 });
+
+    if (pageErrors.length > 0) {
+      throw new Error(`Uncaught page errors: ${pageErrors.join(' | ')}`);
+    }
+
+    console.log('E2E PASS: Dashboard, Budgets, Management Center, Mobile Nav, OCR Edit/Save, and Ledger verified!');
   } finally {
     await browser.close();
     server.kill('SIGTERM');
