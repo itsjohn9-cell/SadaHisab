@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { db, recalculateAllAccountBalances } from '../../db/db';
+import { db, recalculateAllAccountBalances, adjustAccountBalance } from '../../db/db';
 import {
   countAccountReferences,
   countCategoryReferences,
@@ -299,5 +299,51 @@ describe('SadaHisab Financial Core', () => {
     expect(row[2]).toBe('Grocery');
     expect(row[3]).toBe('Supermarket');
     expect(row[16]).toBe('tx-sheet-1');
+  });
+
+  it('saves itemizedList and attachments via adjustAccountBalance', async () => {
+    await db.accounts.add({
+      id: 'acc-att-1',
+      name: 'ADCB AED',
+      type: 'BANK',
+      currency: 'AED',
+      initialBalance: 1000,
+      currentBalance: 1000,
+      isCustodial: false,
+      isKhumsExempt: false,
+      country: 'AE'
+    });
+
+    const res = await adjustAccountBalance({
+      accountId: 'acc-att-1',
+      amount: 120,
+      inputCurrency: 'AED',
+      mode: 'SUBTRACT',
+      category: 'Grocery',
+      note: 'Carrefour',
+      itemizedList: 'Milk, Bread, Eggs',
+      attachments: [{ id: 'att-1', name: 'bill.pdf', mimeType: 'application/pdf', size: 1024 }]
+    });
+
+    expect(res.newBalance).toBe(880);
+    expect(res.transaction?.itemizedList).toBe('Milk, Bread, Eggs');
+    expect(res.transaction?.attachments?.[0]?.name).toBe('bill.pdf');
+    expect(res.transaction?.receiptBlobId).toBe('att-1');
+  });
+
+  it('blocks OTP messages and extracts AED credit card available limit from SMS', async () => {
+    const otpRes = await parseSMSMessage(
+      'Your OTP for transaction is 482910. Do not share with anyone.'
+    );
+    expect(otpRes.isOTPBlocked).toBe(true);
+
+    const ccRes = await parseSMSMessage(
+      'AED 125.00 spent on Credit Card **4805 at CARREFOUR. Available limit AED 14,500.00'
+    );
+    expect(ccRes.isOTPBlocked).toBe(false);
+    expect(ccRes.amount).toBe(125);
+    expect(ccRes.currency).toBe('AED');
+    expect(ccRes.cardLast4).toBe('4805');
+    expect(ccRes.availableLimit).toBe(14500);
   });
 });
