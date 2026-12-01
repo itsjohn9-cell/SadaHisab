@@ -1,9 +1,109 @@
 import { db, incrementBlockedOTPCounter } from '../db/db';
-import { Currency, TransactionType, ParsedSMSResult, MerchantRule } from '../types';
+import { Account, Currency, TransactionType, ParsedSMSResult, MerchantRule } from '../types';
 import { extractPakistaniPhone, extractPaymentChannel } from './excelHealer';
 
-// Hard OTP & Security Firewall regex
-const OTP_SECURITY_FIREWALL_REGEX = /\b(OTP|one[- ]time|verification code|security code|passcode|PIN|do not share|code is|is your code|secret code)\b/i;
+// Strict OTP & credential patterns (always blocked)
+const STRICT_OTP_REGEX =
+  /\b(otp|one[- ]time(?:\s*password|\s*passcode)?|verification\s+code|security\s+code|auth\s+code|passcode|secret\s+code|cvv|mpin|tpin|is\s+your\s+(?:verification\s+)?code|code\s+is\s*\d{4,8}|use\s+(?:code|otp)\s+\d{4,8}|your\s+(?:pin|code)\s+is\s*\d+)\b/i;
+
+const DO_NOT_SHARE_REGEX = /\bdo\s+not\s+share\b/i;
+const COMPLETED_TX_VERB_REGEX =
+  /\b(debited|credited|spent|purchased?|purchase\s+of|paid\s+to|transferred|withdrawn|used\s+for|charged)\b/i;
+
+export function isOTPMessage(rawText: string): boolean {
+  if (STRICT_OTP_REGEX.test(rawText)) return true;
+  if (DO_NOT_SHARE_REGEX.test(rawText) && !COMPLETED_TX_VERB_REGEX.test(rawText)) return true;
+  return false;
+}
+
+const MONTH_MAP: Record<string, string> = {
+  jan: '01',
+  feb: '02',
+  mar: '03',
+  apr: '04',
+  may: '05',
+  jun: '06',
+  jul: '07',
+  aug: '08',
+  sep: '09',
+  oct: '10',
+  nov: '11',
+  dec: '12'
+};
+
+// Parse UAE/PK SMS dates reliably (prefers DD/MM/YYYY and DD-MMM-YY over US MM/DD)
+export function parseSMSDate(text: string): string {
+  const fallback = new Date().toISOString().split('T')[0];
+
+  const isoMatch = text.match(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/);
+  if (isoMatch) {
+    const [, y, m, d] = isoMatch;
+    const mm = m.padStart(2, '0');
+    const dd = d.padStart(2, '0');
+    if (Number(mm) >= 1 && Number(mm) <= 12 && Number(dd) >= 1 && Number(dd) <= 31) {
+      return `${y}-${mm}-${dd}`;
+    }
+  }
+
+  const monMatch = text.match(/\b(\d{1,2})[\s/-]+([A-Za-z]{3,9})[\s/-]+(\d{2,4})\b/);
+  if (monMatch) {
+    const [, d, monRaw, yRaw] = monMatch;
+    const mm = MONTH_MAP[monRaw.slice(0, 3).toLowerCase()];
+    if (mm) {
+      const year = yRaw.length === 2 ? `20${yRaw}` : yRaw;
+      const dd = d.padStart(2, '0');
+      return `${year}-${mm}-${dd}`;
+    }
+  }
+
+  const dmyMatch = text.match(/\b(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})\b/);
+  if (dmyMatch) {
+    const [, first, second, yRaw] = dmyMatch;
+    const year = yRaw.length === 2 ? `20${yRaw}` : yRaw;
+    let day = Number(first);
+    let month = Number(second);
+    if (month > 12 && day <= 12) {
+      // Unambiguous MM/DD fallback when middle > 12
+      const tmp = day;
+      day = month;
+      month = tmp;
+    }
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+  }
+
+  return fallback;
+}
+
+function mapCurrencyToken(tokenLower: string): Currency {
+  if (
+    tokenLower.includes('aed') ||
+    tokenLower.includes('dh') ||
+    tokenLower.includes('dn') ||
+    tokenLower.includes('dirham')
+  ) {
+    return 'AED';
+  }
+  if (tokenLower.includes('usd') || tokenLower.includes('$')) return 'USD';
+  if (tokenLower.includes('gbp') || tokenLower.includes('£')) return 'GBP';
+  if (tokenLower.includes('sar')) return 'SAR';
+  if (tokenLower.includes('myr')) return 'MYR';
+  if (tokenLower.includes('iqd')) return 'IQD';
+  if (tokenLower.includes('eur') || tokenLower.includes('€')) return 'EUR';
+  return 'PKR';
+}
+
+function resolveValidAccountId(
+  preferredId: string,
+  currency: Currency,
+  availableAccounts?: Account[]
+): string {
+  if (!availableAccounts || availableAccounts.length === 0) return preferredId;
+  if (availableAccounts.some(a => a.id === preferredId)) return preferredId;
+  const sameCurrency = availableAccounts.find(a => a.currency === currency);
+  return sameCurrency?.id || availableAccounts[0]?.id || preferredId;
+}
 
 // Petrol / Fuel pattern: extracts Liters and Price per Liter (e.g. 45.2L @ 280 or 40.00 Litres at 285.5)
 export function extractFuelDetails(text: string): { liters?: number; pricePerLiter?: number } | undefined {
@@ -29,11 +129,14 @@ export function extractFuelDetails(text: string): { liters?: number; pricePerLit
 }
 
 // Single SMS / notification parser with OTP Firewall
-export async function parseSMSMessage(rawText: string): Promise<ParsedSMSResult> {
+export async function parseSMSMessage(
+  rawText: string,
+  availableAccounts?: Account[]
+): Promise<ParsedSMSResult> {
   const trimmed = rawText.trim();
 
   // 1. HARD OTP & SECURITY FIREWALL CHECK (First Line of Defense)
-  if (OTP_SECURITY_FIREWALL_REGEX.test(trimmed)) {
+  if (isOTPMessage(trimmed)) {
     // Instantly scrub from memory and increment security counter
     await incrementBlockedOTPCounter();
     return {
@@ -59,95 +162,130 @@ export async function parseSMSMessage(rawText: string): Promise<ParsedSMSResult>
   let direction: TransactionType = 'EXPENSE';
   let inferredAccountId = 'al-habib-pkr';
   let merchant = 'Unknown Merchant';
-  let category = 'General Expense';
+  let category = 'Misc';
   let subCategory: string | undefined;
   let ruleApplied = 'Generic Heuristic';
   let confidence: 'HIGH' | 'MEDIUM' | 'LOW' = 'LOW';
-  let txDate = new Date().toISOString().split('T')[0];
+  const txDate = parseSMSDate(trimmed);
 
   const lower = trimmed.toLowerCase();
 
-  // 2. Extract Date (Formats: DD/MM/YYYY, DD-MM-YYYY, DD-MON-YY, YYYY-MM-DD)
-  const dateMatch = trimmed.match(/(\d{1,2})[\/\.-](\d{1,2}|\w{3})[\/\.-](\d{2,4})/);
-  if (dateMatch) {
-    try {
-      const parsed = Date.parse(dateMatch[0]);
-      if (!isNaN(parsed)) {
-        txDate = new Date(parsed).toISOString().split('T')[0];
-      }
-    } catch {
-      // keep current date
+  // 2. Extract Amount & Currency
+  // Matches: AED 365.87, Dhs. 250, Dirhams 150, AED: 250, PKR. 12,525, Rs: 1,500, $1,800, 365.87 AED, 250 Dhs
+  const CURRENCY_TOKEN =
+    '(?:AED\\.?|Dirhams?|Dhs\\.?|dh|dn|PKR\\.?|Rs\\.?|Rupees?|USD\\.?|\\$|GBP\\.?|£|SAR\\.?|MYR\\.?|IQD\\.?|EUR\\.?|€)';
+  const amountPrefixMatch = trimmed.match(
+    new RegExp(`${CURRENCY_TOKEN}\\s*:?\\s*([0-9][0-9,]*(?:\\.[0-9]{1,3})?)`, 'i')
+  );
+  const amountSuffixMatch = trimmed.match(
+    new RegExp(`([0-9][0-9,]*(?:\\.[0-9]{1,3})?)\\s*:?\\s*${CURRENCY_TOKEN}\\b`, 'i')
+  );
+  const amountKeywordFallback = trimmed.match(
+    /(?:amount(?:\s+of)?|charged|debited(?:\s+for)?|credited(?:\s+with)?|spent|paid|transferred|withdrawn)\s*(?:is|:)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i
+  );
+
+  const chosenAmountMatch = amountPrefixMatch || amountSuffixMatch || amountKeywordFallback;
+  if (chosenAmountMatch) {
+    const rawAmt = chosenAmountMatch[1].replace(/,/g, '');
+    amount = Math.round((parseFloat(rawAmt) || 0) * 100) / 100;
+    if (amountPrefixMatch || amountSuffixMatch) {
+      currency = mapCurrencyToken(chosenAmountMatch[0].toLowerCase());
+      confidence = amount > 0 ? 'MEDIUM' : 'LOW';
     }
   }
 
-  // 3. Extract Amount & Currency
-  // Matches "AED 365.87", "PKR 12,525", "Rs. 3,500.00", "$1,800.00", "USD 450", "dh 63.11", "dn 470.27"
-  const amountMatch = trimmed.match(/(?:AED|AED\.|dh|dn|PKR|Rs\.?|USD|\$|GBP|£|SAR|MYR|IQD)\s*([0-9,]+(?:\.[0-9]{1,2})?)/i)
-    || trimmed.match(/([0-9,]+(?:\.[0-9]{1,2})?)\s*(?:AED|dh|dn|PKR|Rs|USD|GBP|SAR)/i);
-
-  if (amountMatch) {
-    const rawAmt = amountMatch[1].replace(/,/g, '');
-    amount = parseFloat(rawAmt) || 0;
-
-    const matchedStr = amountMatch[0].toLowerCase();
-    if (matchedStr.includes('aed') || matchedStr.includes('dh') || matchedStr.includes('dn')) {
-      currency = 'AED';
-    } else if (matchedStr.includes('usd') || matchedStr.includes('$')) {
-      currency = 'USD';
-    } else if (matchedStr.includes('gbp') || matchedStr.includes('£')) {
-      currency = 'GBP';
-    } else if (matchedStr.includes('sar')) {
-      currency = 'SAR';
-    } else if (matchedStr.includes('myr')) {
-      currency = 'MYR';
-    } else if (matchedStr.includes('iqd')) {
-      currency = 'IQD';
-    } else {
-      currency = 'PKR';
-    }
-  }
-
-  // 4. Determine Direction (Income, Expense, Transfer)
-  if (lower.includes('credited') || lower.includes('received') || lower.includes('deposit') || lower.includes('added to your')) {
+  // 3. Determine Direction (Income, Expense, Transfer)
+  if (
+    lower.includes('credited') ||
+    lower.includes('received') ||
+    lower.includes('deposit') ||
+    lower.includes('added to your') ||
+    lower.includes('salary') ||
+    lower.includes('refund')
+  ) {
     direction = 'INCOME';
-  } else if (lower.includes('transferred to') || lower.includes('sent to') || lower.includes('transfer:')) {
+  } else if (
+    lower.includes('transferred to') ||
+    lower.includes('sent to') ||
+    lower.includes('transfer:') ||
+    lower.includes('ibft')
+  ) {
     direction = 'TRANSFER';
   } else {
     direction = 'EXPENSE';
   }
 
-  // 5. Multi-Bank Declarative Identification
+  const extractAfterPreposition = (re: RegExp) => {
+    const m = trimmed.match(re);
+    return m && m[1] && m[1].trim().length > 2 ? m[1].trim() : null;
+  };
+
+  // 4. Multi-Bank Declarative Identification (mapped to real accounts in DEFAULT_ACCOUNTS)
 
   // UAE: ADCB
   if (lower.includes('adcb')) {
     confidence = 'HIGH';
     ruleApplied = 'UAE_ADCB_PARSER';
+    currency = 'AED';
     if (lower.includes('cr.card') || lower.includes('credit card') || lower.includes('card ending')) {
       direction = 'CREDIT_CARD_SWIPE';
-      inferredAccountId = 'credit-card-aed';
+      inferredAccountId = lower.includes('touch')
+        ? 'adcb-touch-point-credit-card-aed'
+        : 'adcb-lulu-credit-card-aed';
     } else {
       inferredAccountId = 'adcb-aed';
     }
-    currency = 'AED';
-
-    // Merchant extraction for ADCB
-    // e.g. "was used for AED 365.87 at Lulu Hypermarket on ..."
-    const atMatch = trimmed.match(/(?:at|for|to)\s+([A-Za-z0-9\s\.\&\-\+]+?)(?:\s+on|\s+at|\s+ref|\.|\,|$)/i);
-    if (atMatch && atMatch[1].trim().length > 2) {
-      merchant = atMatch[1].trim();
-    }
+    const found = extractAfterPreposition(/(?:at|for|to)\s+([A-Za-z0-9\s.&\-+]+?)(?:\s+on|\s+at|\s+ref|\.|\,|$)/i);
+    if (found) merchant = found;
   }
-
-  // UAE: ENBD
-  else if (lower.includes('emirates nbd') || lower.includes('enbd')) {
+  // UAE: ENBD / ENDB
+  else if (lower.includes('emirates nbd') || lower.includes('enbd') || lower.includes('endb')) {
     confidence = 'HIGH';
     ruleApplied = 'UAE_ENBD_PARSER';
     currency = 'AED';
-    inferredAccountId = 'adcb-aed';
-    const atMatch = trimmed.match(/(?:at|to)\s+([A-Za-z0-9\s\.\&\-\+]+?)(?:\s+on|\.|$)/i);
-    if (atMatch) merchant = atMatch[1].trim();
+    inferredAccountId = lower.includes('share') ? 'endb-share-cashback-aed' : 'endb-main-aed';
+    const found = extractAfterPreposition(/(?:at|to)\s+([A-Za-z0-9\s.&\-+]+?)(?:\s+on|\.|\,|$)/i);
+    if (found) merchant = found;
   }
-
+  // UAE & PK: Mashreq / Mashriq
+  else if (lower.includes('mashreq') || lower.includes('mashriq')) {
+    confidence = 'HIGH';
+    ruleApplied = 'MASHREQ_PARSER';
+    if (lower.includes('card') || lower.includes('cr.card')) {
+      direction = 'CREDIT_CARD_SWIPE';
+      currency = 'AED';
+      inferredAccountId = 'mashriq-card-aed';
+    } else if (currency === 'PKR' || lower.includes('pkr') || lower.includes('rs')) {
+      currency = 'PKR';
+      inferredAccountId = 'mashriq-rs-pkr';
+    } else {
+      currency = 'AED';
+      inferredAccountId = 'mashriq-aed';
+    }
+    const found = extractAfterPreposition(/(?:at|to|for)\s+([A-Za-z0-9\s.&\-+]+?)(?:\s+on|\s+ref|\.|\,|$)/i);
+    if (found) merchant = found;
+  }
+  // UAE: Emirates Islamic
+  else if (lower.includes('emirates islamic') || lower.includes('e islamic') || lower.includes('ei card')) {
+    confidence = 'HIGH';
+    ruleApplied = 'UAE_EISLAMIC_PARSER';
+    currency = 'AED';
+    if (lower.includes('amazon')) inferredAccountId = 'e-islamic-amazon-aed';
+    else if (lower.includes('cashback')) inferredAccountId = 'e-islamic-cashback-aed';
+    else inferredAccountId = 'e-islamic-aed';
+    if (lower.includes('card')) direction = 'CREDIT_CARD_SWIPE';
+    const found = extractAfterPreposition(/(?:at|to)\s+([A-Za-z0-9\s.&\-+]+?)(?:\s+on|\.|\,|$)/i);
+    if (found) merchant = found;
+  }
+  // UAE: Al Hilal Bank
+  else if (lower.includes('al hilal') || lower.includes('alhilal')) {
+    confidence = 'HIGH';
+    ruleApplied = 'UAE_AL_HILAL_PARSER';
+    currency = 'AED';
+    inferredAccountId = 'al-hilal-aed';
+    const found = extractAfterPreposition(/(?:at|to)\s+([A-Za-z0-9\s.&\-+]+?)(?:\s+on|\.|\,|$)/i);
+    if (found) merchant = found;
+  }
   // UAE: Salik & RTA
   else if (lower.includes('salik') || lower.includes('rta')) {
     confidence = 'HIGH';
@@ -155,111 +293,126 @@ export async function parseSMSMessage(rawText: string): Promise<ParsedSMSResult>
     category = 'Transport';
     subCategory = lower.includes('salik') ? 'Toll Gate' : 'Public Parking';
     merchant = lower.includes('salik') ? 'Salik Toll Recharge' : 'RTA Dubai Parking';
-    inferredAccountId = 'credit-card-aed';
+    inferredAccountId = 'adcb-aed';
     ruleApplied = 'UAE_TRANSPORT_PARSER';
   }
-
   // Pakistan: Bank AL Habib
   else if (lower.includes('bank al habib') || lower.includes('al habib') || lower.includes('bahl')) {
     confidence = 'HIGH';
     ruleApplied = 'PK_AL_HABIB_PARSER';
-    currency = 'PKR';
-    inferredAccountId = 'al-habib-pkr';
-
-    // e.g. "...debited from your A/C ... to Green Island Foundation on 05-NOV-26"
-    const toMatch = trimmed.match(/(?:to|at|paid to)\s+([A-Za-z0-9\s\.\&\-\+]+?)(?:\s+on|\s+via|\s+ref|\.|$)/i);
-    if (toMatch && toMatch[1].trim().length > 2) {
-      merchant = toMatch[1].trim();
+    if (lower.includes('usd') || lower.includes('$')) {
+      currency = 'USD';
+      inferredAccountId = 'al-habib-usd';
+    } else if (lower.includes('gbp') || lower.includes('£')) {
+      currency = 'GBP';
+      inferredAccountId = 'al-habib-gbp';
+    } else {
+      currency = 'PKR';
+      inferredAccountId = 'al-habib-pkr';
     }
+    const found =
+      direction === 'INCOME'
+        ? extractAfterPreposition(/(?:from|by)\s+([A-Za-z0-9\s.&\-+]+?)(?:\s+on|\s+via|\s+ref|\.|$)/i)
+        : extractAfterPreposition(/(?:paid\s+to|to|at)\s+([A-Za-z0-9\s.&\-+]+?)(?:\s+on|\s+via|\s+ref|\.|$)/i);
+    if (found) merchant = found;
   }
-
   // Pakistan: Standard Chartered (SCB)
   else if (lower.includes('standard chartered') || lower.includes('scb')) {
     confidence = 'HIGH';
     ruleApplied = 'PK_SCB_PARSER';
     currency = 'PKR';
-    inferredAccountId = 'scb-pkr';
-    const atMatch = trimmed.match(/(?:at|for|to)\s+([A-Za-z0-9\s\.\&\-\+]+?)(?:\s+on|\.|$)/i);
-    if (atMatch) merchant = atMatch[1].trim();
+    if (lower.includes('credit card') || lower.includes('cr.card') || lower.includes('card ending')) {
+      direction = 'CREDIT_CARD_SWIPE';
+      inferredAccountId = 'credit-card-scb-pkr';
+    } else {
+      inferredAccountId = 'scb-pkr';
+    }
+    const found = extractAfterPreposition(/(?:at|for|to)\s+([A-Za-z0-9\s.&\-+]+?)(?:\s+on|\.|$)/i);
+    if (found) merchant = found;
   }
-
   // Pakistan: HBL
   else if (lower.includes('hbl') || lower.includes('habib bank limited')) {
     confidence = 'HIGH';
     ruleApplied = 'PK_HBL_PARSER';
     currency = 'PKR';
     inferredAccountId = 'hbl-pkr';
-    const toMatch = trimmed.match(/(?:to|at)\s+([A-Za-z0-9\s\.\&\-\+]+?)(?:\s+on|\.|$)/i);
-    if (toMatch) merchant = toMatch[1].trim();
+    const found = extractAfterPreposition(/(?:to|at)\s+([A-Za-z0-9\s.&\-+]+?)(?:\s+on|\.|$)/i);
+    if (found) merchant = found;
   }
-
-  // Pakistan: NayaPay
-  else if (lower.includes('nayapay')) {
-    confidence = 'HIGH';
-    ruleApplied = 'PK_NAYAPAY_PARSER';
-    currency = 'PKR';
-    inferredAccountId = 'nayapay-pkr';
-    const toMatch = trimmed.match(/(?:to|paid to|at)\s+([A-Za-z0-9\s\.\&\-\+]+?)(?:\s+with|\s+from|\.|$)/i);
-    if (toMatch) merchant = toMatch[1].trim();
-  }
-
   // Pakistan: Easypaisa
   else if (lower.includes('easypaisa')) {
     confidence = 'HIGH';
     ruleApplied = 'PK_EASYPAISA_PARSER';
     currency = 'PKR';
     inferredAccountId = 'easypaisa-pkr';
-    const toMatch = trimmed.match(/(?:sent to|paid to|to)\s+([A-Za-z0-9\s\.\&\-\+\(\)]+?)(?:\s+from|\s+on|\.|$)/i);
-    if (toMatch) merchant = toMatch[1].trim();
+    const found = extractAfterPreposition(/(?:sent to|paid to|to)\s+([A-Za-z0-9\s.&\-+()]+?)(?:\s+from|\s+on|\.|$)/i);
+    if (found) merchant = found;
   }
-
   // Pakistan: JazzCash
   else if (lower.includes('jazzcash') || lower.includes('jazz cash')) {
     confidence = 'HIGH';
     ruleApplied = 'PK_JAZZCASH_PARSER';
     currency = 'PKR';
     inferredAccountId = 'jazzcash-pkr';
-    const toMatch = trimmed.match(/(?:transferred to|to)\s+([A-Za-z0-9\s\.\&\-\+]+?)(?:\.|\s+fee|\s+trans|\s+tid|$)/i);
-    if (toMatch) merchant = toMatch[1].trim();
+    const found = extractAfterPreposition(/(?:transferred to|to)\s+([A-Za-z0-9\s.&\-+]+?)(?:\.|\s+fee|\s+trans|\s+tid|$)/i);
+    if (found) merchant = found;
   }
-
   // Global: Wise / PayPal / Payoneer
   else if (lower.includes('wise')) {
     confidence = 'HIGH';
     ruleApplied = 'INTL_WISE_PARSER';
     currency = 'USD';
     inferredAccountId = 'wise-usd';
-    const fromMatch = trimmed.match(/(?:from|to)\s+([A-Za-z0-9\s\.\&\-\+]+?)(?:\s+on|\.|$)/i);
-    if (fromMatch) merchant = fromMatch[1].trim();
+    const found = extractAfterPreposition(/(?:from|to)\s+([A-Za-z0-9\s.&\-+]+?)(?:\s+on|\.|$)/i);
+    if (found) merchant = found;
   } else if (lower.includes('paypal')) {
     confidence = 'HIGH';
     ruleApplied = 'INTL_PAYPAL_PARSER';
     currency = 'USD';
     inferredAccountId = 'paypal-usd';
-    const fromMatch = trimmed.match(/(?:from|to)\s+([A-Za-z0-9\s\.\&\-\+]+?)(?:\s+via|\.|$)/i);
-    if (fromMatch) merchant = fromMatch[1].trim();
+    const found = extractAfterPreposition(/(?:from|to)\s+([A-Za-z0-9\s.&\-+]+?)(?:\s+via|\.|$)/i);
+    if (found) merchant = found;
   } else if (lower.includes('payoneer')) {
     confidence = 'HIGH';
     ruleApplied = 'INTL_PAYONEER_PARSER';
     currency = 'USD';
     inferredAccountId = 'payoneer-usd';
-    const fromMatch = trimmed.match(/(?:from|to)\s+([A-Za-z0-9\s\.\&\-\+]+?)(?:\s+has|\.|$)/i);
-    if (fromMatch) merchant = fromMatch[1].trim();
+    const found = extractAfterPreposition(/(?:from|to)\s+([A-Za-z0-9\s.&\-+]+?)(?:\s+has|\.|$)/i);
+    if (found) merchant = found;
+  } else if (currency === 'AED') {
+    inferredAccountId = 'adcb-aed';
+  } else if (currency === 'USD') {
+    inferredAccountId = 'wise-usd';
   }
 
   // Extract Pakistani phone number if present
   const extractedPhone = extractPakistaniPhone(trimmed);
   const extractedChannel = extractPaymentChannel(trimmed);
 
-  // Extract Fuel / Petrol Liters if present (PSO, Shell, etc.)
+  // Extract Fuel / Petrol Liters if present (PSO, Shell, ADNOC, ENOC, Emarat, EPPCO)
   const fuelDetails = extractFuelDetails(trimmed);
-  if (fuelDetails || lower.includes('pso') || lower.includes('petrol') || lower.includes('fuel') || lower.includes('shell')) {
+  if (
+    fuelDetails ||
+    lower.includes('pso') ||
+    lower.includes('petrol') ||
+    lower.includes('fuel') ||
+    lower.includes('shell') ||
+    lower.includes('adnoc') ||
+    lower.includes('enoc') ||
+    lower.includes('emarat')
+  ) {
     category = 'Petrol';
     subCategory = 'Fuel';
-    if (merchant === 'Unknown Merchant') merchant = 'PSO Petrol Station';
+    if (merchant === 'Unknown Merchant') {
+      merchant = lower.includes('adnoc') ? 'ADNOC Station' : lower.includes('enoc') ? 'ENOC Station' : 'PSO Petrol Station';
+    }
+  } else if (lower.includes('lulu') || lower.includes('carrefour') || lower.includes('imtiaz') || lower.includes('grocery')) {
+    category = 'Grocery';
+  } else if (lower.includes('dewa') || lower.includes('etisalat') || lower.includes('du ') || lower.includes('stromfiber') || lower.includes('k-electric')) {
+    category = 'Bill Payment';
   }
 
-  // 6. Adaptive Rules Matching (Checks learned rules & workbook rules)
+  // 5. Adaptive Rules Matching (Checks learned rules & workbook rules)
   for (const rule of merchantRules) {
     if (trimmed.toLowerCase().includes(rule.keyword.toLowerCase())) {
       category = rule.category;
@@ -272,9 +425,12 @@ export async function parseSMSMessage(rawText: string): Promise<ParsedSMSResult>
     }
   }
 
+  // Ensure inferredAccountId points to a real existing account when accounts are provided
+  inferredAccountId = resolveValidAccountId(inferredAccountId, currency, availableAccounts);
+
   // Fallback cleanup of merchant name
   if (merchant === 'Unknown Merchant' && trimmed.length > 0) {
-    merchant = trimmed.slice(0, 45).replace(/\n/g, ' ');
+    merchant = trimmed.slice(0, 45).replace(/\n+/g, ' ').trim();
   }
 
   return {
@@ -297,18 +453,22 @@ export async function parseSMSMessage(rawText: string): Promise<ParsedSMSResult>
 }
 
 // Bulk SMS / Receipt Parser
-export async function parseBulkSMSMessages(rawBlock: string): Promise<ParsedSMSResult[]> {
+export async function parseBulkSMSMessages(
+  rawBlock: string,
+  availableAccounts?: Account[]
+): Promise<ParsedSMSResult[]> {
   if (!rawBlock || !rawBlock.trim()) return [];
 
-  // Split messages by double newlines or typical SMS separator lines
+  // Split messages by double newlines or typical SMS separators
   const rawChunks = rawBlock
-    .split(/\n\s*\n|---|\n(?=\b(?:Dear|Your|Rs\.|PKR|AED|Txn|SCB|ADCB|Paid|You have)\b)/i)
+    .split(/\n\s*\n|---|\n(?=\b(?:Dear|Your|Rs\.?|PKR\.?|AED\.?|Dhs\.?|Txn|SCB|ADCB|ENBD|Mashreq|HBL|Paid|You have|Purchase|Alert)\b)/i)
     .map(c => c.trim())
-    .filter(c => c.length > 5);
+    .filter(c => c.length > 3);
 
+  const chunksToParse = rawChunks.length > 0 ? rawChunks : [rawBlock.trim()];
   const results: ParsedSMSResult[] = [];
-  for (const chunk of rawChunks) {
-    const parsed = await parseSMSMessage(chunk);
+  for (const chunk of chunksToParse) {
+    const parsed = await parseSMSMessage(chunk, availableAccounts);
     results.push(parsed);
   }
 

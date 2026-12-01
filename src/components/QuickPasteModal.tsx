@@ -1,29 +1,32 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  parseSMSMessage 
+import {
+  parseSMSMessage
 } from '../services/smsParser';
-import { 
-  ParsedSMSResult, 
-  Account, 
-  Transaction 
+import { stageParsedResults } from '../services/magicQueue';
+import {
+  ParsedSMSResult,
+  Account,
+  Transaction,
+  TransactionType
 } from '../types';
-import { 
-  db, 
-  learnMerchantRule, 
-  recalculateAllAccountBalances 
+import {
+  db,
+  learnMerchantRule,
+  recalculateAllAccountBalances
 } from '../db/db';
-import { convertToPKR } from '../services/fxService';
-import { formatCurrency, formatDatePretty } from '../utils/formatters';
-import { 
-  Sparkles, 
-  ShieldCheck, 
-  ShieldAlert, 
-  X, 
-  Check, 
-  BookmarkPlus, 
-  Phone, 
-  Fuel, 
-  ClipboardPaste
+import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
+import { convertToPKR, getSupportedEntryCurrencies } from '../services/fxService';
+import { formatCurrency } from '../utils/formatters';
+import {
+  ShieldAlert,
+  X,
+  Check,
+  BookmarkPlus,
+  Phone,
+  Fuel,
+  ClipboardPaste,
+  Edit3,
+  Inbox
 } from 'lucide-react';
 
 interface QuickPasteModalProps {
@@ -31,8 +34,19 @@ interface QuickPasteModalProps {
   onClose: () => void;
   accounts: Account[];
   initialPastedText?: string;
-  onSuccess: () => void;
+  onSuccess: (msg?: string) => void;
 }
+
+const MODAL_CATEGORIES = Array.from(
+  new Set([
+    ...DEFAULT_EXPENSE_CATEGORIES,
+    'Credit Card Expense',
+    'Transport',
+    'Salary',
+    'Refund',
+    'Income'
+  ])
+);
 
 export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
   isOpen,
@@ -44,23 +58,54 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
   const [text, setText] = useState(initialPastedText);
   const [parsed, setParsed] = useState<ParsedSMSResult | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  const [clipboardHint, setClipboardHint] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (initialPastedText) {
-      setText(initialPastedText);
-      handleParse(initialPastedText);
-    }
-  }, [initialPastedText]);
+  const supportedCurrencies = getSupportedEntryCurrencies();
 
   const handleParse = async (val: string) => {
     if (!val.trim()) {
       setParsed(null);
+      setIsEditing(false);
       return;
     }
     setIsProcessing(true);
-    const res = await parseSMSMessage(val);
+    setClipboardHint(null);
+    const res = await parseSMSMessage(val, accounts);
     setParsed(res);
+    setIsEditing(!res.isOTPBlocked && res.amount <= 0);
     setIsProcessing(false);
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (initialPastedText && initialPastedText.trim()) {
+      setText(initialPastedText);
+      void handleParse(initialPastedText);
+    } else {
+      setText('');
+      setParsed(null);
+      setIsEditing(false);
+      setClipboardHint(null);
+    }
+  }, [isOpen, initialPastedText]);
+
+  const handlePasteClipboard = async () => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.readText) {
+        const clip = await navigator.clipboard.readText();
+        if (clip && clip.trim()) {
+          setText(clip);
+          await handleParse(clip);
+          return;
+        }
+        setClipboardHint('Clipboard is empty. Copy your SMS first.');
+        return;
+      }
+    } catch {
+      // Clipboard read may be blocked by WebView permissions
+    }
+    setClipboardHint('Long-press inside the box below and tap Paste.');
   };
 
   const handleCommit = async () => {
@@ -79,17 +124,26 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
       category: parsed.category,
       subCategory: parsed.subCategory,
       merchantOrRecipient: parsed.merchantOrRecipient,
-      sourceAccountId: parsed.inferredAccountId,
+      sourceAccountId: parsed.direction === 'INCOME' ? undefined : parsed.inferredAccountId,
+      destinationAccountId: parsed.direction === 'INCOME' ? parsed.inferredAccountId : undefined,
       beneficiaryPhone: parsed.beneficiaryPhone,
       paymentChannel: parsed.paymentChannel,
       fuelDetails: parsed.fuelDetails,
       description: `Quick paste from SMS: ${parsed.merchantOrRecipient}`,
-      status: 'CONFIRMED'
+      status: 'CONFIRMED',
+      sourceChannel: 'SMS'
     };
 
     await db.transactions.add(tx);
     await recalculateAllAccountBalances();
-    onSuccess();
+    onSuccess(`Posted ${formatCurrency(parsed.amount, parsed.currency)} to Ledger!`);
+    onClose();
+  };
+
+  const handleSaveToReviewQueue = () => {
+    if (!parsed || parsed.isOTPBlocked) return;
+    stageParsedResults([parsed], 'MANUAL_PASTE');
+    onSuccess('Saved SMS to Auto-SMS Review Queue (awaiting confirmation).');
     onClose();
   };
 
@@ -101,7 +155,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
       parsed.subCategory,
       parsed.inferredAccountId
     );
-    alert(`Learned rule: "${parsed.merchantOrRecipient}" will always map to ${parsed.category}!`);
+    setClipboardHint(`Saved rule: "${parsed.merchantOrRecipient}" -> ${parsed.category}`);
   };
 
   if (!isOpen) return null;
@@ -109,13 +163,12 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
   return (
     <div className="sada-modal-overlay">
       <div className="sada-modal-card bg-slate-900 border border-slate-800 rounded-2xl max-w-lg p-5 sm:p-6 shadow-2xl space-y-4">
-        
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
           <div className="flex items-center space-x-2">
             <ClipboardPaste className="h-5 w-5 text-emerald-400" />
             <h3 className="text-base font-bold text-white tracking-tight">
-              Quick Paste SMS / Receipt (Ctrl+V)
+              Quick Paste SMS / Receipt
             </h3>
           </div>
           <button onClick={onClose} className="p-1 rounded-lg text-slate-400 hover:text-white">
@@ -124,20 +177,30 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
         </div>
 
         {/* Input box */}
-        <div>
-          <label className="text-xs text-slate-400 mb-1 block">
-            Paste text from clipboard:
-          </label>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <label className="text-xs text-slate-400">Paste bank SMS text:</label>
+            <button
+              type="button"
+              onClick={() => void handlePasteClipboard()}
+              className="flex items-center space-x-1 px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 rounded-lg text-[11px] font-semibold"
+            >
+              <ClipboardPaste className="h-3 w-3" />
+              <span>Paste Clipboard</span>
+            </button>
+          </div>
           <textarea
             rows={3}
             placeholder="e.g. Your ADCB Cr.Card was used for AED 365.87 at Lulu on 04/11/2026..."
             value={text}
-            onChange={(e) => {
+            onChange={e => {
               setText(e.target.value);
-              handleParse(e.target.value);
+              void handleParse(e.target.value);
             }}
             className="w-full p-3 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
           />
+          {clipboardHint && <p className="text-[11px] text-amber-300">{clipboardHint}</p>}
+          {isProcessing && <p className="text-[11px] text-emerald-400">Parsing SMS...</p>}
         </div>
 
         {/* OTP Blocked Warning */}
@@ -147,26 +210,31 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
               <ShieldAlert className="h-4 w-4 text-rose-400" />
               <span>OTP SECURITY FIREWALL INTERCEPTED</span>
             </div>
-            <p className="text-xs text-rose-200/90 font-mono">
-              {parsed.blockedReason}
-            </p>
+            <p className="text-xs text-rose-200/90 font-mono">{parsed.blockedReason}</p>
           </div>
         )}
 
-        {/* Parsed Result Preview */}
+        {/* Parsed Result Preview & Inline Editor */}
         {parsed && !parsed.isOTPBlocked && (
           <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 space-y-3">
-            <div className="flex items-start justify-between">
-              <div>
-                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800">
-                  {parsed.direction}
-                </span>
-                <h4 className="text-base font-bold text-white mt-1">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800">
+                    {parsed.direction.replace(/_/g, ' ')}
+                  </span>
+                  {parsed.amount <= 0 && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-700">
+                      Enter Amount
+                    </span>
+                  )}
+                </div>
+                <h4 className="text-base font-bold text-white mt-1 truncate">
                   {parsed.merchantOrRecipient}
                 </h4>
               </div>
 
-              <div className="text-right">
+              <div className="text-right shrink-0">
                 <div className="text-xl font-black text-white font-mono">
                   {formatCurrency(parsed.amount, parsed.currency)}
                 </div>
@@ -174,31 +242,132 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 text-xs pt-1 border-t border-slate-800/60">
-              <div>
-                <span className="text-slate-500">Account:</span>
-                <div className="text-slate-300 truncate">
-                  {accounts.find(a => a.id === parsed.inferredAccountId)?.name || parsed.inferredAccountId}
+            {isEditing ? (
+              <div className="space-y-2 pt-2 border-t border-slate-800 text-xs">
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] text-slate-400 block mb-1">Amount</label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={parsed.amount || ''}
+                      placeholder="0.00"
+                      onChange={e =>
+                        setParsed({ ...parsed, amount: parseFloat(e.target.value) || 0 })
+                      }
+                      className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-400 block mb-1">Currency</label>
+                    <select
+                      value={parsed.currency}
+                      onChange={e => setParsed({ ...parsed, currency: e.target.value })}
+                      className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
+                    >
+                      {supportedCurrencies.map(c => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] text-slate-400 block mb-1">Type</label>
+                    <select
+                      value={parsed.direction}
+                      onChange={e =>
+                        setParsed({ ...parsed, direction: e.target.value as TransactionType })
+                      }
+                      className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
+                    >
+                      <option value="EXPENSE">Expense</option>
+                      <option value="INCOME">Income</option>
+                      <option value="CREDIT_CARD_SWIPE">Credit Card Swipe</option>
+                      <option value="TRANSFER">Transfer</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-400 block mb-1">Date</label>
+                    <input
+                      type="date"
+                      value={parsed.date}
+                      onChange={e => setParsed({ ...parsed, date: e.target.value })}
+                      className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] text-slate-400 block mb-1">Account</label>
+                    <select
+                      value={parsed.inferredAccountId || ''}
+                      onChange={e => setParsed({ ...parsed, inferredAccountId: e.target.value })}
+                      className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
+                    >
+                      {accounts.map(a => (
+                        <option key={a.id} value={a.id}>
+                          {a.name} ({a.currency})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-400 block mb-1">Category</label>
+                    <select
+                      value={MODAL_CATEGORIES.includes(parsed.category) ? parsed.category : 'Others'}
+                      onChange={e => setParsed({ ...parsed, category: e.target.value })}
+                      className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
+                    >
+                      {MODAL_CATEGORIES.map(cat => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[10px] text-slate-400 block mb-1">Merchant / Payee</label>
+                  <input
+                    type="text"
+                    value={parsed.merchantOrRecipient}
+                    onChange={e => setParsed({ ...parsed, merchantOrRecipient: e.target.value })}
+                    className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
+                  />
                 </div>
               </div>
-              <div>
-                <span className="text-slate-500">Category:</span>
-                <div className="text-emerald-400 truncate">
-                  {parsed.category}
+            ) : (
+              <div className="grid grid-cols-2 gap-2 text-xs pt-1 border-t border-slate-800/60">
+                <div>
+                  <span className="text-slate-500">Account:</span>
+                  <div className="text-slate-300 truncate">
+                    {accounts.find(a => a.id === parsed.inferredAccountId)?.name ||
+                      parsed.inferredAccountId}
+                  </div>
+                </div>
+                <div>
+                  <span className="text-slate-500">Category:</span>
+                  <div className="text-emerald-400 truncate">{parsed.category}</div>
                 </div>
               </div>
-            </div>
+            )}
 
             {(parsed.beneficiaryPhone || parsed.fuelDetails) && (
               <div className="flex items-center space-x-2 text-xs">
                 {parsed.beneficiaryPhone && (
-                  <span className="text-[10px] text-emerald-400 font-mono flex items-center bg-emerald-950/60 px-1.5 py-0.2 rounded border border-emerald-800">
+                  <span className="text-[10px] text-emerald-400 font-mono flex items-center bg-emerald-950/60 px-1.5 py-0.5 rounded border border-emerald-800">
                     <Phone className="h-3 w-3 mr-1" />
                     {parsed.beneficiaryPhone}
                   </span>
                 )}
                 {parsed.fuelDetails && (
-                  <span className="text-[10px] text-amber-300 font-mono flex items-center bg-amber-950/60 px-1.5 py-0.2 rounded border border-amber-800">
+                  <span className="text-[10px] text-amber-300 font-mono flex items-center bg-amber-950/60 px-1.5 py-0.5 rounded border border-amber-800">
                     <Fuel className="h-3 w-3 mr-1 text-amber-400" />
                     {parsed.fuelDetails.liters ? `${parsed.fuelDetails.liters}L` : 'Fuel'}
                   </span>
@@ -209,40 +378,52 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
         )}
 
         {/* Footer Actions */}
-        <div className="pt-2 border-t border-slate-800 flex items-center justify-between">
+        <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
           {parsed && !parsed.isOTPBlocked && (
-            <button
-              type="button"
-              onClick={handleLearn}
-              className="flex items-center space-x-1 text-xs text-slate-400 hover:text-emerald-400 transition"
-            >
-              <BookmarkPlus className="h-3.5 w-3.5" />
-              <span>Always map</span>
-            </button>
+            <div className="flex items-center space-x-2">
+              <button
+                type="button"
+                onClick={() => setIsEditing(e => !e)}
+                className="flex items-center space-x-1 px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-cyan-300 rounded-lg text-xs font-semibold"
+              >
+                <Edit3 className="h-3.5 w-3.5" />
+                <span>{isEditing ? 'Hide Edit' : 'Edit'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleLearn()}
+                className="flex items-center space-x-1 text-xs text-slate-400 hover:text-emerald-400 transition"
+              >
+                <BookmarkPlus className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Always map</span>
+              </button>
+            </div>
           )}
 
           <div className="flex items-center space-x-2 ml-auto">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-3 py-1.5 text-xs text-slate-400 hover:text-white"
-            >
-              Cancel
-            </button>
+            {parsed && !parsed.isOTPBlocked && (
+              <button
+                type="button"
+                onClick={handleSaveToReviewQueue}
+                className="flex items-center space-x-1 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold"
+                title="Save in Magic Inbox temporary queue to review later"
+              >
+                <Inbox className="h-3.5 w-3.5 text-emerald-400" />
+                <span>Stage</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleCommit}
               disabled={!parsed || parsed.isOTPBlocked || parsed.amount <= 0}
-              className="flex items-center space-x-1 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 text-white rounded-xl text-xs font-semibold transition"
+              className="flex items-center space-x-1 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white rounded-xl text-xs font-semibold transition"
             >
               <Check className="h-3.5 w-3.5" />
               <span>Record to Ledger</span>
             </button>
           </div>
         </div>
-
       </div>
     </div>
   );
 };
-

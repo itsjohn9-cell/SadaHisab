@@ -1,38 +1,48 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  parseBulkSMSMessages, 
-  parseSMSMessage 
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import {
+  parseBulkSMSMessages
 } from '../services/smsParser';
-import { 
-  ParsedSMSResult, 
-  Account, 
-  Transaction, 
-  MerchantRule,
+import {
+  StagedInboxItem,
+  STAGED_QUEUE_EVENT,
+  loadStagedInbox,
+  stageParsedResults,
+  updateStagedInboxItem,
+  removeStagedInboxItem,
+  clearStagedInbox,
+  drainNativeNotificationsToQueue
+} from '../services/magicQueue';
+import {
+  ParsedSMSResult,
+  Account,
+  Transaction,
+  TransactionType,
   CoordinatorGroup
 } from '../types';
-import { 
-  db, 
-  getBlockedOTPCounter, 
-  learnMerchantRule, 
-  recalculateAllAccountBalances 
+import {
+  db,
+  getBlockedOTPCounter,
+  learnMerchantRule,
+  recalculateAllAccountBalances
 } from '../db/db';
-import { convertToPKR } from '../services/fxService';
+import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
+import { convertToPKR, getSupportedEntryCurrencies } from '../services/fxService';
 import { formatCurrency, formatDatePretty } from '../utils/formatters';
-import { 
-  ShieldCheck, 
-  ShieldAlert, 
-  Sparkles, 
-  Send, 
-  CheckCheck, 
-  Phone, 
-  Fuel, 
-  BookmarkPlus, 
-  Trash2, 
-  Smartphone, 
-  Check, 
-  AlertTriangle,
-  Copy,
-  Info
+import {
+  ShieldCheck,
+  ShieldAlert,
+  Sparkles,
+  CheckCheck,
+  Phone,
+  Fuel,
+  BookmarkPlus,
+  Trash2,
+  Smartphone,
+  Check,
+  Info,
+  Edit3,
+  ClipboardPaste,
+  AlertTriangle
 } from 'lucide-react';
 import { AndroidBridgeModal } from './AndroidBridgeModal';
 import { platformBridge } from '../services/platformBridge';
@@ -43,13 +53,26 @@ interface MagicInboxViewProps {
   initialPastedText?: string;
 }
 
+const INBOX_CATEGORIES = Array.from(
+  new Set([
+    ...DEFAULT_EXPENSE_CATEGORIES,
+    'Credit Card Expense',
+    'Transport',
+    'Salary',
+    'Refund',
+    'Income'
+  ])
+);
+
 export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
   accounts,
   onRefreshData,
   initialPastedText = ''
 }) => {
   const [inputText, setInputText] = useState(initialPastedText);
-  const [parsedResults, setParsedResults] = useState<ParsedSMSResult[]>([]);
+  const [stagedItems, setStagedItems] = useState<StagedInboxItem[]>(() => loadStagedInbox());
+  const [transientOTPCards, setTransientOTPCards] = useState<ParsedSMSResult[]>([]);
+  const [editingIds, setEditingIds] = useState<Record<string, boolean>>({});
   const [blockedCount, setBlockedCount] = useState<number>(0);
   const [isParsing, setIsParsing] = useState(false);
   const [showAndroidModal, setShowAndroidModal] = useState(false);
@@ -57,137 +80,154 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
     platformBridge.hasNotificationAccess()
   );
   const isNativeAndroid = platformBridge.isNative() && platformBridge.getPlatformName() === 'android';
-  const [successToast, setSuccessToast] = useState<string | null>(null);
+  const [statusBanner, setStatusBanner] = useState<{ type: 'success' | 'warning'; text: string } | null>(null);
   const [coordinatorGroups, setCoordinatorGroups] = useState<CoordinatorGroup[]>([]);
+  const stagedSectionRef = useRef<HTMLDivElement>(null);
+
+  const supportedCurrencies = getSupportedEntryCurrencies();
+
+  const notifyStatus = useCallback((text: string, type: 'success' | 'warning' = 'success') => {
+    setStatusBanner({ text, type });
+    setTimeout(() => setStatusBanner(null), 5000);
+  }, []);
 
   const loadBlockedCount = async () => {
     const count = await getBlockedOTPCounter();
     setBlockedCount(count);
   };
 
-  const checkQueuedNativeNotifications = () => {
+  const syncQueueFromStorage = useCallback(() => {
+    setStagedItems(loadStagedInbox());
+  }, []);
+
+  const handleSyncNativeQueue = useCallback(async (showEmptyHint = false) => {
     setHasNotifPermission(platformBridge.hasNotificationAccess());
-    const pending = platformBridge.consumePendingBankNotifications();
-    if (pending.length > 0) {
-      const merged = pending.map(p => p.text).join('\n');
-      setInputText(prev => (prev.trim() ? `${prev.trim()}\n${merged}` : merged));
-      handleParseText(merged);
-      setSuccessToast(`Auto-loaded ${pending.length} captured banking notification(s)!`);
-      setTimeout(() => setSuccessToast(null), 4000);
+    const { addedCount, blockedCount: newlyBlocked } = await drainNativeNotificationsToQueue(accounts);
+    syncQueueFromStorage();
+    await loadBlockedCount();
+
+    if (addedCount > 0) {
+      notifyStatus(
+        `Captured ${addedCount} notification(s) into Review Queue — review & edit below before posting.`
+      );
+    } else if (newlyBlocked > 0) {
+      notifyStatus(`Blocked ${newlyBlocked} OTP alert(s) via Security Firewall.`, 'warning');
+    } else if (showEmptyHint) {
+      notifyStatus('No new captured banking notifications waiting.', 'warning');
     }
-  };
+  }, [accounts, notifyStatus, syncQueueFromStorage]);
 
   useEffect(() => {
     loadBlockedCount();
     db.coordinator_groups.toArray().then(groups => setCoordinatorGroups(groups));
-    checkQueuedNativeNotifications();
-    const unsub = platformBridge.subscribeNativeNotifications(text => {
-      setInputText(prev => (prev.trim() ? `${prev.trim()}\n${text}` : text));
-      handleParseText(text);
-    });
-    const onFocus = () => setHasNotifPermission(platformBridge.hasNotificationAccess());
+    void handleSyncNativeQueue(false);
+
+    const onQueueChanged = () => syncQueueFromStorage();
+    const onFocus = () => {
+      setHasNotifPermission(platformBridge.hasNotificationAccess());
+      void handleSyncNativeQueue(false);
+    };
+
+    window.addEventListener(STAGED_QUEUE_EVENT, onQueueChanged);
     window.addEventListener('focus', onFocus);
     return () => {
-      unsub();
+      window.removeEventListener(STAGED_QUEUE_EVENT, onQueueChanged);
       window.removeEventListener('focus', onFocus);
     };
-  }, []);
+  }, [handleSyncNativeQueue, syncQueueFromStorage]);
 
-  // Check if a parsed SMS item matches a known Coordinator Group
-  const getMatchingCoordinator = (result: ParsedSMSResult): CoordinatorGroup | undefined => {
-    const rawLower = `${result.rawText} ${result.merchantOrRecipient}`.toLowerCase();
-    return coordinatorGroups.find(g => {
-      const nameMatch = rawLower.includes(g.coordinatorName.toLowerCase());
-      const phoneMatch = g.phone && (result.beneficiaryPhone === g.phone || rawLower.includes(g.phone.replace(/[^0-9]/g, '')));
-      const amountMatch = result.currency === 'PKR' && Math.abs(result.amount - g.totalMonthlyCommitment) < 5;
-      return nameMatch || phoneMatch || amountMatch;
-    });
-  };
-
-  // 1-Click Auto-Split Coordinator Transfer into Student Rows & Copy WhatsApp
-  const handleAutoSplitCoordinator = async (result: ParsedSMSResult, group: CoordinatorGroup, idx: number) => {
-    const parentTransferId = `coord-split-sms-${Date.now()}`;
-    const todayISO = result.date || new Date().toISOString().split('T')[0];
-    const billingMonth = todayISO.substring(0, 7);
-    const sourceAccId = result.inferredAccountId || group.defaultAccountId || 'al-habib-pkr';
-
-    const childTransactions: Transaction[] = [];
-
-    for (const sub of group.subItems) {
-      childTransactions.push({
-        id: `tx-split-${sub.id}-${Date.now()}`,
-        date: todayISO,
-        type: 'EXPENSE',
-        amount: sub.defaultAmount,
-        currency: 'PKR',
-        convertedAmountPKR: sub.defaultAmount,
-        fxRateUsed: 1.0,
-        category: 'Donation',
-        subCategory: sub.subCategory || 'School Fees',
-        merchantOrRecipient: `${group.coordinatorName} -> ${sub.studentName}`,
-        subBeneficiary: sub.studentName,
-        sourceAccountId: sourceAccId,
-        parentTransferId,
-        beneficiaryPhone: group.phone,
-        paymentChannel: group.paymentChannel,
-        description: `Magic Inbox Coordinator Split: ${group.coordinatorName} for ${sub.studentName} [${billingMonth}]`,
-        billingMonth,
-        status: 'CONFIRMED'
-      });
+  // Parse SMS text into the persistent temporary review queue
+  const handleParseText = async (
+    textToParse: string,
+    source: 'MANUAL_PASTE' | 'AUTO_NOTIFICATION' = 'MANUAL_PASTE'
+  ) => {
+    const trimmed = textToParse.trim();
+    if (!trimmed) {
+      notifyStatus('Paste or type an SMS message first, then tap Parse Text.', 'warning');
+      return;
     }
 
-    await db.transactions.bulkAdd(childTransactions);
-
-    // Format WhatsApp message & copy to clipboard
-    const [year, monthNum] = billingMonth.split('-');
-    const dateObj = new Date(parseInt(year), parseInt(monthNum) - 1, 1);
-    const monthName = dateObj.toLocaleString('default', { month: 'long', year: 'numeric' });
-
-    let lines = [
-      `Salam ${group.coordinatorName},`,
-      `Alhamdulillah, transferred Rs. ${group.totalMonthlyCommitment.toLocaleString()} for ${monthName} via ${group.paymentChannel}.`,
-      '',
-      `📋 *Breakdown:*`
-    ];
-    group.subItems.forEach(item => {
-      lines.push(`• ${item.studentName}: Rs. ${item.defaultAmount.toLocaleString()} (${item.subCategory})`);
-    });
-    lines.push('');
-    lines.push(`*Total Transferred:* Rs. ${group.totalMonthlyCommitment.toLocaleString()}`);
-    lines.push(`Jazakallah Khair.`);
-    lines.push(`— Sada Hisab`);
-
+    setIsParsing(true);
     try {
-      await navigator.clipboard.writeText(lines.join('\n'));
-    } catch (e) {
-      console.warn('Clipboard write failed', e);
+      const results = await parseBulkSMSMessages(trimmed, accounts);
+      const { added, blocked, allStaged } = stageParsedResults(results, source);
+      setStagedItems(allStaged);
+
+      if (blocked.length > 0) {
+        setTransientOTPCards(prev => [...blocked, ...prev].slice(0, 5));
+      }
+
+      // Auto-open inline edit for any item whose amount couldn't be detected (amount <= 0)
+      if (added.length > 0) {
+        const needsAmountIds: Record<string, boolean> = {};
+        added.forEach(item => {
+          if (!item.amount || item.amount <= 0) {
+            needsAmountIds[item.id] = true;
+          }
+        });
+        if (Object.keys(needsAmountIds).length > 0) {
+          setEditingIds(prev => ({ ...prev, ...needsAmountIds }));
+        }
+      }
+
+      await loadBlockedCount();
+
+      if (added.length > 0) {
+        const zeroCount = added.filter(i => i.amount <= 0).length;
+        setInputText('');
+        if (zeroCount > 0) {
+          notifyStatus(
+            `Staged ${added.length} item(s). ${zeroCount} need manual amount entry — edit below & tap Approve & Post.`,
+            'warning'
+          );
+        } else {
+          notifyStatus(
+            `Staged ${added.length} transaction(s) in Review Queue — review/edit below & tap Approve & Post.`
+          );
+        }
+        setTimeout(() => {
+          stagedSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 80);
+      } else if (blocked.length > 0) {
+        setInputText('');
+        notifyStatus('Blocked OTP / verification code — nothing saved to ledger.', 'warning');
+        setTimeout(() => {
+          stagedSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 80);
+      } else {
+        notifyStatus('Already in Review Queue (duplicate SMS ignored). Scroll down to review.', 'warning');
+        setTimeout(() => {
+          stagedSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 80);
+      }
+    } finally {
+      setIsParsing(false);
     }
-
-    await recalculateAllAccountBalances();
-
-    // Remove from parsedResults
-    setParsedResults(prev => prev.filter((_, i) => i !== idx));
-    setSuccessToast(`⚡ Auto-split into ${group.subItems.length} students & copied WhatsApp message to clipboard! 📋`);
-    setTimeout(() => setSuccessToast(null), 4500);
-    onRefreshData();
   };
 
-  // Parse whenever initialPastedText changes
   useEffect(() => {
-    if (initialPastedText) {
+    if (initialPastedText && initialPastedText.trim()) {
       setInputText(initialPastedText);
-      handleParseText(initialPastedText);
+      void handleParseText(initialPastedText, 'MANUAL_PASTE');
     }
   }, [initialPastedText]);
 
-  // Main Parse Handler
-  const handleParseText = async (textToParse: string) => {
-    if (!textToParse.trim()) return;
-    setIsParsing(true);
-    const results = await parseBulkSMSMessages(textToParse);
-    setParsedResults(results);
-    await loadBlockedCount();
-    setIsParsing(false);
+  const handlePasteFromClipboard = async () => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.readText) {
+        const clip = await navigator.clipboard.readText();
+        if (clip && clip.trim()) {
+          setInputText(clip);
+          await handleParseText(clip, 'MANUAL_PASTE');
+          return;
+        }
+        notifyStatus('Clipboard is empty. Copy your SMS first.', 'warning');
+        return;
+      }
+    } catch {
+      // Clipboard API requires user gesture/permission on some WebViews
+    }
+    notifyStatus('Tap & hold inside the box below, choose Paste, then tap Parse Text.', 'warning');
   };
 
   // Sample Presets for Testing
@@ -211,86 +251,181 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
         break;
     }
     setInputText(sample);
-    handleParseText(sample);
+    void handleParseText(sample, 'MANUAL_PASTE');
   };
 
-  // Post single item to Ledger
-  const handleCommitSingle = async (result: ParsedSMSResult, index: number) => {
-    if (result.isOTPBlocked) return;
+  // Check if a staged item matches a known Coordinator Group
+  const getMatchingCoordinator = (result: ParsedSMSResult): CoordinatorGroup | undefined => {
+    const rawLower = `${result.rawText} ${result.merchantOrRecipient}`.toLowerCase();
+    return coordinatorGroups.find(g => {
+      const nameMatch = rawLower.includes(g.coordinatorName.toLowerCase());
+      const phoneMatch =
+        g.phone &&
+        (result.beneficiaryPhone === g.phone || rawLower.includes(g.phone.replace(/[^0-9]/g, '')));
+      const amountMatch = result.currency === 'PKR' && Math.abs(result.amount - g.totalMonthlyCommitment) < 5;
+      return nameMatch || phoneMatch || amountMatch;
+    });
+  };
 
-    const converted = await convertToPKR(result.amount, result.currency);
+  // 1-Click Auto-Split Coordinator Transfer into Student Rows & Copy WhatsApp
+  const handleAutoSplitCoordinator = async (item: StagedInboxItem, group: CoordinatorGroup) => {
+    const parentTransferId = `coord-split-sms-${Date.now()}`;
+    const todayISO = item.date || new Date().toISOString().split('T')[0];
+    const billingMonth = todayISO.substring(0, 7);
+    const sourceAccId = item.inferredAccountId || group.defaultAccountId || 'al-habib-pkr';
+
+    const childTransactions: Transaction[] = group.subItems.map(sub => ({
+      id: `tx-split-${sub.id}-${Date.now()}`,
+      date: todayISO,
+      type: 'EXPENSE',
+      amount: sub.defaultAmount,
+      currency: 'PKR',
+      convertedAmountPKR: sub.defaultAmount,
+      fxRateUsed: 1.0,
+      category: 'Donation',
+      subCategory: sub.subCategory || 'School Fees',
+      merchantOrRecipient: `${group.coordinatorName} -> ${sub.studentName}`,
+      subBeneficiary: sub.studentName,
+      sourceAccountId: sourceAccId,
+      parentTransferId,
+      beneficiaryPhone: group.phone,
+      paymentChannel: group.paymentChannel,
+      description: `Magic Inbox Coordinator Split: ${group.coordinatorName} for ${sub.studentName} [${billingMonth}]`,
+      billingMonth,
+      status: 'CONFIRMED',
+      sourceChannel: 'SMS'
+    }));
+
+    await db.transactions.bulkAdd(childTransactions);
+
+    const [year, monthNum] = billingMonth.split('-');
+    const dateObj = new Date(parseInt(year), parseInt(monthNum) - 1, 1);
+    const monthName = dateObj.toLocaleString('default', { month: 'long', year: 'numeric' });
+
+    const lines = [
+      `Salam ${group.coordinatorName},`,
+      `Alhamdulillah, transferred Rs. ${group.totalMonthlyCommitment.toLocaleString()} for ${monthName} via ${group.paymentChannel}.`,
+      '',
+      `📋 *Breakdown:*`,
+      ...group.subItems.map(
+        sub => `• ${sub.studentName}: Rs. ${sub.defaultAmount.toLocaleString()} (${sub.subCategory})`
+      ),
+      '',
+      `*Total Transferred:* Rs. ${group.totalMonthlyCommitment.toLocaleString()}`,
+      `Jazakallah Khair.`,
+      `— Sada Hisab`
+    ];
+
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+    } catch {
+      // Clipboard optional
+    }
+
+    await recalculateAllAccountBalances();
+    setStagedItems(removeStagedInboxItem(item.id));
+    notifyStatus(
+      `Auto-split into ${group.subItems.length} students & copied WhatsApp message to clipboard!`
+    );
+    onRefreshData();
+  };
+
+  // Post single staged item to Ledger
+  const handleCommitSingle = async (item: StagedInboxItem) => {
+    if (item.isOTPBlocked) return;
+    if (!item.amount || item.amount <= 0) {
+      setEditingIds(prev => ({ ...prev, [item.id]: true }));
+      notifyStatus('Please enter a valid Amount above 0 before posting.', 'warning');
+      return;
+    }
+
+    const converted = await convertToPKR(item.amount, item.currency);
 
     const newTx: Transaction = {
-      id: `sms-tx-${Date.now()}-${index}`,
-      date: result.date,
-      type: result.direction,
-      amount: result.amount,
-      currency: result.currency,
+      id: `sms-tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      date: item.date,
+      type: item.direction,
+      amount: item.amount,
+      currency: item.currency,
       convertedAmountPKR: converted.amountPKR,
       fxRateUsed: converted.fxRate,
-      category: result.category,
-      subCategory: result.subCategory,
-      merchantOrRecipient: result.merchantOrRecipient,
-      sourceAccountId: result.inferredAccountId,
-      beneficiaryPhone: result.beneficiaryPhone,
-      paymentChannel: result.paymentChannel,
-      fuelDetails: result.fuelDetails,
-      description: `Magic Inbox parsed from: ${result.rawText.slice(0, 40)}...`,
-      status: 'CONFIRMED'
+      category: item.category,
+      subCategory: item.subCategory,
+      merchantOrRecipient: item.merchantOrRecipient,
+      sourceAccountId: item.direction === 'INCOME' ? undefined : item.inferredAccountId,
+      destinationAccountId: item.direction === 'INCOME' ? item.inferredAccountId : undefined,
+      beneficiaryPhone: item.beneficiaryPhone,
+      paymentChannel: item.paymentChannel,
+      fuelDetails: item.fuelDetails,
+      description: `Magic Inbox: ${item.rawText.slice(0, 60)}`,
+      status: 'CONFIRMED',
+      sourceChannel: 'SMS'
     };
 
     await db.transactions.add(newTx);
     await recalculateAllAccountBalances();
 
-    // Remove from parsed list
-    const updated = [...parsedResults];
-    updated.splice(index, 1);
-    setParsedResults(updated);
-
-    setSuccessToast(`Posted ${formatCurrency(result.amount, result.currency)} to Ledger!`);
-    setTimeout(() => setSuccessToast(null), 3000);
+    setStagedItems(removeStagedInboxItem(item.id));
+    notifyStatus(`Posted ${formatCurrency(item.amount, item.currency)} to Ledger!`);
     onRefreshData();
   };
 
-  // Post all valid items
-  const handleCommitAll = async () => {
-    const validItems = parsedResults.filter(r => !r.isOTPBlocked && r.amount > 0);
-    if (validItems.length === 0) return;
+  // Post all ready staged items (keeps amount <= 0 drafts in queue)
+  const handleCommitAllReady = async () => {
+    const readyItems = stagedItems.filter(r => !r.isOTPBlocked && r.amount > 0);
+    if (readyItems.length === 0) {
+      notifyStatus('Enter amounts on your staged items first before confirming all.', 'warning');
+      return;
+    }
 
-    for (let i = 0; i < validItems.length; i++) {
-      const result = validItems[i];
-      const converted = await convertToPKR(result.amount, result.currency);
-
+    for (let i = 0; i < readyItems.length; i++) {
+      const item = readyItems[i];
+      const converted = await convertToPKR(item.amount, item.currency);
       const newTx: Transaction = {
         id: `sms-bulk-${Date.now()}-${i}`,
-        date: result.date,
-        type: result.direction,
-        amount: result.amount,
-        currency: result.currency,
+        date: item.date,
+        type: item.direction,
+        amount: item.amount,
+        currency: item.currency,
         convertedAmountPKR: converted.amountPKR,
         fxRateUsed: converted.fxRate,
-        category: result.category,
-        subCategory: result.subCategory,
-        merchantOrRecipient: result.merchantOrRecipient,
-        sourceAccountId: result.inferredAccountId,
-        beneficiaryPhone: result.beneficiaryPhone,
-        paymentChannel: result.paymentChannel,
-        fuelDetails: result.fuelDetails,
-        description: `Magic Inbox batch parsed: ${result.merchantOrRecipient}`,
-        status: 'CONFIRMED'
+        category: item.category,
+        subCategory: item.subCategory,
+        merchantOrRecipient: item.merchantOrRecipient,
+        sourceAccountId: item.direction === 'INCOME' ? undefined : item.inferredAccountId,
+        destinationAccountId: item.direction === 'INCOME' ? item.inferredAccountId : undefined,
+        beneficiaryPhone: item.beneficiaryPhone,
+        paymentChannel: item.paymentChannel,
+        fuelDetails: item.fuelDetails,
+        description: `Magic Inbox batch: ${item.merchantOrRecipient}`,
+        status: 'CONFIRMED',
+        sourceChannel: 'SMS'
       };
       await db.transactions.add(newTx);
     }
 
     await recalculateAllAccountBalances();
-    setParsedResults([]);
-    setInputText('');
-    setSuccessToast(`Successfully posted ${validItems.length} transactions to Ledger!`);
-    setTimeout(() => setSuccessToast(null), 3500);
+    const committedIds = new Set(readyItems.map(r => r.id));
+    const remaining = stagedItems.filter(s => !committedIds.has(s.id));
+    let updated = remaining;
+    for (const item of readyItems) {
+      updated = removeStagedInboxItem(item.id);
+    }
+    setStagedItems(updated);
+
+    notifyStatus(`Posted ${readyItems.length} transaction(s) to Ledger & updated balances!`);
     onRefreshData();
   };
 
-  // Learn Adaptive Rule
+  const handleDiscardItem = (id: string) => {
+    setStagedItems(removeStagedInboxItem(id));
+    notifyStatus('Removed item from Review Queue.', 'warning');
+  };
+
+  const handleUpdateField = (id: string, patch: Partial<StagedInboxItem>) => {
+    setStagedItems(updateStagedInboxItem(id, patch));
+  };
+
   const handleLearnRule = async (result: ParsedSMSResult) => {
     await learnMerchantRule(
       result.merchantOrRecipient,
@@ -298,14 +433,14 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
       result.subCategory,
       result.inferredAccountId
     );
-    setSuccessToast(`Learned: "${result.merchantOrRecipient}" will always map to ${result.category}!`);
-    setTimeout(() => setSuccessToast(null), 3000);
+    notifyStatus(`Learned: "${result.merchantOrRecipient}" will always map to ${result.category}!`);
   };
+
+  const readyCount = stagedItems.filter(r => r.amount > 0).length;
 
   return (
     <div className="space-y-6">
-      
-      {/* Top Banner with OTP Security Firewall Status */}
+      {/* Top Banner: Temporary Review Staging Explainer + Auto-Read Status */}
       <div className="bg-gradient-to-r from-emerald-950/50 via-slate-900 to-slate-900 border border-emerald-900/50 rounded-2xl p-5 sm:p-6 shadow-xl relative overflow-hidden">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-start space-x-3.5">
@@ -313,26 +448,28 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
               <Sparkles className="h-6 w-6" />
             </div>
             <div>
-              <div className="flex items-center space-x-2">
-                <h3 className="text-xl font-bold text-white tracking-tight">Magic Inbox & Smart Receipt Parser</h3>
-                <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 flex items-center space-x-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-lg sm:text-xl font-bold text-white tracking-tight">
+                  Magic Inbox &amp; Auto-SMS Staging
+                </h3>
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 flex items-center space-x-1">
                   <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
                   <span>OTP Firewall Active</span>
                 </span>
               </div>
-              <p className="text-xs text-slate-300 mt-1 max-w-xl">
-                Paste raw SMS text, WhatsApp receipts, or notification dumps. Automatically detects multi-currency banks, categories, fuel liters, phone numbers, and eliminates manual data entry.
+              <p className="text-xs text-slate-300 mt-1.5 max-w-2xl leading-relaxed">
+                <strong>Safe Review Mode:</strong> Auto-captured bank notifications and pasted SMS wait in this{' '}
+                <strong className="text-emerald-300">temporary review queue</strong> first — balances are{' '}
+                <strong className="text-white">never changed automatically</strong> until you edit (if needed) and tap{' '}
+                <strong>Approve &amp; Post</strong>.
               </p>
             </div>
           </div>
 
-          {/* Security Counter & Android Auto-Read / Companion Triggers */}
           <div className="flex flex-wrap items-center gap-2 self-start lg:self-center">
             <div className="bg-slate-950/90 border border-slate-800 rounded-xl px-3 py-1.5 text-right">
               <span className="text-[10px] text-slate-400 uppercase font-semibold">Protected OTPs</span>
-              <div className="text-sm font-extrabold text-emerald-400 font-mono">
-                {blockedCount} Scrubbed
-              </div>
+              <div className="text-sm font-extrabold text-emerald-400 font-mono">{blockedCount} Scrubbed</div>
             </div>
 
             {isNativeAndroid && (
@@ -340,7 +477,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                 type="button"
                 onClick={() =>
                   hasNotifPermission
-                    ? checkQueuedNativeNotifications()
+                    ? void handleSyncNativeQueue(true)
                     : platformBridge.openNotificationAccessSettings()
                 }
                 className={`flex items-center space-x-1.5 px-3 py-2 border rounded-xl text-xs font-bold transition ${
@@ -357,6 +494,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
             )}
 
             <button
+              type="button"
               onClick={() => setShowAndroidModal(true)}
               className="flex items-center space-x-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-semibold transition"
             >
@@ -366,25 +504,33 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
           </div>
         </div>
 
-        {successToast && (
-          <div className="mt-4 p-3 bg-emerald-950/90 border border-emerald-700 text-emerald-200 rounded-xl text-xs font-semibold flex items-center space-x-2">
-            <Check className="h-4 w-4 text-emerald-400" />
-            <span>{successToast}</span>
+        {statusBanner && (
+          <div
+            className={`mt-4 p-3 rounded-xl text-xs font-semibold flex items-center space-x-2 border ${
+              statusBanner.type === 'warning'
+                ? 'bg-amber-950/90 border-amber-700 text-amber-200'
+                : 'bg-emerald-950/90 border-emerald-700 text-emerald-200'
+            }`}
+          >
+            {statusBanner.type === 'warning' ? (
+              <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0" />
+            ) : (
+              <Check className="h-4 w-4 text-emerald-400 shrink-0" />
+            )}
+            <span>{statusBanner.text}</span>
           </div>
         )}
       </div>
 
       {/* Input Text Box & Quick Presets */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4">
-        
+      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-          <label className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center space-x-1.5">
-            <span>Paste Single or Bulk SMS / Receipts (or press Ctrl+V anywhere)</span>
+          <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">
+            Paste Older / Single / Bulk Bank SMS
           </label>
 
-          {/* Quick Test Presets */}
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-            <span className="text-slate-500 mr-1">Presets:</span>
+            <span className="text-slate-500 mr-1">Samples:</span>
             <button
               type="button"
               onClick={() => handleLoadSampleText('ADCB')}
@@ -397,21 +543,21 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
               onClick={() => handleLoadSampleText('AL_HABIB')}
               className="px-2 py-0.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded font-medium border border-slate-700"
             >
-              Green Island (PKR)
+              AL Habib (PKR)
             </button>
             <button
               type="button"
               onClick={() => handleLoadSampleText('PSO')}
               className="px-2 py-0.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded font-medium border border-slate-700"
             >
-              PSO Petrol (Liters)
+              PSO Petrol
             </button>
             <button
               type="button"
               onClick={() => handleLoadSampleText('EASYPAISA')}
               className="px-2 py-0.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded font-medium border border-slate-700"
             >
-              Easypaisa Maulana
+              Easypaisa
             </button>
             <button
               type="button"
@@ -424,213 +570,390 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
           </div>
         </div>
 
-        <div className="relative">
-          <textarea
-            rows={4}
-            placeholder="Paste your bank SMS here... e.g. 'Your ADCB Cr.Card ending 4821 was used for AED 365.87 at Lulu Hypermarket on 04/11/2026' or 'PKR 12,525 debited from Al Habib to Green Island Foundation'..."
-            value={inputText}
-            onChange={(e) => {
-              setInputText(e.target.value);
-              handleParseText(e.target.value);
-            }}
-            className="w-full p-3.5 bg-slate-950 border border-slate-800 rounded-xl text-xs sm:text-sm text-slate-200 font-mono placeholder-slate-600 focus:outline-none focus:border-emerald-500"
-          />
-        </div>
+        <textarea
+          rows={4}
+          placeholder="Paste one or more bank SMS messages here (blank line between multiple SMS), then tap Parse Text..."
+          value={inputText}
+          onChange={e => setInputText(e.target.value)}
+          className="w-full p-3.5 bg-slate-950 border border-slate-800 rounded-xl text-xs sm:text-sm text-slate-200 font-mono placeholder-slate-600 focus:outline-none focus:border-emerald-500"
+        />
 
-        <div className="flex items-center justify-between text-xs text-slate-400">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
           <span className="flex items-center space-x-1">
-            <Info className="h-3.5 w-3.5 text-emerald-400" />
-            <span>Supports bulk inputs separated by blank lines or multiple SMS entries.</span>
+            <Info className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+            <span>Supports bulk inputs separated by blank lines. Nothing posts until you confirm below.</span>
           </span>
 
-          <div className="flex items-center space-x-2">
-            {parsedResults.length > 0 && (
-              <button
-                type="button"
-                onClick={() => { setInputText(''); setParsedResults([]); }}
-                className="text-slate-400 hover:text-white px-2 py-1"
-              >
-                Clear
-              </button>
-            )}
+          <div className="flex items-center space-x-2 ml-auto">
             <button
               type="button"
-              onClick={() => handleParseText(inputText)}
+              onClick={() => void handlePasteFromClipboard()}
+              className="flex items-center space-x-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl font-semibold transition"
+            >
+              <ClipboardPaste className="h-3.5 w-3.5 text-emerald-400" />
+              <span>Paste Clipboard</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleParseText(inputText, 'MANUAL_PASTE')}
               disabled={isParsing || !inputText.trim()}
-              className="flex items-center space-x-1.5 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-semibold transition"
+              className="flex items-center space-x-1.5 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white rounded-xl font-semibold transition"
             >
               <Sparkles className="h-3.5 w-3.5" />
               <span>{isParsing ? 'Parsing...' : 'Parse Text'}</span>
             </button>
           </div>
         </div>
-
       </div>
 
-      {/* Parsed Cards Output Section */}
-      {parsedResults.length > 0 && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h4 className="text-sm font-bold text-white uppercase tracking-wider flex items-center space-x-2">
-              <span>Parsed Candidates ({parsedResults.filter(r => !r.isOTPBlocked).length} ready)</span>
-            </h4>
-
-            {parsedResults.some(r => !r.isOTPBlocked) && (
+      {/* Transient OTP Intercept Cards */}
+      {transientOTPCards.length > 0 && (
+        <div className="space-y-2">
+          {transientOTPCards.map((otp, idx) => (
+            <div
+              key={idx}
+              className="bg-rose-950/30 border border-rose-800/80 rounded-2xl p-4 flex items-start justify-between gap-3"
+            >
+              <div className="space-y-1">
+                <div className="flex items-center space-x-2 text-rose-300 font-bold text-xs">
+                  <ShieldAlert className="h-4 w-4 text-rose-400" />
+                  <span>OTP SECURITY FIREWALL INTERCEPTED</span>
+                </div>
+                <p className="text-xs text-rose-200/90 font-mono">{otp.blockedReason}</p>
+              </div>
               <button
-                onClick={handleCommitAll}
-                className="flex items-center space-x-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-md shadow-emerald-950/40 transition"
+                type="button"
+                onClick={() => setTransientOTPCards(prev => prev.filter((_, i) => i !== idx))}
+                className="text-xs text-rose-300 hover:text-white px-2 py-1"
               >
-                <CheckCheck className="h-4 w-4" />
-                <span>Commit All to Ledger</span>
+                Dismiss
               </button>
-            )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Staged Review Queue (Temporary Space Awaiting User Edit & Confirmation) */}
+      <div ref={stagedSectionRef} className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h4 className="text-sm font-bold text-white uppercase tracking-wider flex items-center space-x-2">
+              <span>Staged for Review ({stagedItems.length})</span>
+            </h4>
+            <p className="text-[11px] text-slate-400">
+              Temporary waiting space — edit account, category, or amount if needed before posting.
+            </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {parsedResults.map((result, idx) => {
-              if (result.isOTPBlocked) {
-                return (
-                  <div 
-                    key={idx}
-                    className="bg-rose-950/30 border border-rose-800/80 rounded-2xl p-5 space-y-3 relative overflow-hidden animate-in fade-in"
-                  >
-                    <div className="flex items-center space-x-2 text-rose-300 font-bold text-xs">
-                      <ShieldAlert className="h-4 w-4 text-rose-400" />
-                      <span>OTP SECURITY FIREWALL INTERCEPTED</span>
-                    </div>
-                    <p className="text-xs text-rose-200/90 font-mono">
-                      {result.blockedReason}
-                    </p>
-                    <div className="text-[10px] text-rose-400/80 pt-1 border-t border-rose-900/60">
-                      Message content was wiped from memory and never persisted in database.
-                    </div>
-                  </div>
-                );
-              }
+          {stagedItems.length > 0 && (
+            <div className="flex items-center space-x-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setStagedItems(clearStagedInbox());
+                  notifyStatus('Cleared staging queue.', 'warning');
+                }}
+                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-semibold transition"
+              >
+                Clear All
+              </button>
+              {readyCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void handleCommitAllReady()}
+                  className="flex items-center space-x-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-md shadow-emerald-950/40 transition"
+                >
+                  <CheckCheck className="h-4 w-4" />
+                  <span>Commit All ({readyCount})</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
 
-              const matchedGroup = getMatchingCoordinator(result);
+        {stagedItems.length === 0 ? (
+          <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-6 text-center text-xs text-slate-400">
+            No SMS or auto-captured alerts waiting for review right now. Paste an SMS above or leave Auto-Read enabled to catch new bank notifications here.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {stagedItems.map(item => {
+              const matchedGroup = getMatchingCoordinator(item);
+              const isEditing = Boolean(editingIds[item.id]) || item.amount <= 0;
+              const accountName =
+                accounts.find(a => a.id === item.inferredAccountId)?.name || item.inferredAccountId || 'Select account';
 
               return (
-                <div 
-                  key={idx}
-                  className="bg-slate-900/90 border border-slate-800 hover:border-emerald-700/60 rounded-2xl p-5 shadow-xl space-y-3.5 transition group"
+                <div
+                  key={item.id}
+                  className={`bg-slate-900/90 border rounded-2xl p-4 sm:p-5 shadow-xl space-y-3.5 transition ${
+                    item.amount <= 0
+                      ? 'border-amber-600/70'
+                      : 'border-slate-800 hover:border-emerald-700/60'
+                  }`}
                 >
-                  {/* Card Header: Direction & Amount */}
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded ${
-                        result.direction === 'INCOME' 
-                          ? 'bg-emerald-950 text-emerald-300 border border-emerald-800' 
-                          : result.direction === 'CREDIT_CARD_SWIPE'
-                          ? 'bg-purple-950 text-purple-300 border border-purple-800'
-                          : 'bg-rose-950 text-rose-300 border border-rose-800'
-                      }`}>
-                        {result.direction.replace('_', ' ')}
-                      </span>
-                      <h4 className="text-base font-bold text-white mt-1">
-                        {result.merchantOrRecipient}
+                  {/* Header: Source, Direction & Amount */}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded ${
+                            item.direction === 'INCOME'
+                              ? 'bg-emerald-950 text-emerald-300 border border-emerald-800'
+                              : item.direction === 'CREDIT_CARD_SWIPE'
+                              ? 'bg-purple-950 text-purple-300 border border-purple-800'
+                              : 'bg-rose-950 text-rose-300 border border-rose-800'
+                          }`}
+                        >
+                          {item.direction.replace(/_/g, ' ')}
+                        </span>
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                          {item.source === 'AUTO_NOTIFICATION' ? 'AUTO-CAPTURED' : 'PASTED SMS'}
+                        </span>
+                        {item.amount <= 0 && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-700">
+                            Needs Amount
+                          </span>
+                        )}
+                      </div>
+                      <h4 className="text-base font-bold text-white mt-1.5 truncate">
+                        {item.merchantOrRecipient}
                       </h4>
                     </div>
 
-                    <div className="text-right">
+                    <div className="text-right shrink-0">
                       <div className="text-xl font-extrabold text-white font-mono tracking-tight">
-                        {formatCurrency(result.amount, result.currency)}
+                        {formatCurrency(item.amount, item.currency)}
                       </div>
-                      <span className="text-[10px] text-slate-500 font-mono">{result.currency}</span>
+                      <span className="text-[10px] text-slate-500 font-mono">{item.currency}</span>
                     </div>
                   </div>
 
-                  {/* Coordinator Auto-Split Detected Badge */}
+                  {/* Coordinator Match Badge */}
                   {matchedGroup && (
                     <div className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-purple-950/70 border border-purple-700/60 text-purple-200 text-xs font-medium">
                       <Sparkles className="h-3.5 w-3.5 text-yellow-300 shrink-0" />
-                      <span><strong>Coordinator Match:</strong> {matchedGroup.coordinatorName} ({matchedGroup.subItems.length} Students • Rs {matchedGroup.totalMonthlyCommitment.toLocaleString()})</span>
+                      <span>
+                        <strong>Coordinator Match:</strong> {matchedGroup.coordinatorName} (
+                        {matchedGroup.subItems.length} Students • Rs{' '}
+                        {matchedGroup.totalMonthlyCommitment.toLocaleString()})
+                      </span>
                     </div>
                   )}
 
-                  {/* Metadata Grid */}
-                  <div className="bg-slate-950/70 border border-slate-800/80 rounded-xl p-3 grid grid-cols-2 gap-2 text-xs">
-                    <div>
-                      <span className="text-slate-500">Target Account:</span>
-                      <div className="text-slate-200 font-semibold truncate mt-0.5">
-                        {accounts.find(a => a.id === result.inferredAccountId)?.name || result.inferredAccountId}
+                  {/* Inline Editor (or Read-only Summary) */}
+                  {isEditing ? (
+                    <div className="bg-slate-950/90 border border-emerald-800/50 rounded-xl p-3 space-y-2.5 text-xs">
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="text-[10px] text-slate-400 block mb-1">Amount</label>
+                          <input
+                            type="number"
+                            step="any"
+                            value={item.amount || ''}
+                            placeholder="0.00"
+                            onChange={e =>
+                              handleUpdateField(item.id, { amount: parseFloat(e.target.value) || 0 })
+                            }
+                            className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-slate-400 block mb-1">Currency</label>
+                          <select
+                            value={item.currency}
+                            onChange={e => handleUpdateField(item.id, { currency: e.target.value })}
+                            className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
+                          >
+                            {supportedCurrencies.map(c => (
+                              <option key={c} value={c}>
+                                {c}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="text-[10px] text-slate-400 block mb-1">Type</label>
+                          <select
+                            value={item.direction}
+                            onChange={e =>
+                              handleUpdateField(item.id, { direction: e.target.value as TransactionType })
+                            }
+                            className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
+                          >
+                            <option value="EXPENSE">Expense</option>
+                            <option value="INCOME">Income</option>
+                            <option value="CREDIT_CARD_SWIPE">Credit Card Swipe</option>
+                            <option value="TRANSFER">Transfer</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-slate-400 block mb-1">Date</label>
+                          <input
+                            type="date"
+                            value={item.date}
+                            onChange={e => handleUpdateField(item.id, { date: e.target.value })}
+                            className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white font-mono"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div>
+                          <label className="text-[10px] text-slate-400 block mb-1">Account</label>
+                          <select
+                            value={item.inferredAccountId || ''}
+                            onChange={e => handleUpdateField(item.id, { inferredAccountId: e.target.value })}
+                            className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
+                          >
+                            {accounts.map(acc => (
+                              <option key={acc.id} value={acc.id}>
+                                {acc.name} ({acc.currency})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-slate-400 block mb-1">Category</label>
+                          <select
+                            value={
+                              INBOX_CATEGORIES.includes(item.category) ? item.category : 'Others'
+                            }
+                            onChange={e => handleUpdateField(item.id, { category: e.target.value })}
+                            className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
+                          >
+                            {INBOX_CATEGORIES.map(cat => (
+                              <option key={cat} value={cat}>
+                                {cat}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="text-[10px] text-slate-400 block mb-1">Merchant / Payee</label>
+                        <input
+                          type="text"
+                          value={item.merchantOrRecipient}
+                          onChange={e =>
+                            handleUpdateField(item.id, { merchantOrRecipient: e.target.value })
+                          }
+                          className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
+                        />
+                      </div>
+
+                      <div className="text-[10px] text-slate-500 font-mono bg-slate-900/70 p-2 rounded border border-slate-800 break-words">
+                        SMS: {item.rawText}
                       </div>
                     </div>
+                  ) : (
+                    <div className="bg-slate-950/70 border border-slate-800/80 rounded-xl p-3 grid grid-cols-2 gap-2 text-xs">
+                      <div>
+                        <span className="text-slate-500">Account:</span>
+                        <div className="text-slate-200 font-semibold truncate mt-0.5">{accountName}</div>
+                      </div>
 
-                    <div>
-                      <span className="text-slate-500">Category / Sub:</span>
-                      <div className="text-emerald-400 font-semibold truncate mt-0.5">
-                        {result.category} {result.subCategory ? `• ${result.subCategory}` : ''}
+                      <div>
+                        <span className="text-slate-500">Category / Sub:</span>
+                        <div className="text-emerald-400 font-semibold truncate mt-0.5">
+                          {item.category} {item.subCategory ? `• ${item.subCategory}` : ''}
+                        </div>
+                      </div>
+
+                      <div>
+                        <span className="text-slate-500">Date:</span>
+                        <div className="text-slate-300 font-mono mt-0.5">
+                          {formatDatePretty(item.date)}
+                        </div>
+                      </div>
+
+                      <div>
+                        <span className="text-slate-500">Parser Rule:</span>
+                        <div className="text-cyan-300 font-mono truncate mt-0.5">{item.ruleApplied}</div>
                       </div>
                     </div>
+                  )}
 
-                    <div>
-                      <span className="text-slate-500">Date:</span>
-                      <div className="text-slate-300 font-mono mt-0.5">
-                        {formatDatePretty(result.date)}
-                      </div>
-                    </div>
-
-                    <div>
-                      <span className="text-slate-500">Parser Rule:</span>
-                      <div className="text-cyan-300 font-mono truncate mt-0.5">
-                        {result.ruleApplied}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Beneficiary Phone / Fuel Liters Indicators */}
-                  {(result.beneficiaryPhone || result.fuelDetails) && (
+                  {/* Phone / Fuel Indicators */}
+                  {(item.beneficiaryPhone || item.fuelDetails) && (
                     <div className="flex flex-wrap items-center gap-2 text-xs">
-                      {result.beneficiaryPhone && (
+                      {item.beneficiaryPhone && (
                         <span className="inline-flex items-center text-[10px] font-mono text-emerald-400 bg-emerald-950/80 px-2 py-0.5 rounded border border-emerald-800">
                           <Phone className="h-3 w-3 mr-1" />
-                          {result.beneficiaryPhone} ({result.paymentChannel || 'Phone'})
+                          {item.beneficiaryPhone} ({item.paymentChannel || 'Phone'})
                         </span>
                       )}
 
-                      {result.fuelDetails && (
+                      {item.fuelDetails && (
                         <span className="inline-flex items-center text-[10px] font-mono text-amber-300 bg-amber-950/80 px-2 py-0.5 rounded border border-amber-800">
                           <Fuel className="h-3 w-3 mr-1 text-amber-400" />
-                          {result.fuelDetails.liters ? `${result.fuelDetails.liters} Liters` : ''} 
-                          {result.fuelDetails.pricePerLiter ? ` @ Rs ${result.fuelDetails.pricePerLiter}` : ''}
+                          {item.fuelDetails.liters ? `${item.fuelDetails.liters} Liters` : ''}
+                          {item.fuelDetails.pricePerLiter
+                            ? ` @ Rs ${item.fuelDetails.pricePerLiter}`
+                            : ''}
                         </span>
                       )}
                     </div>
                   )}
 
-                  {/* Actions Footer */}
+                  {/* Footer Actions */}
                   <div className="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleLearnRule(result)}
-                      className="flex items-center space-x-1 text-xs text-slate-400 hover:text-emerald-400 transition"
-                      title="Save permanent mapping rule so future SMS from this merchant auto-categorize"
-                    >
-                      <BookmarkPlus className="h-3.5 w-3.5" />
-                      <span>Always map this</span>
-                    </button>
-
                     <div className="flex items-center space-x-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingIds(prev => ({ ...prev, [item.id]: !isEditing }))
+                        }
+                        className="flex items-center space-x-1 px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold transition"
+                      >
+                        <Edit3 className="h-3.5 w-3.5 text-cyan-400" />
+                        <span>{isEditing ? 'Done Edit' : 'Edit'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDiscardItem(item.id)}
+                        className="p-1.5 text-slate-400 hover:text-rose-400 rounded-lg transition"
+                        title="Discard without posting"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => void handleLearnRule(item)}
+                        className="flex items-center space-x-1 text-xs text-slate-400 hover:text-emerald-400 transition"
+                        title="Always map this merchant"
+                      >
+                        <BookmarkPlus className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">Always map</span>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center space-x-2 ml-auto">
                       {matchedGroup && (
                         <button
                           type="button"
-                          onClick={() => handleAutoSplitCoordinator(result, matchedGroup, idx)}
-                          className="flex items-center space-x-1.5 px-3 py-1.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white rounded-xl text-xs font-bold shadow-md shadow-purple-950/50 transition animate-pulse"
-                          title="Auto-split into individual students and copy WhatsApp breakdown message"
+                          onClick={() => void handleAutoSplitCoordinator(item, matchedGroup)}
+                          className="flex items-center space-x-1.5 px-3 py-1.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white rounded-xl text-xs font-bold shadow-md shadow-purple-950/50 transition"
                         >
                           <Sparkles className="h-3.5 w-3.5 text-yellow-300" />
-                          <span>Split {matchedGroup.subItems.length} Students & Copy WA</span>
+                          <span>Split {matchedGroup.subItems.length}</span>
                         </button>
                       )}
 
                       <button
                         type="button"
-                        onClick={() => handleCommitSingle(result, idx)}
-                        className="flex items-center space-x-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-sm transition"
+                        onClick={() => void handleCommitSingle(item)}
+                        disabled={item.amount <= 0}
+                        className="flex items-center space-x-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white rounded-xl text-xs font-semibold shadow-sm transition"
                       >
                         <Check className="h-3.5 w-3.5" />
-                        <span>Approve & Post</span>
+                        <span>Approve &amp; Post</span>
                       </button>
                     </div>
                   </div>
@@ -638,16 +961,11 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
               );
             })}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Android Bridge Modal */}
-      <AndroidBridgeModal
-        isOpen={showAndroidModal}
-        onClose={() => setShowAndroidModal(false)}
-      />
-
+      <AndroidBridgeModal isOpen={showAndroidModal} onClose={() => setShowAndroidModal(false)} />
     </div>
   );
 };
-

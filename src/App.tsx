@@ -56,6 +56,13 @@ import { CoordinatorManagerView } from './components/CoordinatorManagerView';
 import { NoCodeStudioView } from './components/NoCodeStudioView';
 import { GoogleSheetSyncModal } from './components/GoogleSheetSyncModal';
 import { platformBridge } from './services/platformBridge';
+import {
+  STAGED_QUEUE_EVENT,
+  drainNativeNotificationsToQueue,
+  loadStagedInbox,
+  stageParsedResults
+} from './services/magicQueue';
+import { parseSMSMessage } from './services/smsParser';
 import { Plus, ArrowLeft } from 'lucide-react';
 
 export const App: React.FC = () => {
@@ -88,6 +95,7 @@ export const App: React.FC = () => {
 
   // Feature Toggles & 30-day usage tracker
   const [featureState, setFeatureState] = useState<FeatureRegistryState>(getFeatureRegistryState);
+  const [stagedInboxCount, setStagedInboxCount] = useState<number>(() => loadStagedInbox().length);
 
   // Security & App Lock State (Always locked on launch)
   const [securitySettings, setSecuritySettings] = useState<AppSecuritySettings>({
@@ -158,11 +166,18 @@ export const App: React.FC = () => {
       }
     })();
 
-    const unsubNativeNotif = platformBridge.subscribeNativeNotifications(text => {
-      setPastedClipboardText(text);
-      setActiveTab('magic-inbox');
-      showToast('Auto-captured bank notification in Magic Inbox!');
+    const unsubNativeNotif = platformBridge.subscribeNativeNotifications(async text => {
+      const currentAccs = await db.accounts.toArray();
+      const parsed = await parseSMSMessage(text, currentAccs);
+      const { added, allStaged } = stageParsedResults([parsed], 'AUTO_NOTIFICATION');
+      setStagedInboxCount(allStaged.length);
+      if (added.length > 0) {
+        showToast('Auto-captured bank alert in Magic Inbox (awaiting your edit/confirm).');
+      }
     });
+
+    const handleQueueChanged = () => setStagedInboxCount(loadStagedInbox().length);
+    window.addEventListener(STAGED_QUEUE_EVENT, handleQueueChanged);
 
     const handleShortcutAction = (e: any) => {
       const act = e.detail?.action;
@@ -175,6 +190,7 @@ export const App: React.FC = () => {
     return () => {
       if (stopBridge) stopBridge();
       unsubNativeNotif();
+      window.removeEventListener(STAGED_QUEUE_EVENT, handleQueueChanged);
       window.removeEventListener('sadacash-shortcut-action', handleShortcutAction);
     };
   }, []);
@@ -300,7 +316,8 @@ export const App: React.FC = () => {
     else if (targetTab) setActiveTab(targetTab);
   };
 
-  const needsReviewCount = transactions.filter(t => t.status === 'NEEDS_REVIEW').length;
+  const needsReviewCount =
+    transactions.filter(t => t.status === 'NEEDS_REVIEW').length + stagedInboxCount;
   const khumsPendingBadge = khumsSnapshots.some(k => k.year >= 2026 && getKhumsRemainingPKR(k) > 0);
   const isMoreSubTab = [
     'magic-inbox',
@@ -329,14 +346,15 @@ export const App: React.FC = () => {
       {isLocked && (
         <AppLockScreen
           securitySettings={securitySettings}
-          onUnlock={() => {
+          onUnlock={async () => {
             setIsLocked(false);
             lastActivityRef.current = Date.now();
-            const pending = platformBridge.consumePendingBankNotifications();
-            if (pending.length > 0) {
-              setPastedClipboardText(pending.map(p => p.text).join('\n'));
+            const currentAccs = await db.accounts.toArray();
+            const { addedCount, totalStaged } = await drainNativeNotificationsToQueue(currentAccs);
+            setStagedInboxCount(totalStaged);
+            if (addedCount > 0) {
               setActiveTab('magic-inbox');
-              showToast(`Loaded ${pending.length} captured bank notification(s).`);
+              showToast(`Staged ${addedCount} captured alert(s) in Magic Inbox for review.`);
             }
           }}
           onSaveSecuritySettings={async updated => {
@@ -476,6 +494,7 @@ export const App: React.FC = () => {
             onDismissUnusedNudge={key => setFeatureState(dismissUnusedNudge(key))}
             onLaunchFeature={handleLaunchOptionalFeature}
             needsReviewCount={needsReviewCount}
+            stagedInboxCount={stagedInboxCount}
           />
         )}
 

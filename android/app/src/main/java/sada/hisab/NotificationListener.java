@@ -49,12 +49,17 @@ public class NotificationListener extends NotificationListenerService {
     ));
 
     private static final Pattern OTP_PATTERN = Pattern.compile(
-        "\\b(otp|one[ -]?time[ -]?password|verification code|security code|auth code|cvv|mpin|tpin|do not share|valid for \\d+ min)\\b",
+        "\\b(otp|one[ -]?time(?:[ -]?password|[ -]?passcode)?|verification code|security code|auth code|passcode|secret code|cvv|mpin|tpin|is your (?:verification )?code|code is \\d{4,8}|use (?:code|otp) \\d{4,8}|your (?:pin|code) is \\d+|valid for \\d+ min)\\b",
+        Pattern.CASE_INSENSITIVE
+    );
+
+    private static final Pattern DO_NOT_SHARE_PATTERN = Pattern.compile(
+        "\\bdo not share\\b",
         Pattern.CASE_INSENSITIVE
     );
 
     private static final Pattern FINANCE_PATTERN = Pattern.compile(
-        "(\\b(AED|PKR|USD|GBP|SAR|Rs\\.?|dh)\\s*[0-9,]+|[0-9,]+\\.?[0-9]*\\s*(AED|PKR|USD)|debited|credited|spent|transaction|transferred|paid\\s+to|purchase\\s+of)",
+        "(\\b(AED\\.?|Dirhams?|Dhs\\.?|PKR\\.?|USD|GBP|SAR|Rs\\.?|dh)\\s*:?\\s*[0-9,]+|[0-9,]+\\.?[0-9]*\\s*(AED|Dhs|PKR|USD|Rs)\\b|debited|credited|spent|transaction|transferred|paid\\s+to|purchase\\s+of|withdrawn|charged)",
         Pattern.CASE_INSENSITIVE
     );
 
@@ -77,13 +82,17 @@ public class NotificationListener extends NotificationListenerService {
         String combined = (title.isEmpty() ? body : title + ": " + body).trim();
         if (combined.length() < 8) return;
 
+        boolean looksFinancial = FINANCE_PATTERN.matcher(combined).find();
+
         // Hard OTP firewall: reject immediately before persisting
         if (OTP_PATTERN.matcher(combined).find()) {
             return;
         }
+        if (DO_NOT_SHARE_PATTERN.matcher(combined).find() && !looksFinancial) {
+            return;
+        }
 
         boolean isMonitoredApp = MONITORED_PACKAGES.contains(pkg.toLowerCase(Locale.ROOT));
-        boolean looksFinancial = FINANCE_PATTERN.matcher(combined).find();
         if (!isMonitoredApp && !looksFinancial) return;
         if (isMonitoredApp && pkg.contains("messaging") && !looksFinancial) return;
 

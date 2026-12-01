@@ -30,6 +30,7 @@ interface MoreFeaturesViewProps {
   onDismissUnusedNudge: (key: OptionalFeatureKey) => void;
   onLaunchFeature: (key: OptionalFeatureKey, targetTab?: NavTabType) => void;
   needsReviewCount: number;
+  stagedInboxCount?: number;
 }
 
 export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({
@@ -37,7 +38,8 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({
   onToggleFeature,
   onDismissUnusedNudge,
   onLaunchFeature,
-  needsReviewCount
+  needsReviewCount,
+  stagedInboxCount = 0
 }) => {
   const unusedOver30Days = getUnusedEnabledFeatures(featureState);
 
@@ -75,7 +77,10 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({
             className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition flex items-center space-x-1.5"
           >
             <BellRing className="h-4 w-4" />
-            <span>Open Auto-SMS &amp; Inbox</span>
+            <span>
+              Open Auto-SMS &amp; Inbox
+              {stagedInboxCount > 0 ? ` (${stagedInboxCount} waiting)` : ''}
+            </span>
           </button>
           {isNativeAndroid && (
             <button
