@@ -676,9 +676,41 @@ function doPost(e) {
     
     if (payload.action === "ADD_TRANSACTION" && payload.row) {
       sheet.appendRow(payload.row);
+    } else if (payload.action === "UPSERT_TRANSACTION" && payload.row && payload.txId) {
+      var data = sheet.getDataRange().getValues();
+      var idCol = data.length > 0 ? data[0].indexOf("Tx ID") : -1;
+      var updated = false;
+      if (idCol >= 0) {
+        for (var r = 1; r < data.length; r++) {
+          if (String(data[r][idCol]) === String(payload.txId)) {
+            sheet.getRange(r + 1, 1, 1, payload.row.length).setValues([payload.row]);
+            updated = true;
+            break;
+          }
+        }
+      }
+      if (!updated) sheet.appendRow(payload.row);
+    } else if (payload.action === "DELETE_TRANSACTION" && payload.txId) {
+      var delData = sheet.getDataRange().getValues();
+      var delIdCol = delData.length > 0 ? delData[0].indexOf("Tx ID") : -1;
+      if (delIdCol >= 0) {
+        for (var dr = delData.length - 1; dr >= 1; dr--) {
+          if (String(delData[dr][delIdCol]) === String(payload.txId)) {
+            sheet.deleteRow(dr + 1);
+          }
+        }
+      }
     } else if (payload.action === "APPEND_ROWS" && payload.rows) {
       for (var i = 0; i < payload.rows.length; i++) {
         sheet.appendRow(payload.rows[i]);
+      }
+    } else if (payload.action === "SYNC_SNAPSHOT" && payload.rows) {
+      if (payload.headers && payload.headers.length > 0) {
+        sheet.clearContents();
+        sheet.appendRow(payload.headers);
+      }
+      if (payload.rows.length > 0) {
+        sheet.getRange(sheet.getLastRow() + 1, 1, payload.rows.length, payload.rows[0].length).setValues(payload.rows);
       }
     }
     
@@ -1068,4 +1100,157 @@ export async function importTotalsCsvText(csvText: string): Promise<{ updatedCou
 
   await recalculateAllAccountBalances();
   return { updatedCount, skippedDuplicates };
+}
+
+const SHEET_OUTBOX_KEY = 'sada_hisab_sheet_outbox_v1';
+
+export const ORGANIZED_SHEET_HEADERS = [
+  'Date',
+  'Type',
+  'Category',
+  'Sub-Category',
+  'Paid To / Source',
+  'Sub-Beneficiary',
+  'Channel',
+  'Source Account',
+  'Destination Account',
+  'Amount',
+  'Currency',
+  'Destination Amount',
+  'PKR Equiv',
+  'Billing Month',
+  'Khums',
+  'Notes',
+  'Tx ID'
+];
+
+export function buildSheetRowForTransaction(
+  tx: Transaction,
+  accountMap: Map<string, string>
+): (string | number)[] {
+  const srcName = tx.sourceAccountId ? accountMap.get(tx.sourceAccountId) || tx.sourceAccountId : '';
+  const dstName = tx.destinationAccountId ? accountMap.get(tx.destinationAccountId) || tx.destinationAccountId : '';
+  return [
+    tx.date || '',
+    tx.type,
+    tx.category || '',
+    tx.subCategory || '',
+    tx.merchantOrRecipient || '',
+    tx.subBeneficiary || '',
+    tx.paymentChannel || '',
+    srcName,
+    dstName,
+    Number(tx.amount || 0),
+    tx.currency || 'PKR',
+    tx.destinationAmount !== undefined ? Number(tx.destinationAmount) : '',
+    Math.round(Number(tx.convertedAmountPKR || 0) * 100) / 100,
+    tx.billingMonth || (tx.date ? tx.date.slice(0, 7) : ''),
+    tx.isKhumsPayment || (tx.category || '').toLowerCase() === 'khums' ? 'Yes' : 'No',
+    tx.description || tx.itemizedList || '',
+    tx.id
+  ];
+}
+
+function enqueueSheetOutbox(payload: Record<string, unknown>) {
+  try {
+    const raw = localStorage.getItem(SHEET_OUTBOX_KEY);
+    const list: Record<string, unknown>[] = raw ? JSON.parse(raw) : [];
+    list.push(payload);
+    localStorage.setItem(SHEET_OUTBOX_KEY, JSON.stringify(list.slice(-200)));
+  } catch {}
+}
+
+export async function pushTransactionToGoogleSheet(
+  tx: Transaction,
+  action: 'ADD' | 'UPDATE' | 'DELETE' = 'ADD'
+): Promise<{ ok: boolean; queued?: boolean }> {
+  const config = getGoogleSheetConfig();
+  const url = config.appsScriptWebAppUrl || DEFAULT_APPS_SCRIPT_URL;
+  if (!url) return { ok: false };
+
+  const accounts = await db.accounts.toArray();
+  const accMap = new Map<string, string>();
+  for (const a of accounts) accMap.set(a.id, `${a.name} (${a.currency})`);
+
+  const payload =
+    action === 'DELETE'
+      ? { action: 'DELETE_TRANSACTION', txId: tx.id }
+      : {
+          action: action === 'UPDATE' ? 'UPSERT_TRANSACTION' : 'ADD_TRANSACTION',
+          txId: tx.id,
+          row: buildSheetRowForTransaction(tx, accMap)
+        };
+
+  try {
+    await fetch(url, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload)
+    });
+    saveGoogleSheetConfig({
+      lastSyncTimestamp: new Date().toISOString(),
+      syncStatus: 'SUCCESS',
+      lastSyncMessage: `Auto-synced ${action.toLowerCase()} (${tx.category})`
+    });
+    return { ok: true };
+  } catch {
+    enqueueSheetOutbox(payload);
+    return { ok: false, queued: true };
+  }
+}
+
+export async function pushAllToGoogleSheet(): Promise<{
+  success: boolean;
+  count: number;
+  message: string;
+}> {
+  const config = getGoogleSheetConfig();
+  const url = config.appsScriptWebAppUrl || DEFAULT_APPS_SCRIPT_URL;
+  if (!url) {
+    return { success: false, count: 0, message: 'No Apps Script Web App URL configured.' };
+  }
+
+  const [accounts, transactions] = await Promise.all([
+    db.accounts.toArray(),
+    db.transactions.toArray()
+  ]);
+  const accMap = new Map<string, string>();
+  for (const a of accounts) accMap.set(a.id, `${a.name} (${a.currency})`);
+
+  const sorted = [...transactions].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const rows = sorted.map(tx => buildSheetRowForTransaction(tx, accMap));
+
+  try {
+    await fetch(url, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'SYNC_SNAPSHOT',
+        headers: ORGANIZED_SHEET_HEADERS,
+        rows
+      })
+    });
+    // Clear outbox after full snapshot sync
+    try {
+      localStorage.removeItem(SHEET_OUTBOX_KEY);
+    } catch {}
+    saveGoogleSheetConfig({
+      lastSyncTimestamp: new Date().toISOString(),
+      syncStatus: 'SUCCESS',
+      lastSyncMessage: `Synced ${rows.length} organized rows to Google Sheet`
+    });
+    return {
+      success: true,
+      count: rows.length,
+      message: `Pushed ${rows.length} organized transactions to your Google Sheet!`
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      count: 0,
+      message: `Push failed: ${err?.message || 'Network error'}`
+    };
+  }
 }

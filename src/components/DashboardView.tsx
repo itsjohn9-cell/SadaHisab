@@ -22,6 +22,7 @@ import {
 } from '../services/categoryService';
 import { CardRegistryModal } from './CardRegistryModal';
 import { ManagementCenterModal } from './ManagementCenterModal';
+import { getGoogleSheetConfig } from '../services/googleSheetSync';
 import { formatCurrency, formatCurrencyMasked } from '../utils/formatters';
 import {
   convertCurrencySync,
@@ -54,7 +55,8 @@ import {
   FileSpreadsheet,
   SlidersHorizontal,
   X,
-  FolderTree
+  FolderTree,
+  ExternalLink
 } from 'lucide-react';
 import { NavTabType } from './Navbar';
 
@@ -456,7 +458,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={getGoogleSheetConfig().sheetUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-teal-950/70 hover:bg-teal-900/70 text-teal-200 border border-teal-700/60 rounded-xl text-xs font-bold transition"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5 text-teal-400" />
+            <span>Google Sheet</span>
+            <ExternalLink className="h-3 w-3" />
+          </a>
           <button
             type="button"
             onClick={() => setIsManagementCenterOpen(true)}

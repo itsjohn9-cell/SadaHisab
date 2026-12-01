@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { db, deleteReceiptBlob, recalculateAllAccountBalances } from '../db/db';
 import { adjustKhumsPaymentDelta } from '../services/khumsEngine';
+import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 
 interface HealerQueueViewProps {
   transactions: Transaction[];
@@ -85,6 +86,7 @@ export const HealerQueueView: React.FC<HealerQueueViewProps> = ({
         }
       }
       await recalculateAllAccountBalances();
+      if (tx) pushTransactionToGoogleSheet(tx, 'DELETE').catch(() => {});
       onRefreshData();
     }
   };

@@ -18,6 +18,7 @@ import {
   getGoogleSheetConfig, 
   saveGoogleSheetConfig, 
   pullFromGoogleSheet, 
+  pushAllToGoogleSheet,
   getAppsScriptSnippet, 
   DEFAULT_SHEET_ID, 
   DEFAULT_SHEET_URL,
@@ -223,24 +224,44 @@ export const GoogleSheetSyncModal: React.FC<GoogleSheetSyncModalProps> = ({
             </div>
 
             {/* Action Buttons */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <button
                 type="button"
                 onClick={handlePullSync}
                 disabled={isSyncing}
-                className="p-3.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-xs sm:text-sm font-bold shadow-lg shadow-emerald-950/40 flex items-center justify-center space-x-2 transition disabled:opacity-50"
+                className="p-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-xs font-bold shadow-lg shadow-emerald-950/40 flex items-center justify-center space-x-2 transition disabled:opacity-50"
               >
                 <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
-                <span>{isSyncing ? 'Syncing...' : 'Pull Live from Google Sheet'}</span>
+                <span>{isSyncing ? 'Syncing...' : 'Pull from Sheet'}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isSyncing}
+                onClick={async () => {
+                  setIsSyncing(true);
+                  handleSaveConfig();
+                  try {
+                    const res = await pushAllToGoogleSheet();
+                    showToast(res.message);
+                  } finally {
+                    setIsSyncing(false);
+                    setConfig(getGoogleSheetConfig());
+                  }
+                }}
+                className="p-3 bg-cyan-700 hover:bg-cyan-600 text-white rounded-xl text-xs font-bold shadow-md flex items-center justify-center space-x-2 transition disabled:opacity-50"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                <span>Push All &amp; Organize</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleExportOrganizedExcel}
-                className="p-3.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs sm:text-sm font-bold shadow-md flex items-center justify-center space-x-2 transition"
+                className="p-3 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-bold shadow-md flex items-center justify-center space-x-2 transition"
               >
                 <Download className="w-4 h-4 text-emerald-400" />
-                <span>Export Organized 5-Tab Sheet</span>
+                <span>Download Excel</span>
               </button>
             </div>
 

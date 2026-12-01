@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "test": "vitest run",
+    "test:e2e": "node tests/e2e.mjs",
     "build": "tsc && vite build",
     "build:web": "tsc && vite build",
     "cap:sync": "npm run build && npx cap sync android",

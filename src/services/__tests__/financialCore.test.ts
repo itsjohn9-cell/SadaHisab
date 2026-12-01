@@ -9,6 +9,9 @@ import {
 } from '../categoryService';
 import { getKhumsPayablePKR, getKhumsRemainingPKR } from '../khumsEngine';
 import { parseSMSMessage } from '../smsParser';
+import { convertCurrencySync, getSyncFXRate } from '../fxService';
+import { exportJSONBackup, restoreJSONBackup } from '../excelHealer';
+import { buildSheetRowForTransaction, ORGANIZED_SHEET_HEADERS } from '../googleSheetSync';
 import { KhumsSnapshot } from '../../types';
 
 describe('SadaHisab Financial Core', () => {
@@ -209,5 +212,92 @@ describe('SadaHisab Financial Core', () => {
     expect(res.currency).toBe('PKR');
     expect(res.cardLast4).toBe('2488');
     expect(res.isKhumsPayment).toBe(true);
+  });
+
+  it('converts currencies accurately via fxService', () => {
+    const rates = [
+      { currency: 'AED', baseCurrency: 'PKR' as const, liveRate: 75, spreadAdjustment: -1, effectiveRate: 74, snapshotRate: 74, updatedAt: '' },
+      { currency: 'USD', baseCurrency: 'PKR' as const, liveRate: 278, spreadAdjustment: -1, effectiveRate: 277, snapshotRate: 277, updatedAt: '' }
+    ];
+    expect(getSyncFXRate('AED', rates)).toBe(74);
+    expect(getSyncFXRate('AED', rates, 'LIVE_MID_MARKET')).toBe(75);
+    expect(convertCurrencySync(100, 'AED', 'PKR', rates)).toBe(7400);
+    expect(convertCurrencySync(27700, 'PKR', 'USD', rates)).toBe(100);
+  });
+
+  it('round-trips full JSON backup including cardMappings, appSettings, and receiptBlobs', async () => {
+    await db.accounts.add({
+      id: 'acc-1',
+      name: 'Test Bank',
+      type: 'BANK',
+      currency: 'PKR',
+      initialBalance: 1000,
+      currentBalance: 1000,
+      isCustodial: false,
+      isKhumsExempt: false,
+      country: 'PK'
+    });
+    await db.transactions.add({
+      id: 'tx-b1',
+      date: '2026-12-01',
+      type: 'EXPENSE',
+      amount: 100,
+      currency: 'PKR',
+      convertedAmountPKR: 100,
+      fxRateUsed: 1,
+      category: 'Grocery',
+      sourceAccountId: 'acc-1',
+      status: 'CONFIRMED'
+    });
+    await db.card_mappings.add({
+      id: 'card-9999',
+      last4: '9999',
+      entryType: 'CARD',
+      cardName: 'Test Card',
+      currency: 'PKR',
+      accountId: 'acc-1',
+      updatedAt: '2026-12-01T00:00:00.000Z'
+    });
+    await db.app_settings.put({ key: 'test_setting', value: { ok: true } });
+
+    const json = await exportJSONBackup();
+    await db.accounts.clear();
+    await db.transactions.clear();
+    await db.card_mappings.clear();
+    await db.app_settings.delete('test_setting');
+
+    const res = await restoreJSONBackup(json);
+    expect(res.success).toBe(true);
+    expect((await db.accounts.get('acc-1'))?.name).toBe('Test Bank');
+    expect((await db.card_mappings.get('card-9999'))?.last4).toBe('9999');
+    expect((await db.app_settings.get('test_setting'))?.value).toEqual({ ok: true });
+  });
+
+  it('builds organized Google Sheet rows matching ORGANIZED_SHEET_HEADERS', () => {
+    const accMap = new Map<string, string>([['acc-aed', 'Mashriq AED (AED)']]);
+    const row = buildSheetRowForTransaction(
+      {
+        id: 'tx-sheet-1',
+        date: '2026-12-01',
+        type: 'EXPENSE',
+        amount: 50,
+        currency: 'AED',
+        convertedAmountPKR: 3750,
+        fxRateUsed: 75,
+        category: 'Grocery',
+        subCategory: 'Supermarket',
+        merchantOrRecipient: 'Carrefour',
+        paymentChannel: 'Credit Card',
+        sourceAccountId: 'acc-aed',
+        billingMonth: '2026-12',
+        status: 'CONFIRMED'
+      },
+      accMap
+    );
+    expect(row.length).toBe(ORGANIZED_SHEET_HEADERS.length);
+    expect(row[0]).toBe('2026-12-01');
+    expect(row[2]).toBe('Grocery');
+    expect(row[3]).toBe('Supermarket');
+    expect(row[16]).toBe('tx-sheet-1');
   });
 });

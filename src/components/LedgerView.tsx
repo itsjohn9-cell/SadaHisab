@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { db, deleteReceiptBlob, getReceiptBlob, ReceiptBlobRecord, recalculateAllAccountBalances } from '../db/db';
 import { adjustKhumsPaymentDelta } from '../services/khumsEngine';
+import { getGoogleSheetConfig, pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { TransactionModal } from './TransactionModal';
 
 interface LedgerViewProps {
@@ -245,6 +246,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
       await adjustKhumsPaymentDelta(-Number(tx.convertedAmountPKR), year);
     }
     await recalculateAllAccountBalances();
+    pushTransactionToGoogleSheet(tx, 'DELETE').catch(() => {});
     onRefreshData();
   };
 

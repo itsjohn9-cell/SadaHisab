@@ -17,10 +17,12 @@ const FALLBACK_PKR_RATES: Record<string, number> = {
 };
 
 export function getFXValuationMode(): FXValuationMode {
+  if (typeof localStorage === 'undefined') return 'CONSERVATIVE_SPREAD';
   return (localStorage.getItem('sada_fx_mode') as FXValuationMode) || 'CONSERVATIVE_SPREAD';
 }
 
 export function setFXValuationMode(mode: FXValuationMode): void {
+  if (typeof localStorage === 'undefined') return;
   localStorage.setItem('sada_fx_mode', mode);
 }
 

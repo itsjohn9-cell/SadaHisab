@@ -31,6 +31,7 @@ import {
   saveCategorySettings,
   resetCategorySettings
 } from '../services/categoryService';
+import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { X, Phone, CreditCard, Scale, Paperclip, Trash2, ListChecks, Settings2, Plus, RotateCcw, ArrowLeftRight } from 'lucide-react';
 
 interface TransactionModalProps {
@@ -466,6 +467,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       }
     }
     await recalculateAllAccountBalances();
+    pushTransactionToGoogleSheet(newTx, editingTransaction ? 'UPDATE' : 'ADD').catch(() => {});
     setAmount(0);
     setCustomCategory('');
     setMerchantOrRecipient('');
@@ -1079,6 +1081,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     await adjustKhumsPaymentDelta(-Number(editingTransaction.convertedAmountPKR), yr);
                   }
                   await recalculateAllAccountBalances();
+                  pushTransactionToGoogleSheet(editingTransaction, 'DELETE').catch(() => {});
                   onSuccess();
                   onClose();
                 }}

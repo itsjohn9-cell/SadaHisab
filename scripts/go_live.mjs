@@ -61,9 +61,10 @@ function run(command, cmdArgs, label, options = {}) {
   return result;
 }
 
-// 1. Web Build & Verification
+// 1. Unit Tests & Web Build Verification
 if (!skipTests) {
-  console.log('🔍 [1/5] Compiling and verifying web production build...');
+  console.log('🔍 [1/5] Running unit tests and verifying web production build...');
+  run('npm', ['test'], 'Vitest Unit Test Suite');
   run('npm', ['run', 'build'], 'Vite Production Build');
 } else {
   console.log('⏭ [1/5] Skipping web build (--skip-tests provided).');

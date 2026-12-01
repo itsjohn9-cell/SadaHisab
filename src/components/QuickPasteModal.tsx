@@ -20,6 +20,7 @@ import {
   saveReceiptAttachment
 } from '../db/db';
 import { applyKhumsPaymentToSnapshot } from '../services/khumsEngine';
+import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
 import { convertBetweenCurrencies, convertToPKR, getSupportedEntryCurrencies } from '../services/fxService';
 import { formatCurrency } from '../utils/formatters';
@@ -279,6 +280,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
 
       await db.transactions.add(tx);
       await recalculateAllAccountBalances();
+      pushTransactionToGoogleSheet(tx, 'ADD').catch(() => {});
       if (countsAsKhums) {
         await applyKhumsPaymentToSnapshot(converted.amountPKR);
       }
