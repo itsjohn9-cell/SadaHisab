@@ -49,6 +49,9 @@ export interface Account {
   customCategoryLabel?: string; // Used when type is OTHER or custom tag
   dueDate?: string; // Optional expected repayment/maturity date
   cardLast4?: string; // Last 4 digits for SMS auto-matching (e.g. "4805")
+  availableLimit?: number; // Latest available credit limit captured from SMS or manual entry
+  availableLimitCurrency?: Currency;
+  limitUpdatedAt?: string;
 }
 
 export interface Transaction {
@@ -93,6 +96,8 @@ export interface Transaction {
   isPrepaid?: boolean;
   prepaidUntilMonth?: string; // YYYY-MM
   isKematiLockedSavings?: boolean; // Kemati committee locked savings flag
+  isKhumsPayment?: boolean; // Explicitly counts toward Khums Paid for khumsCycleYear
+  khumsCycleYear?: number;
 }
 
 export interface FXRate {
@@ -383,6 +388,9 @@ export interface CardMapping {
   holderLabel?: string;
   currency: Currency;
   accountId: string;
+  availableLimit?: number;
+  availableLimitCurrency?: Currency;
+  limitUpdatedAt?: string;
   updatedAt: string;
 }
 
@@ -405,6 +413,10 @@ export interface ParsedSMSResult {
   cardLast4Matched?: boolean;
   matchedCardName?: string;
   isNewCardDetected?: boolean;
+  availableLimit?: number;
+  availableLimitCurrency?: Currency;
+  isKhumsPayment?: boolean;
+  khumsCycleYear?: number;
   confidence: 'HIGH' | 'MEDIUM' | 'LOW';
   fuelDetails?: {
     liters?: number;

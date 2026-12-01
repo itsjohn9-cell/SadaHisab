@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Account,
   Transaction,
@@ -6,8 +6,11 @@ import {
   KhumsSnapshot,
   RosterItem,
   DisplayCurrency,
-  Currency
+  Currency,
+  CardMapping
 } from '../types';
+import { db } from '../db/db';
+import { CardRegistryModal } from './CardRegistryModal';
 import { formatCurrency, formatCurrencyMasked } from '../utils/formatters';
 import {
   convertCurrencySync,
@@ -69,11 +72,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onTogglePrivacyMask
 }) => {
   const [accountGroupFilter, setAccountGroupFilter] = useState<
-    'ALL' | 'PK' | 'AE' | 'INTL' | 'LOAN' | 'INVESTMENT' | 'CUSTODIAL' | 'OTHER'
+    'ALL' | 'PK' | 'AE' | 'INTL' | 'CREDIT_CARD' | 'LOAN' | 'INVESTMENT' | 'CUSTODIAL' | 'OTHER'
   >('ALL');
   const [showZeroAccounts, setShowZeroAccounts] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [showConverter, setShowConverter] = useState(false);
+  const [cardMappings, setCardMappings] = useState<CardMapping[]>([]);
+  const [isCardRegistryOpen, setIsCardRegistryOpen] = useState(false);
+
+  useEffect(() => {
+    db.card_mappings.toArray().then(setCardMappings);
+  }, [accounts, isCardRegistryOpen]);
 
   // Quick Currency Converter state
   const supportedCurrencies = useMemo(() => getSupportedEntryCurrencies(), []);
@@ -148,13 +157,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const filteredAccounts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return accounts.filter(acc => {
-      if (!showZeroAccounts && Math.abs(acc.currentBalance || 0) < 0.005) {
+      if (accountGroupFilter === 'CREDIT_CARD') {
+        if (acc.type !== 'CREDIT_CARD') return false;
+      } else if (!showZeroAccounts && Math.abs(acc.currentBalance || 0) < 0.005) {
         return false;
       }
       if (q && !acc.name.toLowerCase().includes(q) && !acc.currency.toLowerCase().includes(q) && !(acc.subAccountName || '').toLowerCase().includes(q)) {
         return false;
       }
       if (accountGroupFilter === 'ALL') return true;
+      if (accountGroupFilter === 'CREDIT_CARD') return acc.type === 'CREDIT_CARD';
       if (accountGroupFilter === 'CUSTODIAL') return acc.isCustodial;
       if (accountGroupFilter === 'LOAN') return acc.type === 'LOAN_RECEIVABLE';
       if (accountGroupFilter === 'INVESTMENT') return acc.type === 'INVESTMENT' || acc.type === 'PRIZE_BOND';
@@ -162,6 +174,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       return acc.country === accountGroupFilter && !acc.isCustodial;
     });
   }, [accounts, showZeroAccounts, searchQuery, accountGroupFilter]);
+
+  const creditCardSummary = useMemo(() => {
+    const ccAccounts = accounts.filter(a => a.type === 'CREDIT_CARD');
+    const totalPendingPKR = ccAccounts.reduce((sum, acc) => {
+      const pending = acc.currentBalance < 0 ? Math.abs(acc.currentBalance) : 0;
+      return sum + pending * getSyncFXRate(acc.currency, fxRates);
+    }, 0);
+    const creditCards = cardMappings.filter(c => c.cardKind === 'CREDIT');
+    return { ccAccounts, totalPendingPKR, creditCards };
+  }, [accounts, cardMappings, fxRates]);
 
   const nonZeroCount = useMemo(
     () => accounts.filter(a => Math.abs(a.currentBalance || 0) >= 0.005).length,
@@ -402,6 +424,137 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         )}
       </div>
 
+      {/* Pending Credit Cards & Available Limits */}
+      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h4 className="text-sm font-bold text-white flex items-center space-x-2">
+              <CreditCard className="h-4 w-4 text-rose-400" />
+              <span>Pending Credit Cards &amp; Available Limits</span>
+            </h4>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Total Pending:{' '}
+              <span className="font-mono font-bold text-rose-300">
+                {formatCurrencyMasked(toDisplay(creditCardSummary.totalPendingPKR), primaryCurrency, isPrivacyMasked)}
+              </span>{' '}
+              &bull; Available limits auto-update when captured from bank SMS
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsCardRegistryOpen(true)}
+            className="px-3 py-1.5 bg-cyan-950/70 hover:bg-cyan-900/70 text-cyan-200 border border-cyan-700/60 rounded-xl text-xs font-semibold transition flex items-center space-x-1.5"
+          >
+            <CreditCard className="h-3.5 w-3.5 text-cyan-400" />
+            <span>Manage Cards ({cardMappings.length})</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {creditCardSummary.ccAccounts.map(acc => {
+            const linkedCards = cardMappings.filter(c => c.accountId === acc.id);
+            const pendingAmt = acc.currentBalance < 0 ? Math.abs(acc.currentBalance) : 0;
+            const latestLimitCard = linkedCards.find(c => typeof c.availableLimit === 'number');
+            const availLimit =
+              typeof acc.availableLimit === 'number'
+                ? acc.availableLimit
+                : latestLimitCard?.availableLimit;
+            const availCur = acc.availableLimitCurrency || latestLimitCard?.availableLimitCurrency || acc.currency;
+
+            return (
+              <div
+                key={acc.id}
+                className="p-3.5 rounded-xl bg-rose-950/15 border border-rose-900/40 flex flex-col justify-between space-y-2"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white truncate">{acc.name}</div>
+                    {linkedCards.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {linkedCards.map(c => (
+                          <span
+                            key={c.id}
+                            className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-900 text-cyan-300 border border-slate-700"
+                          >
+                            *{c.last4}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-700 shrink-0">
+                    {acc.currency}
+                  </span>
+                </div>
+
+                <div className="space-y-1 text-xs font-mono">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-400">Pending:</span>
+                    <span className={pendingAmt > 0 ? 'text-rose-300 font-bold' : 'text-emerald-400 font-bold'}>
+                      {formatCurrencyMasked(pendingAmt, acc.currency, isPrivacyMasked)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-400">Avail Limit:</span>
+                    <span className="text-cyan-300 font-semibold">
+                      {typeof availLimit === 'number'
+                        ? formatCurrencyMasked(availLimit, availCur, isPrivacyMasked)
+                        : '— (from SMS)'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="pt-1.5 border-t border-slate-800/60 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => onQuickAccountEdit(acc.id)}
+                    className="text-[11px] font-bold text-emerald-400 hover:text-emerald-300"
+                  >
+                    + Pay / Edit
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {creditCardSummary.creditCards.filter(c => !creditCardSummary.ccAccounts.some(a => a.id === c.accountId)).length > 0 && (
+          <div className="pt-2 border-t border-slate-800/60">
+            <div className="text-[11px] text-slate-400 mb-2 font-semibold">
+              Additional Credit Cards Linked to Bank Accounts (SMS Tracked):
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              {creditCardSummary.creditCards
+                .filter(c => !creditCardSummary.ccAccounts.some(a => a.id === c.accountId))
+                .map(card => (
+                  <div
+                    key={card.id}
+                    className="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800 text-xs flex flex-col justify-between gap-1"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-semibold text-slate-200 truncate">
+                        {card.cardName}
+                        {card.holderLabel && card.holderLabel !== 'Primary' ? ` (${card.holderLabel})` : ''}
+                      </span>
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800 shrink-0">
+                        *{card.last4}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] font-mono">
+                      <span className="text-slate-400">Avail Limit:</span>
+                      <span className="text-cyan-300">
+                        {typeof card.availableLimit === 'number'
+                          ? formatCurrencyMasked(card.availableLimit, card.availableLimitCurrency || card.currency, isPrivacyMasked)
+                          : '— (from SMS)'}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Accounts & Totals Grid */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -463,6 +616,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               { id: 'PK', label: 'Pakistan' },
               { id: 'AE', label: 'UAE' },
               { id: 'INTL', label: 'Global (USD/GBP)' },
+              { id: 'CREDIT_CARD', label: 'Credit Cards' },
               { id: 'LOAN', label: 'Loans Given' },
               { id: 'INVESTMENT', label: 'Shares / Bonds / Points' },
               { id: 'CUSTODIAL', label: 'Custodial (Wife)' },
@@ -554,6 +708,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           })}
         </div>
       </div>
+
+      <CardRegistryModal
+        isOpen={isCardRegistryOpen}
+        onClose={() => setIsCardRegistryOpen(false)}
+        accounts={accounts}
+      />
     </div>
   );
 };

@@ -13,8 +13,10 @@ import {
   db,
   learnMerchantRule,
   recalculateAllAccountBalances,
+  recordCardAvailableLimit,
   saveAccountCardLast4
 } from '../db/db';
+import { applyKhumsPaymentToSnapshot } from '../services/khumsEngine';
 import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
 import { convertToPKR, getSupportedEntryCurrencies } from '../services/fxService';
 import { formatCurrency } from '../utils/formatters';
@@ -29,7 +31,8 @@ import {
   Edit3,
   Inbox,
   Sparkles,
-  CreditCard
+  CreditCard,
+  Scale
 } from 'lucide-react';
 import { CardRegistryModal } from './CardRegistryModal';
 
@@ -165,12 +168,35 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
   };
 
   const handleCommit = async () => {
-    if (!parsed || parsed.isOTPBlocked || parsed.amount <= 0) return;
+    if (!parsed || parsed.isOTPBlocked) return;
+    if (parsed.amount <= 0 && parsed.availableLimit === undefined) return;
 
     try {
+      if (parsed.cardLast4 && parsed.inferredAccountId && rememberCardLast4) {
+        await saveAccountCardLast4(parsed.inferredAccountId, parsed.cardLast4, customCardName);
+      }
+      if (parsed.availableLimit !== undefined) {
+        await recordCardAvailableLimit({
+          accountId: parsed.inferredAccountId,
+          cardLast4: parsed.cardLast4,
+          availableLimit: parsed.availableLimit,
+          availableLimitCurrency: parsed.availableLimitCurrency || parsed.currency
+        });
+      }
+
+      if (parsed.amount <= 0) {
+        onSuccess(
+          `Updated available limit: ${formatCurrency(parsed.availableLimit || 0, parsed.availableLimitCurrency || parsed.currency)}`
+        );
+        onClose();
+        return;
+      }
+
       const converted = await convertToPKR(parsed.amount, parsed.currency);
       const isDestCreditOnly =
         parsed.direction === 'INCOME' || parsed.direction === 'CREDIT_CARD_PAYMENT';
+      const countsAsKhums =
+        Boolean(parsed.isKhumsPayment) || parsed.category.toLowerCase() === 'khums';
 
       const tx: Transaction = {
         id: `quick-sms-${Date.now()}`,
@@ -180,7 +206,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
         currency: parsed.currency,
         convertedAmountPKR: converted.amountPKR,
         fxRateUsed: converted.fxRate,
-        category: parsed.category,
+        category: countsAsKhums ? 'Khums' : parsed.category,
         subCategory: parsed.subCategory,
         merchantOrRecipient: parsed.merchantOrRecipient,
         sourceAccountId: isDestCreditOnly ? undefined : parsed.inferredAccountId,
@@ -190,14 +216,15 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
         fuelDetails: parsed.fuelDetails,
         description: `Quick paste from SMS: ${parsed.merchantOrRecipient}`,
         status: 'CONFIRMED',
-        sourceChannel: 'SMS'
+        sourceChannel: 'SMS',
+        isKhumsPayment: countsAsKhums || undefined
       };
 
       await db.transactions.add(tx);
-      if (parsed.cardLast4 && parsed.inferredAccountId && rememberCardLast4) {
-        await saveAccountCardLast4(parsed.inferredAccountId, parsed.cardLast4, customCardName);
-      }
       await recalculateAllAccountBalances();
+      if (countsAsKhums) {
+        await applyKhumsPaymentToSnapshot(converted.amountPKR);
+      }
       onSuccess(`Posted ${formatCurrency(parsed.amount, parsed.currency)} to Ledger!`);
       onClose();
     } catch (err: any) {
@@ -345,7 +372,37 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
 
             {isEditing ? (
               <div className="space-y-2 pt-2 border-t border-slate-800 text-xs">
-                <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[10px] text-slate-400 block mb-1">1. Income or Expense?</label>
+                  <div className="grid grid-cols-5 gap-1 bg-slate-900 p-1 rounded-lg border border-slate-700">
+                    {(
+                      [
+                        { id: 'INCOME', label: '+ Income' },
+                        { id: 'EXPENSE', label: '− Expense' },
+                        { id: 'CREDIT_CARD_SWIPE', label: 'CC Swipe' },
+                        { id: 'CREDIT_CARD_PAYMENT', label: 'CC Pay' },
+                        { id: 'TRANSFER', label: 'Transfer' }
+                      ] as const
+                    ).map(opt => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setParsed({ ...parsed, direction: opt.id })}
+                        className={`py-1 rounded text-[10px] font-semibold transition ${
+                          parsed.direction === opt.id
+                            ? opt.id === 'INCOME' || opt.id === 'CREDIT_CARD_PAYMENT'
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-rose-600 text-white'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
                   <div>
                     <label className="text-[10px] text-slate-400 block mb-1">Amount</label>
                     <input
@@ -371,25 +428,6 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                           {c}
                         </option>
                       ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-[10px] text-slate-400 block mb-1">Type</label>
-                    <select
-                      value={parsed.direction}
-                      onChange={e =>
-                        setParsed({ ...parsed, direction: e.target.value as TransactionType })
-                      }
-                      className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
-                    >
-                      <option value="EXPENSE">Expense</option>
-                      <option value="INCOME">Income</option>
-                      <option value="CREDIT_CARD_SWIPE">Credit Card Swipe</option>
-                      <option value="CREDIT_CARD_PAYMENT">Credit Card Payment</option>
-                      <option value="TRANSFER">Transfer</option>
                     </select>
                   </div>
                   <div>
@@ -495,6 +533,23 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                     )}
                   </div>
                 )}
+
+                <label className="flex items-center space-x-2 text-[11px] text-purple-200 bg-purple-950/30 border border-purple-800/50 rounded-lg px-2.5 py-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(parsed.isKhumsPayment) || parsed.category.toLowerCase() === 'khums'}
+                    onChange={e =>
+                      setParsed({
+                        ...parsed,
+                        isKhumsPayment: e.target.checked,
+                        category: e.target.checked ? 'Khums' : parsed.category
+                      })
+                    }
+                    className="rounded border-purple-700 bg-slate-900 text-purple-500"
+                  />
+                  <Scale className="h-3.5 w-3.5 text-purple-400" />
+                  <span>Count as Khums Payment (updates Remaining Due)</span>
+                </label>
               </div>
             ) : (
               <div className="space-y-2 pt-1 border-t border-slate-800/60">
@@ -511,6 +566,24 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                     <div className="text-emerald-400 truncate">{parsed.category}</div>
                   </div>
                 </div>
+                {(() => {
+                  const acc = accounts.find(a => a.id === parsed.inferredAccountId);
+                  if (!acc || acc.currency !== parsed.currency || parsed.amount <= 0) return null;
+                  const prev = acc.currentBalance || 0;
+                  const delta =
+                    parsed.direction === 'INCOME' || parsed.direction === 'CREDIT_CARD_PAYMENT'
+                      ? parsed.amount
+                      : -parsed.amount;
+                  const next = Math.round((prev + delta) * 100) / 100;
+                  return (
+                    <div className="flex items-center justify-between text-[11px] font-mono bg-slate-900/70 px-2.5 py-1 rounded border border-slate-800">
+                      <span className="text-slate-400">Prev: {formatCurrency(prev, acc.currency)}</span>
+                      <span className={delta >= 0 ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
+                        New: {formatCurrency(next, acc.currency)}
+                      </span>
+                    </div>
+                  );
+                })()}
                 {parsed.cardLast4 && (
                   <div
                     className={`flex items-center justify-between text-[11px] px-2.5 py-1.5 rounded-lg border ${
@@ -533,11 +606,33 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                     </button>
                   </div>
                 )}
+                <label className="flex items-center space-x-2 text-[11px] text-purple-200 bg-purple-950/30 border border-purple-800/50 rounded-lg px-2.5 py-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(parsed.isKhumsPayment) || parsed.category.toLowerCase() === 'khums'}
+                    onChange={e =>
+                      setParsed({
+                        ...parsed,
+                        isKhumsPayment: e.target.checked,
+                        category: e.target.checked ? 'Khums' : parsed.category
+                      })
+                    }
+                    className="rounded border-purple-700 bg-slate-900 text-purple-500"
+                  />
+                  <Scale className="h-3.5 w-3.5 text-purple-400" />
+                  <span>Count as Khums Payment (updates Remaining Due)</span>
+                </label>
               </div>
             )}
 
-            {(parsed.beneficiaryPhone || parsed.fuelDetails) && (
-              <div className="flex items-center space-x-2 text-xs">
+            {(parsed.beneficiaryPhone || parsed.fuelDetails || parsed.availableLimit !== undefined) && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                {parsed.availableLimit !== undefined && (
+                  <span className="text-[10px] text-cyan-300 font-mono flex items-center bg-cyan-950/60 px-2 py-0.5 rounded border border-cyan-800">
+                    <CreditCard className="h-3 w-3 mr-1" />
+                    Avail Limit: {formatCurrency(parsed.availableLimit, parsed.availableLimitCurrency || parsed.currency)}
+                  </span>
+                )}
                 {parsed.beneficiaryPhone && (
                   <span className="text-[10px] text-emerald-400 font-mono flex items-center bg-emerald-950/60 px-1.5 py-0.5 rounded border border-emerald-800">
                     <Phone className="h-3 w-3 mr-1" />
@@ -593,11 +688,15 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
             <button
               type="button"
               onClick={handleCommit}
-              disabled={!parsed || parsed.isOTPBlocked || parsed.amount <= 0}
+              disabled={!parsed || parsed.isOTPBlocked || (parsed.amount <= 0 && parsed.availableLimit === undefined)}
               className="flex items-center space-x-1 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white rounded-xl text-xs font-semibold transition"
             >
               <Check className="h-3.5 w-3.5" />
-              <span>Record to Ledger</span>
+              <span>
+                {parsed && parsed.amount <= 0 && parsed.availableLimit !== undefined
+                  ? 'Save Card Limit'
+                  : 'Record to Ledger'}
+              </span>
             </button>
           </div>
         </div>

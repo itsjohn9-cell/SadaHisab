@@ -15,7 +15,8 @@ import {
 import { Account, AccountCountry, AccountType, Currency, FXRate, RosterItem } from '../types';
 import { adjustAccountBalance, createNewAccount, db, saveAccountCardLast4 } from '../db/db';
 import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
-import { convertBetweenCurrencies, getSupportedEntryCurrencies } from '../services/fxService';
+import { convertBetweenCurrencies, convertToPKR, getSupportedEntryCurrencies } from '../services/fxService';
+import { applyKhumsPaymentToSnapshot } from '../services/khumsEngine';
 import { FeatureRegistryState } from '../services/featureFlags';
 import { formatCurrency } from '../utils/formatters';
 
@@ -63,6 +64,7 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
   const [balCustomCategory, setBalCustomCategory] = useState<string>('');
   const [note, setNote] = useState<string>('');
   const [previewAccountAmt, setPreviewAccountAmt] = useState<number>(0);
+  const [balIsKhumsPayment, setBalIsKhumsPayment] = useState<boolean>(false);
 
   // New account / sub-account / Others form state
   const [newAccType, setNewAccType] = useState<AccountType>('BANK');
@@ -108,6 +110,7 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
     setAmount('');
     setBalCategory('Balance Update');
     setBalCustomCategory('');
+    setBalIsKhumsPayment(false);
     setNote('');
     setNewAccName('');
     setNewAccSubName('');
@@ -159,6 +162,10 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
         category: resolvedCategory,
         note
       });
+      if (balMode === 'SUBTRACT' && (balIsKhumsPayment || resolvedCategory.toLowerCase() === 'khums')) {
+        const { amountPKR } = await convertToPKR(num, inputCurrency);
+        await applyKhumsPaymentToSnapshot(amountPKR);
+      }
       if (editCardLast4.trim().length === 4) {
         await saveAccountCardLast4(selectedAccountId, editCardLast4);
       }
@@ -349,6 +356,25 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
               type="button"
               onClick={() => {
                 onClose();
+                onOpenQuickPaste();
+              }}
+              className="w-full p-3.5 rounded-xl bg-cyan-950/40 hover:bg-cyan-900/50 border border-cyan-700/50 text-left flex items-start space-x-3 transition"
+            >
+              <div className="p-2 rounded-lg bg-cyan-500/20 text-cyan-300 shrink-0">
+                <ClipboardPaste className="h-5 w-5" />
+              </div>
+              <div>
+                <div className="text-sm font-bold text-white">Paste / Read Bank SMS</div>
+                <div className="text-xs text-slate-400 mt-0.5">
+                  Auto-detect Income, Expense, Card *Last-4 &amp; Available Limit (OTPs blocked)
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
                 onOpenKhumsPayment();
               }}
               className="w-full p-3.5 rounded-xl bg-purple-950/40 hover:bg-purple-900/50 border border-purple-700/50 text-left flex items-start space-x-3 transition"
@@ -419,34 +445,39 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
 
         {mode === 'ACCOUNT_AMOUNT' && (
           <form onSubmit={handleSaveAccountAmount} className="space-y-4">
-            <div className="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-bold">
-              <button
-                type="button"
-                onClick={() => setBalMode('ADD')}
-                className={`py-2 rounded-lg transition ${
-                  balMode === 'ADD' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                + Add Amount
-              </button>
-              <button
-                type="button"
-                onClick={() => setBalMode('SUBTRACT')}
-                className={`py-2 rounded-lg transition ${
-                  balMode === 'SUBTRACT' ? 'bg-rose-600 text-white' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                - Subtract
-              </button>
-              <button
-                type="button"
-                onClick={() => setBalMode('SET')}
-                className={`py-2 rounded-lg transition ${
-                  balMode === 'SET' ? 'bg-cyan-600 text-white' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                = Set Exact Total
-              </button>
+            <div>
+              <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block mb-1.5">
+                1. Is this Income or Expense?
+              </label>
+              <div className="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => setBalMode('ADD')}
+                  className={`py-2 rounded-lg transition ${
+                    balMode === 'ADD' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  + Income (Add)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBalMode('SUBTRACT')}
+                  className={`py-2 rounded-lg transition ${
+                    balMode === 'SUBTRACT' ? 'bg-rose-600 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  − Expense (Sub)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBalMode('SET')}
+                  className={`py-2 rounded-lg transition ${
+                    balMode === 'SET' ? 'bg-cyan-600 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  = Set Exact
+                </button>
+              </div>
             </div>
 
             <div>
@@ -564,13 +595,43 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
               </div>
             </div>
 
-            {selectedAccount && parseFloat(amount) > 0 && inputCurrency !== selectedAccount.currency && (
-              <div className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs flex justify-between font-mono">
-                <span className="text-slate-400">Converts to account ({selectedAccount.currency}):</span>
-                <span className="text-emerald-400 font-bold">
-                  {formatCurrency(previewAccountAmt, selectedAccount.currency)}
+            {selectedAccount && (
+              <div className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs flex flex-wrap items-center justify-between gap-2 font-mono">
+                <span className="text-slate-400">
+                  Previous: <strong className="text-slate-200">{formatCurrency(selectedAccount.currentBalance || 0, selectedAccount.currency)}</strong>
+                </span>
+                <span className={balMode === 'SUBTRACT' ? 'text-rose-400 font-bold' : 'text-emerald-400 font-bold'}>
+                  {(() => {
+                    const prev = selectedAccount.currentBalance || 0;
+                    const delta = parseFloat(amount) > 0 ? previewAccountAmt : 0;
+                    const next =
+                      balMode === 'SET'
+                        ? parseFloat(amount) > 0
+                          ? delta
+                          : prev
+                        : balMode === 'ADD'
+                        ? prev + delta
+                        : prev - delta;
+                    return `New Balance: ${formatCurrency(Math.round(next * 100) / 100, selectedAccount.currency)}`;
+                  })()}
                 </span>
               </div>
+            )}
+
+            {balMode === 'SUBTRACT' && (
+              <label className="flex items-center space-x-2 text-xs text-purple-200 bg-purple-950/30 border border-purple-800/50 rounded-xl px-3 py-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={balIsKhumsPayment || balCategory.toLowerCase() === 'khums'}
+                  onChange={e => {
+                    setBalIsKhumsPayment(e.target.checked);
+                    if (e.target.checked) setBalCategory('Khums');
+                  }}
+                  className="rounded border-purple-700 bg-slate-900 text-purple-500"
+                />
+                <Scale className="h-3.5 w-3.5 text-purple-400" />
+                <span>Count as Khums Payment (updates Khums Remaining Due)</span>
+              </label>
             )}
 
             <div>

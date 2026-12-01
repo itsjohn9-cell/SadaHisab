@@ -17,8 +17,9 @@ import {
 } from '../services/fxService';
 import { formatCurrency } from '../utils/formatters';
 import { db, recalculateAllAccountBalances } from '../db/db';
+import { applyKhumsPaymentToSnapshot, getDefaultKhumsPaymentYear } from '../services/khumsEngine';
 import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
-import { X, Phone, CreditCard } from 'lucide-react';
+import { X, Phone, CreditCard, Scale } from 'lucide-react';
 
 interface TransactionModalProps {
   isOpen: boolean;
@@ -47,9 +48,28 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [paymentChannel, setPaymentChannel] = useState<string>('');
   const [description, setDescription] = useState<string>('');
   const [convertedPKR, setConvertedPKR] = useState<number>(0);
+  const [convertedInAccountCur, setConvertedInAccountCur] = useState<number>(0);
   const [fxRateUsed, setFxRateUsed] = useState<number>(1.0);
+  const [isKhumsPayment, setIsKhumsPayment] = useState<boolean>(false);
+  const [khumsCycleYear, setKhumsCycleYear] = useState<number>(2026);
+  const [availableKhumsYears, setAvailableKhumsYears] = useState<number[]>([2026, 2027]);
 
   const supportedCurrencies = getSupportedEntryCurrencies();
+
+  useEffect(() => {
+    if (!isOpen) return;
+    getDefaultKhumsPaymentYear().then(y => setKhumsCycleYear(y));
+    db.khums_snapshots.toArray().then(snaps => {
+      const yrs = Array.from(new Set([...snaps.map(s => s.year).filter(y => y >= 2026), 2026, 2027])).sort((a, b) => b - a);
+      setAvailableKhumsYears(yrs);
+    });
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (category.toLowerCase() === 'khums' && type === 'EXPENSE') {
+      setIsKhumsPayment(true);
+    }
+  }, [category, type]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -58,7 +78,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       accounts.find(a => a.currency === currency) ||
       accounts[0];
     if (defaultAcc) {
-      if (type === 'INCOME') setDestinationAccountId(defaultAcc.id);
+      if (type === 'INCOME' || type === 'CREDIT_CARD_PAYMENT') setDestinationAccountId(defaultAcc.id);
       else setSourceAccountId(defaultAcc.id);
     }
   }, [currency, accounts, isOpen, type]);
@@ -67,14 +87,24 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     async function updateConversion() {
       if (amount <= 0) {
         setConvertedPKR(0);
+        setConvertedInAccountCur(0);
         return;
       }
       const res = await convertToPKR(amount, currency);
       setConvertedPKR(res.amountPKR);
       setFxRateUsed(res.fxRate);
+
+      const targetId = type === 'INCOME' || type === 'CREDIT_CARD_PAYMENT' ? destinationAccountId : sourceAccountId;
+      const targetAcc = accounts.find(a => a.id === targetId);
+      if (targetAcc && targetAcc.currency !== currency) {
+        const conv = await convertBetweenCurrencies(amount, currency, targetAcc.currency);
+        setConvertedInAccountCur(conv.convertedAmount);
+      } else {
+        setConvertedInAccountCur(amount);
+      }
     }
     updateConversion();
-  }, [amount, currency]);
+  }, [amount, currency, sourceAccountId, destinationAccountId, type, accounts]);
 
   const handleMerchantChange = (text: string) => {
     setMerchantOrRecipient(text);
@@ -88,7 +118,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     e.preventDefault();
     if (amount <= 0) return;
 
-    const targetAccountId = type === 'INCOME' ? destinationAccountId : sourceAccountId;
+    const targetAccountId =
+      type === 'INCOME' || type === 'CREDIT_CARD_PAYMENT' ? destinationAccountId : sourceAccountId;
     const targetAcc = accounts.find(a => a.id === targetAccountId);
     let finalAmount = Number(amount);
     let finalCurrency = currency;
@@ -103,12 +134,16 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     }
 
     const resolvedCategory =
-      category === 'Others' && customCategory.trim() ? customCategory.trim() : category.trim() || 'Misc';
+      isKhumsPayment
+        ? 'Khums'
+        : category === 'Others' && customCategory.trim()
+        ? customCategory.trim()
+        : category.trim() || 'Misc';
 
     const newTx: Transaction = {
       id: `tx-${Date.now()}`,
       date,
-      billingMonth: date.slice(0, 7),
+      billingMonth: isKhumsPayment ? String(khumsCycleYear) : date.slice(0, 7),
       type,
       amount: finalAmount,
       currency: finalCurrency,
@@ -117,21 +152,30 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       category: resolvedCategory,
       merchantOrRecipient: merchantOrRecipient.trim() || undefined,
       sourceAccountId: type !== 'INCOME' ? sourceAccountId : undefined,
-      destinationAccountId: type === 'TRANSFER' || type === 'INCOME' ? destinationAccountId : undefined,
+      destinationAccountId:
+        type === 'TRANSFER' || type === 'INCOME' || type === 'CREDIT_CARD_PAYMENT'
+          ? destinationAccountId
+          : undefined,
       beneficiaryPhone: beneficiaryPhone.trim() || undefined,
       paymentChannel: paymentChannel.trim() || undefined,
       description: `${description.trim()}${noteSuffix}`.trim() || undefined,
       status: 'CONFIRMED',
       sourceChannel: 'MANUAL',
+      isKhumsPayment: isKhumsPayment || undefined,
+      khumsCycleYear: isKhumsPayment ? khumsCycleYear : undefined,
       createdAt: new Date().toISOString()
     };
 
     await db.transactions.add(newTx);
     await recalculateAllAccountBalances();
+    if (isKhumsPayment) {
+      await applyKhumsPaymentToSnapshot(convertedPKR, khumsCycleYear);
+    }
     setAmount(0);
     setCustomCategory('');
     setMerchantOrRecipient('');
     setDescription('');
+    setIsKhumsPayment(false);
     onSuccess();
     onClose();
   };
@@ -149,26 +193,32 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-4 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-semibold">
-            {(
-              [
-                { id: 'EXPENSE', label: 'Expense', cls: 'bg-rose-950 text-rose-300 border border-rose-800' },
-                { id: 'INCOME', label: 'Income', cls: 'bg-emerald-950 text-emerald-300 border border-emerald-800' },
-                { id: 'TRANSFER', label: 'Transfer', cls: 'bg-blue-950 text-blue-300 border border-blue-800' },
-                { id: 'CREDIT_CARD_SWIPE', label: 'CC Swipe', cls: 'bg-purple-950 text-purple-300 border border-purple-800' }
-              ] as const
-            ).map(t => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setType(t.id)}
-                className={`py-1.5 rounded-lg transition ${
-                  type === t.id ? t.cls : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
+          <div>
+            <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block mb-1.5">
+              1. Is this Income or Expense?
+            </label>
+            <div className="grid grid-cols-5 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-semibold">
+              {(
+                [
+                  { id: 'INCOME', label: '+ Income', cls: 'bg-emerald-950 text-emerald-300 border border-emerald-800' },
+                  { id: 'EXPENSE', label: '− Expense', cls: 'bg-rose-950 text-rose-300 border border-rose-800' },
+                  { id: 'TRANSFER', label: 'Transfer', cls: 'bg-blue-950 text-blue-300 border border-blue-800' },
+                  { id: 'CREDIT_CARD_SWIPE', label: 'CC Swipe', cls: 'bg-purple-950 text-purple-300 border border-purple-800' },
+                  { id: 'CREDIT_CARD_PAYMENT', label: 'CC Pay', cls: 'bg-cyan-950 text-cyan-300 border border-cyan-800' }
+                ] as const
+              ).map(t => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setType(t.id)}
+                  className={`py-1.5 rounded-lg transition ${
+                    type === t.id ? t.cls : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="grid grid-cols-3 gap-3">
@@ -208,8 +258,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {type !== 'INCOME' && (
-              <div>
+            {type !== 'INCOME' && type !== 'CREDIT_CARD_PAYMENT' && (
+              <div className={type !== 'TRANSFER' ? 'sm:col-span-2' : ''}>
                 <label className="text-xs text-slate-400">
                   {type === 'TRANSFER' ? 'From Account' : 'Paid From Account'}
                 </label>
@@ -220,17 +270,21 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 >
                   {accounts.map(a => (
                     <option key={a.id} value={a.id}>
-                      {a.name} ({a.currency})
+                      {a.name} ({a.currency}: {formatCurrency(a.currentBalance || 0, a.currency)})
                     </option>
                   ))}
                 </select>
               </div>
             )}
 
-            {(type === 'TRANSFER' || type === 'INCOME') && (
-              <div className={type === 'INCOME' ? 'col-span-2' : ''}>
+            {(type === 'TRANSFER' || type === 'INCOME' || type === 'CREDIT_CARD_PAYMENT') && (
+              <div className={type === 'INCOME' || type === 'CREDIT_CARD_PAYMENT' ? 'sm:col-span-2' : ''}>
                 <label className="text-xs text-slate-400">
-                  {type === 'INCOME' ? 'Deposited Into Account' : 'To Destination Account'}
+                  {type === 'INCOME'
+                    ? 'Deposited Into Account'
+                    : type === 'CREDIT_CARD_PAYMENT'
+                    ? 'Credit Card Account Paid'
+                    : 'To Destination Account'}
                 </label>
                 <select
                   value={destinationAccountId}
@@ -240,13 +294,38 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   <option value="">Select Account...</option>
                   {accounts.map(a => (
                     <option key={a.id} value={a.id}>
-                      {a.name} ({a.currency})
+                      {a.name} ({a.currency}: {formatCurrency(a.currentBalance || 0, a.currency)})
                     </option>
                   ))}
                 </select>
               </div>
             )}
           </div>
+
+          {(() => {
+            const activeId =
+              type === 'INCOME' || type === 'CREDIT_CARD_PAYMENT'
+                ? destinationAccountId
+                : sourceAccountId;
+            const activeAcc = accounts.find(a => a.id === activeId);
+            if (!activeAcc) return null;
+            const prevBal = activeAcc.currentBalance || 0;
+            const delta =
+              type === 'INCOME' || type === 'CREDIT_CARD_PAYMENT'
+                ? convertedInAccountCur
+                : -convertedInAccountCur;
+            const nextBal = Math.round((prevBal + delta) * 100) / 100;
+            return (
+              <div className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2 font-mono">
+                <span className="text-slate-400">
+                  Previous: <strong className="text-slate-200">{formatCurrency(prevBal, activeAcc.currency)}</strong>
+                </span>
+                <span className={delta >= 0 ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
+                  New Balance: {formatCurrency(nextBal, activeAcc.currency)}
+                </span>
+              </div>
+            );
+          })()}
 
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -344,6 +423,48 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 className="w-full mt-1 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
               />
             </div>
+          </div>
+
+          {/* Khums Payment & Surplus Impact */}
+          <div className="bg-purple-950/30 border border-purple-800/50 rounded-xl p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center space-x-2 text-xs text-purple-200 cursor-pointer font-semibold">
+                <input
+                  type="checkbox"
+                  checked={isKhumsPayment}
+                  onChange={e => setIsKhumsPayment(e.target.checked)}
+                  className="rounded border-purple-700 bg-slate-900 text-purple-500"
+                />
+                <Scale className="h-3.5 w-3.5 text-purple-400" />
+                <span>Count as Khums Payment (updates Remaining Due)</span>
+              </label>
+              {isKhumsPayment && (
+                <select
+                  value={khumsCycleYear}
+                  onChange={e => setKhumsCycleYear(Number(e.target.value))}
+                  className="px-2 py-1 bg-slate-950 border border-purple-700 rounded-lg text-[11px] text-purple-200 font-semibold"
+                >
+                  {availableKhumsYears.map(y => (
+                    <option key={y} value={y}>
+                      Khums {y}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+            {!isKhumsPayment && (
+              <p className="text-[11px] text-slate-400">
+                {(() => {
+                  const targetAcc = accounts.find(
+                    a => a.id === (type === 'INCOME' ? destinationAccountId : sourceAccountId)
+                  );
+                  if (targetAcc?.isCustodial || targetAcc?.isKhumsExempt) {
+                    return 'Selected account is Custodial / Khums-exempt — excluded from year-end Khums surplus.';
+                  }
+                  return `Automatically affects year-end Khumsable savings (${type === 'INCOME' ? '+increases' : '−reduces'} surplus).`;
+                })()}
+              </p>
+            )}
           </div>
 
           <div className="flex justify-end space-x-2 pt-3 border-t border-slate-800">

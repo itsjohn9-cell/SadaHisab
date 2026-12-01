@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Account, CardMapping, Currency } from '../types';
 import { db, deleteCardMapping, upsertCardMapping } from '../db/db';
+import { formatCurrency } from '../utils/formatters';
 
 interface CardRegistryModalProps {
   isOpen: boolean;
@@ -40,6 +41,7 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
   const [network, setNetwork] = useState<'VISA' | 'MASTERCARD' | 'PAYPAK' | 'OTHER'>('VISA');
   const [currency, setCurrency] = useState<Currency>('AED');
   const [accountId, setAccountId] = useState('');
+  const [availableLimitInput, setAvailableLimitInput] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const loadCards = async () => {
@@ -93,6 +95,7 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
     setCardKind('CREDIT');
     setNetwork('VISA');
     setCurrency('AED');
+    setAvailableLimitInput('');
     const defaultAcc =
       accounts.find(a => a.type === 'CREDIT_CARD' || a.type === 'BANK')?.id || accounts[0]?.id || '';
     setAccountId(defaultAcc);
@@ -110,6 +113,9 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
     setNetwork(card.network || 'VISA');
     setCurrency(card.currency);
     setAccountId(card.accountId);
+    setAvailableLimitInput(
+      typeof card.availableLimit === 'number' ? String(card.availableLimit) : ''
+    );
   };
 
   const cancelForm = () => {
@@ -134,6 +140,7 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
       return;
     }
 
+    const parsedLimit = availableLimitInput.trim() !== '' ? parseFloat(availableLimitInput) : undefined;
     await upsertCardMapping({
       id: editingId || undefined,
       last4: cleanLast4,
@@ -143,7 +150,10 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
       cardKind,
       network,
       currency,
-      accountId
+      accountId,
+      availableLimit: typeof parsedLimit === 'number' && Number.isFinite(parsedLimit) && parsedLimit >= 0 ? parsedLimit : undefined,
+      availableLimitCurrency: typeof parsedLimit === 'number' && Number.isFinite(parsedLimit) ? currency : undefined,
+      limitUpdatedAt: typeof parsedLimit === 'number' && Number.isFinite(parsedLimit) ? new Date().toISOString() : undefined
     });
 
     await loadCards();
@@ -327,7 +337,7 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                 <div>
                   <label className="text-slate-400 block mb-1">Bank Name (optional)</label>
                   <input
@@ -351,6 +361,17 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
                       </option>
                     ))}
                   </select>
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">Available Limit (optional)</label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={availableLimitInput}
+                    onChange={e => setAvailableLimitInput(e.target.value)}
+                    placeholder="Auto-filled from SMS"
+                    className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white font-mono"
+                  />
                 </div>
               </div>
 
@@ -403,6 +424,11 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
                             Account: <strong>{linkedAcc?.name || card.accountId}</strong>
                           </span>
                         </span>
+                        {typeof card.availableLimit === 'number' && (
+                          <span className="font-mono text-cyan-300 bg-cyan-950/60 px-1.5 py-0.5 rounded border border-cyan-800/50">
+                            Avail Limit: {formatCurrency(card.availableLimit, card.availableLimitCurrency || card.currency)}
+                          </span>
+                        )}
                       </div>
                     </div>
 

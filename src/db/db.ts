@@ -35,6 +35,7 @@ export const SHEET_BASELINE_MIGRATION_KEY = 'sheet_baseline_2026_11_30_v1';
 export const HARIS_LOAN_PATCH_KEY = 'sheet_patch_haris_loan_2026_12_01_v1';
 export const KHUMS_ROUNDUP_PATCH_KEY = 'khums_roundup_2026_12_01_v3';
 export const CARD_REGISTRY_SEED_KEY = 'card_registry_seed_2026_12_01_v1';
+export const ZERO_CC_PENDING_KEY = 'zero_cc_pending_2026_12_01_v1';
 
 export interface AppSetting {
   key: string;
@@ -275,6 +276,42 @@ export async function deleteCardMapping(id: string): Promise<void> {
   await db.card_mappings.delete(id);
 }
 
+export async function recordCardAvailableLimit(params: {
+  accountId?: string;
+  cardLast4?: string;
+  availableLimit?: number;
+  availableLimitCurrency?: Account['currency'];
+}): Promise<void> {
+  const { accountId, cardLast4, availableLimit, availableLimitCurrency } = params;
+  if (typeof availableLimit !== 'number' || !Number.isFinite(availableLimit) || availableLimit < 0) {
+    return;
+  }
+  const now = new Date().toISOString();
+  const clean = cardLast4 ? cardLast4.replace(/\D/g, '').slice(-4) : '';
+  if (clean.length === 4) {
+    const existing = await db.card_mappings.where('last4').equals(clean).first();
+    if (existing) {
+      await db.card_mappings.update(existing.id, {
+        availableLimit,
+        availableLimitCurrency: availableLimitCurrency || existing.currency,
+        limitUpdatedAt: now,
+        updatedAt: now
+      });
+    }
+  }
+  if (accountId) {
+    const acc = await db.accounts.get(accountId);
+    if (acc) {
+      await db.accounts.update(accountId, {
+        availableLimit,
+        availableLimitCurrency: availableLimitCurrency || acc.currency,
+        limitUpdatedAt: now,
+        updatedAt: now
+      });
+    }
+  }
+}
+
 // Add or subtract an amount in any currency to an existing account (logs an audit transaction)
 export async function adjustAccountBalance(params: {
   accountId: string;
@@ -439,6 +476,22 @@ export async function initializeDatabase() {
       }
     }
     await db.app_settings.put({ key: CARD_REGISTRY_SEED_KEY, value: new Date().toISOString() });
+  }
+
+  // Zero all Credit Card pending amounts on initial rollout if requested
+  const zeroCcDone = await db.app_settings.get(ZERO_CC_PENDING_KEY);
+  if (!zeroCcDone) {
+    const allAccounts = await db.accounts.toArray();
+    for (const acc of allAccounts) {
+      if (acc.type === 'CREDIT_CARD') {
+        await db.accounts.update(acc.id, {
+          initialBalance: 0,
+          currentBalance: 0,
+          updatedAt: new Date().toISOString()
+        });
+      }
+    }
+    await db.app_settings.put({ key: ZERO_CC_PENDING_KEY, value: new Date().toISOString() });
   }
 
   // Initialize blocked OTP counter & settings

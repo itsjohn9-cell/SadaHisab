@@ -254,6 +254,50 @@ export async function saveKhumsSnapshot(snapshot: KhumsSnapshot): Promise<void> 
   await db.khums_snapshots.put(snapshot);
 }
 
+export async function getDefaultKhumsPaymentYear(): Promise<number> {
+  const snapshots = await db.khums_snapshots.toArray();
+  const unpaid = [...snapshots]
+    .sort((a, b) => b.year - a.year)
+    .find(s => s.year >= 2026 && getKhumsRemainingPKR(s) > 0);
+  if (unpaid) return unpaid.year;
+  return getActiveKhumsYear();
+}
+
+/**
+ * Increment khumsPaidPKR on the target Khums cycle snapshot when any transaction
+ * (manual, SMS, or quick-action) is marked as a Khums payment.
+ */
+export async function applyKhumsPaymentToSnapshot(
+  amountPKR: number,
+  targetYear?: number
+): Promise<{ year: number; remainingPKR: number }> {
+  const year = targetYear || (await getDefaultKhumsPaymentYear());
+  let snapshot = await db.khums_snapshots.get(year);
+  if (!snapshot) {
+    snapshot = await generateKhumsDraftFromAccounts(year);
+  }
+  const updatedPaid = Math.round(((snapshot.khumsPaidPKR || 0) + Math.max(0, amountPKR)) * 100) / 100;
+  const updatedSnapshot: KhumsSnapshot = {
+    ...snapshot,
+    khumsPaidPKR: updatedPaid
+  };
+  await db.khums_snapshots.put(updatedSnapshot);
+
+  const activeYear = getActiveKhumsYear();
+  if (activeYear > year) {
+    const activeSnap = await db.khums_snapshots.get(activeYear);
+    if (activeSnap && !activeSnap.isLocked && !isCutoffCrossed(activeYear)) {
+      const updatedActiveDraft = await generateKhumsDraftFromAccounts(activeYear, true);
+      await db.khums_snapshots.put(updatedActiveDraft);
+    }
+  }
+
+  return {
+    year,
+    remainingPKR: getKhumsRemainingPKR(updatedSnapshot)
+  };
+}
+
 /**
  * Record a Khums payment, subtract it from the selected account (converting currency if needed),
  * and increment khumsPaidPKR on the target year's snapshot.
@@ -297,6 +341,8 @@ export async function recordKhumsPayment(params: {
       `Khums ${year} payment (${amount} ${inputCurrency}) deducted from ${account.name} -> ${recipient || 'Khums'}`,
     status: 'CONFIRMED',
     sourceChannel: 'MANUAL',
+    isKhumsPayment: true,
+    khumsCycleYear: year,
     createdAt: new Date().toISOString()
   };
 

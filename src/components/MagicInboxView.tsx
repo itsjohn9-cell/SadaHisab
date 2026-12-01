@@ -24,8 +24,10 @@ import {
   getBlockedOTPCounter,
   learnMerchantRule,
   recalculateAllAccountBalances,
+  recordCardAvailableLimit,
   saveAccountCardLast4
 } from '../db/db';
+import { applyKhumsPaymentToSnapshot } from '../services/khumsEngine';
 import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
 import { convertToPKR, getSupportedEntryCurrencies } from '../services/fxService';
 import { formatCurrency, formatDatePretty } from '../utils/formatters';
@@ -44,7 +46,8 @@ import {
   Edit3,
   ClipboardPaste,
   AlertTriangle,
-  CreditCard
+  CreditCard,
+  Scale
 } from 'lucide-react';
 import { AndroidBridgeModal } from './AndroidBridgeModal';
 import { CardRegistryModal } from './CardRegistryModal';
@@ -361,13 +364,41 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
   // Post single staged item to Ledger
   const handleCommitSingle = async (item: StagedInboxItem) => {
     if (item.isOTPBlocked) return;
-    if (!item.amount || item.amount <= 0) {
+    if ((!item.amount || item.amount <= 0) && item.availableLimit === undefined) {
       setEditingIds(prev => ({ ...prev, [item.id]: true }));
       notifyStatus('Please enter a valid Amount above 0 before posting.', 'warning');
       return;
     }
 
+    if (
+      item.cardLast4 &&
+      item.inferredAccountId &&
+      rememberCardIds[item.id] !== false &&
+      (!item.cardLast4Matched || rememberCardIds[item.id] === true)
+    ) {
+      await saveAccountCardLast4(item.inferredAccountId, item.cardLast4);
+    }
+    if (item.availableLimit !== undefined) {
+      await recordCardAvailableLimit({
+        accountId: item.inferredAccountId,
+        cardLast4: item.cardLast4,
+        availableLimit: item.availableLimit,
+        availableLimitCurrency: item.availableLimitCurrency || item.currency
+      });
+    }
+
+    if (!item.amount || item.amount <= 0) {
+      setStagedItems(removeStagedInboxItem(item.id));
+      notifyStatus(
+        `Saved available limit: ${formatCurrency(item.availableLimit || 0, item.availableLimitCurrency || item.currency)}`
+      );
+      onRefreshData();
+      return;
+    }
+
     const converted = await convertToPKR(item.amount, item.currency);
+    const countsAsKhums =
+      Boolean(item.isKhumsPayment) || item.category.toLowerCase() === 'khums';
 
     const newTx: Transaction = {
       id: `sms-tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -377,7 +408,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
       currency: item.currency,
       convertedAmountPKR: converted.amountPKR,
       fxRateUsed: converted.fxRate,
-      category: item.category,
+      category: countsAsKhums ? 'Khums' : item.category,
       subCategory: item.subCategory,
       merchantOrRecipient: item.merchantOrRecipient,
       sourceAccountId:
@@ -393,19 +424,15 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
       fuelDetails: item.fuelDetails,
       description: `Magic Inbox: ${item.rawText.slice(0, 60)}`,
       status: 'CONFIRMED',
-      sourceChannel: 'SMS'
+      sourceChannel: 'SMS',
+      isKhumsPayment: countsAsKhums || undefined
     };
 
     await db.transactions.add(newTx);
-    if (
-      item.cardLast4 &&
-      item.inferredAccountId &&
-      rememberCardIds[item.id] !== false &&
-      (!item.cardLast4Matched || rememberCardIds[item.id] === true)
-    ) {
-      await saveAccountCardLast4(item.inferredAccountId, item.cardLast4);
-    }
     await recalculateAllAccountBalances();
+    if (countsAsKhums) {
+      await applyKhumsPaymentToSnapshot(converted.amountPKR);
+    }
 
     setStagedItems(removeStagedInboxItem(item.id));
     notifyStatus(`Posted ${formatCurrency(item.amount, item.currency)} to Ledger!`);
@@ -423,6 +450,8 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
     for (let i = 0; i < readyItems.length; i++) {
       const item = readyItems[i];
       const converted = await convertToPKR(item.amount, item.currency);
+      const countsAsKhums =
+        Boolean(item.isKhumsPayment) || item.category.toLowerCase() === 'khums';
       const newTx: Transaction = {
         id: `sms-bulk-${Date.now()}-${i}`,
         date: item.date,
@@ -431,7 +460,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
         currency: item.currency,
         convertedAmountPKR: converted.amountPKR,
         fxRateUsed: converted.fxRate,
-        category: item.category,
+        category: countsAsKhums ? 'Khums' : item.category,
         subCategory: item.subCategory,
         merchantOrRecipient: item.merchantOrRecipient,
         sourceAccountId:
@@ -447,7 +476,8 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
         fuelDetails: item.fuelDetails,
         description: `Magic Inbox batch: ${item.merchantOrRecipient}`,
         status: 'CONFIRMED',
-        sourceChannel: 'SMS'
+        sourceChannel: 'SMS',
+        isKhumsPayment: countsAsKhums || undefined
       };
       await db.transactions.add(newTx);
       if (
@@ -457,6 +487,17 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
         (!item.cardLast4Matched || rememberCardIds[item.id] === true)
       ) {
         await saveAccountCardLast4(item.inferredAccountId, item.cardLast4);
+      }
+      if (item.availableLimit !== undefined) {
+        await recordCardAvailableLimit({
+          accountId: item.inferredAccountId,
+          cardLast4: item.cardLast4,
+          availableLimit: item.availableLimit,
+          availableLimitCurrency: item.availableLimitCurrency || item.currency
+        });
+      }
+      if (countsAsKhums) {
+        await applyKhumsPaymentToSnapshot(converted.amountPKR);
       }
     }
 
@@ -832,7 +873,37 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                   {/* Inline Editor (or Read-only Summary) */}
                   {isEditing ? (
                     <div className="bg-slate-950/90 border border-emerald-800/50 rounded-xl p-3 space-y-2.5 text-xs">
-                      <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="text-[10px] text-slate-400 block mb-1">1. Income or Expense?</label>
+                        <div className="grid grid-cols-5 gap-1 bg-slate-900 p-1 rounded-lg border border-slate-700">
+                          {(
+                            [
+                              { id: 'INCOME', label: '+ Income' },
+                              { id: 'EXPENSE', label: '− Expense' },
+                              { id: 'CREDIT_CARD_SWIPE', label: 'CC Swipe' },
+                              { id: 'CREDIT_CARD_PAYMENT', label: 'CC Pay' },
+                              { id: 'TRANSFER', label: 'Transfer' }
+                            ] as const
+                          ).map(opt => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => handleUpdateField(item.id, { direction: opt.id })}
+                              className={`py-1 rounded text-[10px] font-semibold transition ${
+                                item.direction === opt.id
+                                  ? opt.id === 'INCOME' || opt.id === 'CREDIT_CARD_PAYMENT'
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'bg-rose-600 text-white'
+                                  : 'text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2">
                         <div>
                           <label className="text-[10px] text-slate-400 block mb-1">Amount</label>
                           <input
@@ -858,25 +929,6 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                                 {c}
                               </option>
                             ))}
-                          </select>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="text-[10px] text-slate-400 block mb-1">Type</label>
-                          <select
-                            value={item.direction}
-                            onChange={e =>
-                              handleUpdateField(item.id, { direction: e.target.value as TransactionType })
-                            }
-                            className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
-                          >
-                            <option value="EXPENSE">Expense</option>
-                            <option value="INCOME">Income</option>
-                            <option value="CREDIT_CARD_SWIPE">Credit Card Swipe</option>
-                            <option value="CREDIT_CARD_PAYMENT">Credit Card Payment</option>
-                            <option value="TRANSFER">Transfer</option>
                           </select>
                         </div>
                         <div>
@@ -983,6 +1035,22 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                         </div>
                       )}
 
+                      <label className="flex items-center space-x-2 text-[11px] text-purple-200 bg-purple-950/30 border border-purple-800/50 rounded-lg px-2.5 py-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(item.isKhumsPayment) || item.category.toLowerCase() === 'khums'}
+                          onChange={e =>
+                            handleUpdateField(item.id, {
+                              isKhumsPayment: e.target.checked,
+                              category: e.target.checked ? 'Khums' : item.category
+                            })
+                          }
+                          className="rounded border-purple-700 bg-slate-900 text-purple-500"
+                        />
+                        <Scale className="h-3.5 w-3.5 text-purple-400" />
+                        <span>Count as Khums Payment (updates Remaining Due)</span>
+                      </label>
+
                       <div className="text-[10px] text-slate-500 font-mono bg-slate-900/70 p-2 rounded border border-slate-800 break-words">
                         SMS: {item.rawText}
                       </div>
@@ -1014,6 +1082,24 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                         <div className="text-cyan-300 font-mono truncate mt-0.5">{item.ruleApplied}</div>
                       </div>
                       </div>
+                      {(() => {
+                        const acc = accounts.find(a => a.id === item.inferredAccountId);
+                        if (!acc || acc.currency !== item.currency || item.amount <= 0) return null;
+                        const prev = acc.currentBalance || 0;
+                        const delta =
+                          item.direction === 'INCOME' || item.direction === 'CREDIT_CARD_PAYMENT'
+                            ? item.amount
+                            : -item.amount;
+                        const next = Math.round((prev + delta) * 100) / 100;
+                        return (
+                          <div className="flex items-center justify-between text-[11px] font-mono bg-slate-900/70 px-2.5 py-1 rounded border border-slate-800">
+                            <span className="text-slate-400">Prev: {formatCurrency(prev, acc.currency)}</span>
+                            <span className={delta >= 0 ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
+                              New: {formatCurrency(next, acc.currency)}
+                            </span>
+                          </div>
+                        );
+                      })()}
                       {item.cardLast4 && (
                         <div
                           className={`flex items-center justify-between text-[11px] px-2.5 py-1.5 rounded-lg border ${
@@ -1039,12 +1125,33 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                           </button>
                         </div>
                       )}
+                      <label className="flex items-center space-x-2 text-[11px] text-purple-200 bg-purple-950/30 border border-purple-800/50 rounded-lg px-2.5 py-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(item.isKhumsPayment) || item.category.toLowerCase() === 'khums'}
+                          onChange={e =>
+                            handleUpdateField(item.id, {
+                              isKhumsPayment: e.target.checked,
+                              category: e.target.checked ? 'Khums' : item.category
+                            })
+                          }
+                          className="rounded border-purple-700 bg-slate-900 text-purple-500"
+                        />
+                        <Scale className="h-3.5 w-3.5 text-purple-400" />
+                        <span>Count as Khums Payment (updates Remaining Due)</span>
+                      </label>
                     </div>
                   )}
 
-                  {/* Phone / Fuel Indicators */}
-                  {(item.beneficiaryPhone || item.fuelDetails) && (
+                  {/* Phone / Fuel / Available Limit Indicators */}
+                  {(item.beneficiaryPhone || item.fuelDetails || item.availableLimit !== undefined) && (
                     <div className="flex flex-wrap items-center gap-2 text-xs">
+                      {item.availableLimit !== undefined && (
+                        <span className="inline-flex items-center text-[10px] font-mono text-cyan-300 bg-cyan-950/80 px-2 py-0.5 rounded border border-cyan-800">
+                          <CreditCard className="h-3 w-3 mr-1" />
+                          Avail Limit: {formatCurrency(item.availableLimit, item.availableLimitCurrency || item.currency)}
+                        </span>
+                      )}
                       {item.beneficiaryPhone && (
                         <span className="inline-flex items-center text-[10px] font-mono text-emerald-400 bg-emerald-950/80 px-2 py-0.5 rounded border border-emerald-800">
                           <Phone className="h-3 w-3 mr-1" />
@@ -1113,11 +1220,15 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                       <button
                         type="button"
                         onClick={() => void handleCommitSingle(item)}
-                        disabled={item.amount <= 0}
+                        disabled={item.amount <= 0 && item.availableLimit === undefined}
                         className="flex items-center space-x-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white rounded-xl text-xs font-semibold shadow-sm transition"
                       >
                         <Check className="h-3.5 w-3.5" />
-                        <span>Approve &amp; Post</span>
+                        <span>
+                          {item.amount <= 0 && item.availableLimit !== undefined
+                            ? 'Save Limit'
+                            : 'Approve & Post'}
+                        </span>
                       </button>
                     </div>
                   </div>

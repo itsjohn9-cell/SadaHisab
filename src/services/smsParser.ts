@@ -188,6 +188,21 @@ export async function parseSMSMessage(
 
   const lower = trimmed.toLowerCase();
 
+  // Extract Available Limit (e.g. "Your available limit is AED 8,000.00", "Avail cr limit: PKR 250,000")
+  let availableLimit: number | undefined;
+  let availableLimitCurrency: Currency | undefined;
+  const availLimitMatch = trimmed.match(
+    /avail(?:able)?\.?\s*(?:cr\.?\s*)?limit\s*(?:is|:)?\s*([A-Za-z$£€]{1,7})?\s*([0-9][0-9,]*(?:\.[0-9]{1,3})?)(?:\s*([A-Za-z]{2,4}))?/i
+  );
+  if (availLimitMatch) {
+    const parsedLimit = parseFloat(availLimitMatch[2].replace(/,/g, ''));
+    if (Number.isFinite(parsedLimit) && parsedLimit >= 0) {
+      availableLimit = Math.round(parsedLimit * 100) / 100;
+      const curTok = (availLimitMatch[1] || availLimitMatch[3] || '').toLowerCase();
+      if (curTok) availableLimitCurrency = mapCurrencyToken(curTok);
+    }
+  }
+
   // Strip available-limit / balance-remaining clauses so we extract the actual transaction/payment amount first
   const textWithoutAvailBalance = trimmed.replace(
     /(?:avail(?:able)?\.?\s*(?:cr\.?\s*)?(?:limit|bal(?:ance)?)\s*(?:is|:)?\s*(?:[A-Za-z$£€]{1,7}\s*)?[0-9][0-9,]*(?:\.[0-9]{1,3})?)/gi,
@@ -519,6 +534,10 @@ export async function parseSMSMessage(
     merchant = trimmed.slice(0, 45).replace(/\n+/g, ' ').trim();
   }
 
+  const isKhumsPayment =
+    category.toLowerCase() === 'khums' ||
+    /\b(?:khums|sahm[\s-]?(?:e|al)?[\s-]?(?:imam|sadat))\b/i.test(trimmed);
+
   return {
     rawText: trimmed,
     isOTPBlocked: false,
@@ -531,6 +550,9 @@ export async function parseSMSMessage(
     cardLast4Matched,
     matchedCardName,
     isNewCardDetected,
+    availableLimit,
+    availableLimitCurrency: availableLimitCurrency || currency,
+    isKhumsPayment,
     merchantOrRecipient: merchant,
     category,
     subCategory,
