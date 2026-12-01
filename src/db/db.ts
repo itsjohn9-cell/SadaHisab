@@ -31,6 +31,7 @@ import { syncKhumsRolloverIfNeeded } from '../services/khumsEngine';
 
 export const SHEET_BASELINE_MIGRATION_KEY = 'sheet_baseline_2026_11_30_v1';
 export const HARIS_LOAN_PATCH_KEY = 'sheet_patch_haris_loan_2026_12_01_v1';
+export const KHUMS_ROUNDUP_PATCH_KEY = 'khums_roundup_2026_12_01_v3';
 
 export interface AppSetting {
   key: string;
@@ -155,6 +156,7 @@ export async function resetToSheetBaseline(preserveCustomBills = true): Promise<
 
       await db.app_settings.put({ key: SHEET_BASELINE_MIGRATION_KEY, value: new Date().toISOString() });
       await db.app_settings.put({ key: HARIS_LOAN_PATCH_KEY, value: new Date().toISOString() });
+      await db.app_settings.put({ key: KHUMS_ROUNDUP_PATCH_KEY, value: new Date().toISOString() });
     }
   );
 }
@@ -338,6 +340,29 @@ export async function initializeDatabase() {
         await db.khums_snapshots.put(bench2027);
       }
       await db.app_settings.put({ key: HARIS_LOAN_PATCH_KEY, value: new Date().toISOString() });
+    }
+
+    const roundUpPatchDone = await db.app_settings.get(KHUMS_ROUNDUP_PATCH_KEY);
+    if (!roundUpPatchDone) {
+      const bench2026 = HISTORICAL_KHUMS_SNAPSHOTS.find(s => s.year === 2026);
+      const bench2027 = HISTORICAL_KHUMS_SNAPSHOTS.find(s => s.year === 2027);
+      if (bench2026) {
+        const existing2026 = await db.khums_snapshots.get(2026);
+        await db.khums_snapshots.put({
+          ...bench2026,
+          khumsPaidPKR: existing2026?.khumsPaidPKR ?? bench2026.khumsPaidPKR,
+          isLocked: true
+        });
+      }
+      if (bench2027) {
+        await db.khums_snapshots.put({
+          ...(await db.khums_snapshots.get(2027) || bench2027),
+          pendingLiabilitiesCCSubtractPKR: bench2027.pendingLiabilitiesCCSubtractPKR,
+          priorYearKhumsedCapitalPKR: bench2027.priorYearKhumsedCapitalPKR,
+          roundUpToNearestPKR: 10000
+        });
+      }
+      await db.app_settings.put({ key: KHUMS_ROUNDUP_PATCH_KEY, value: new Date().toISOString() });
     }
   }
 

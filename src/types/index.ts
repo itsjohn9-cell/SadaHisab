@@ -124,7 +124,9 @@ export interface KhumsSnapshot {
   netKhumsableAmountPKR: number;
   khumsCalculated20PctPKR: number;
   extraVoluntaryPKR: number;
-  khumsPayablePKR?: number; // Total obligation = 20% + extraVoluntary
+  roundUpToNearestPKR?: number; // e.g. 10000 for Google Sheet =ROUNDUP(K18, -4)
+  roundUpAdjustmentPKR?: number; // Auto-calculated difference added to reach nearest step
+  khumsPayablePKR?: number; // Total obligation = 20% + extraVoluntary + roundUpAdjustmentPKR
   khumsPaidPKR: number; // Actual payments made toward this year's Khums
   totalLiquidAssetsPKR?: number;
   consumablesValuePKR?: number;

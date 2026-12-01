@@ -290,7 +290,7 @@ export const App: React.FC = () => {
   };
 
   const needsReviewCount = transactions.filter(t => t.status === 'NEEDS_REVIEW').length;
-  const khumsPendingBadge = khumsSnapshots.some(k => getKhumsRemainingPKR(k) > 0);
+  const khumsPendingBadge = khumsSnapshots.some(k => k.year >= 2026 && getKhumsRemainingPKR(k) > 0);
   const isMoreSubTab = [
     'magic-inbox',
     'coordinators',

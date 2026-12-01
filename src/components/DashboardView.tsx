@@ -123,7 +123,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       .reduce((sum, r) => sum + r.defaultAmount * getSyncFXRate(r.currency, fxRates), 0);
 
     const pendingKhumsSnapshot =
-      [...khumsSnapshots].sort((a, b) => b.year - a.year).find(s => getKhumsRemainingPKR(s) > 0) ||
+      [...khumsSnapshots].sort((a, b) => b.year - a.year).find(s => s.year >= 2026 && getKhumsRemainingPKR(s) > 0) ||
       [...khumsSnapshots].sort((a, b) => b.year - a.year)[0] ||
       null;
 

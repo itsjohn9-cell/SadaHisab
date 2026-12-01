@@ -64,6 +64,7 @@ export interface KhumsInputParameters {
   pendingLiabilitiesCCSubtractPKR: number; // CC / loans taken
   priorYearKhumsedCapitalPKR: number; // Prior year purified capital deducted
   extraVoluntaryPKR: number;
+  roundUpToNearestPKR?: number; // e.g. 10000 for Sheet =ROUNDUP(..., -4)
   khumsPaidPKR?: number; // Actual payments made toward this year's Khums
   isLocked?: boolean;
   notes?: string;
@@ -82,6 +83,7 @@ export function computeKhums(params: KhumsInputParameters): KhumsSnapshot {
     pendingLiabilitiesCCSubtractPKR,
     priorYearKhumsedCapitalPKR,
     extraVoluntaryPKR,
+    roundUpToNearestPKR = 0,
     khumsPaidPKR = 0,
     isLocked = false,
     notes
@@ -106,8 +108,12 @@ export function computeKhums(params: KhumsInputParameters): KhumsSnapshot {
   const khumsCalculated20PctPKR =
     netKhumsableAmountPKR > 0 ? Math.round(netKhumsableAmountPKR * 0.2 * 100) / 100 : 0;
 
-  const khumsPayablePKR =
-    Math.round((khumsCalculated20PctPKR + Number(extraVoluntaryPKR || 0)) * 100) / 100;
+  const basePayable = khumsCalculated20PctPKR + Number(extraVoluntaryPKR || 0);
+  const step = Number(roundUpToNearestPKR || 0);
+  const roundedPayable =
+    step > 0 && basePayable > 0 ? Math.ceil(basePayable / step) * step : basePayable;
+  const roundUpAdjustmentPKR = Math.round(Math.max(0, roundedPayable - basePayable) * 100) / 100;
+  const khumsPayablePKR = Math.round(roundedPayable * 100) / 100;
 
   return {
     year,
@@ -123,6 +129,8 @@ export function computeKhums(params: KhumsInputParameters): KhumsSnapshot {
     netKhumsableAmountPKR,
     khumsCalculated20PctPKR,
     extraVoluntaryPKR: Number(extraVoluntaryPKR || 0),
+    roundUpToNearestPKR: step,
+    roundUpAdjustmentPKR,
     khumsPayablePKR,
     khumsPaidPKR: Math.round(Number(khumsPaidPKR || 0) * 100) / 100,
     sahmImamPKR: Math.round((khumsCalculated20PctPKR / 2) * 100) / 100,
@@ -211,6 +219,7 @@ export async function generateKhumsDraftFromAccounts(year: number, forceRefresh 
     pendingLiabilitiesCCSubtractPKR: Math.round((ccLiabilityPKR + unpaidPriorKhumsPKR) * 100) / 100,
     priorYearKhumsedCapitalPKR: priorCapitalPKR,
     extraVoluntaryPKR: existing?.extraVoluntaryPKR ?? 0,
+    roundUpToNearestPKR: existing?.roundUpToNearestPKR ?? 10000,
     khumsPaidPKR: existing ? existing.khumsPaidPKR : Math.round(khumsPaidFromTxsPKR * 100) / 100,
     isLocked: cutoffCrossed || (existing?.isLocked ?? false),
     notes: existing?.notes || `Active cycle (Nov 30, ${year})`

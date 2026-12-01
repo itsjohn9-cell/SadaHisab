@@ -53,7 +53,7 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
   const activeCycleYear = useMemo(() => getActiveKhumsYear(), []);
   const pendingLockedYear = useMemo(() => {
     const unpaid = [...khumsSnapshots]
-      .filter(s => getKhumsRemainingPKR(s) > 0)
+      .filter(s => s.year >= 2026 && getKhumsRemainingPKR(s) > 0)
       .sort((a, b) => b.year - a.year);
     return unpaid[0]?.year;
   }, [khumsSnapshots]);
@@ -68,6 +68,7 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
   const [pendingLiabilitiesCCSubtractPKR, setPendingLiabilitiesCCSubtractPKR] = useState<number>(0);
   const [priorYearKhumsedCapitalPKR, setPriorYearKhumsedCapitalPKR] = useState<number>(0);
   const [extraVoluntaryPKR, setExtraVoluntaryPKR] = useState<number>(0);
+  const [roundUpToNearestPKR, setRoundUpToNearestPKR] = useState<number>(10000);
   const [khumsPaidPKR, setKhumsPaidPKR] = useState<number>(0);
   const [notes, setNotes] = useState<string>('');
   const [isLocked, setIsLocked] = useState<boolean>(false);
@@ -142,6 +143,13 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
       setPendingLiabilitiesCCSubtractPKR(existing.pendingLiabilitiesCCSubtractPKR || 0);
       setPriorYearKhumsedCapitalPKR(priorCapitalFormula.priorCapitalPKR || existing.priorYearKhumsedCapitalPKR || 0);
       setExtraVoluntaryPKR(existing.extraVoluntaryPKR || 0);
+      setRoundUpToNearestPKR(
+        typeof existing.roundUpToNearestPKR === 'number'
+          ? existing.roundUpToNearestPKR
+          : existing.year >= 2026
+          ? 10000
+          : 0
+      );
       setKhumsPaidPKR(existing.khumsPaidPKR || 0);
       setNotes(existing.notes || '');
       setIsLocked(Boolean(existing.isLocked || cutoffPassed));
@@ -168,6 +176,7 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
     setPendingLiabilitiesCCSubtractPKR(draft.pendingLiabilitiesCCSubtractPKR);
     setPriorYearKhumsedCapitalPKR(draft.priorYearKhumsedCapitalPKR);
     setExtraVoluntaryPKR(draft.extraVoluntaryPKR);
+    setRoundUpToNearestPKR(draft.roundUpToNearestPKR ?? (year >= 2026 ? 10000 : 0));
     setKhumsPaidPKR(draft.khumsPaidPKR || 0);
     setNotes(draft.notes || `Calculated Nov 30 ${year} snapshot`);
     setIsLocked(Boolean(draft.isLocked));
@@ -186,6 +195,7 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
       pendingLiabilitiesCCSubtractPKR,
       priorYearKhumsedCapitalPKR,
       extraVoluntaryPKR,
+      roundUpToNearestPKR,
       khumsPaidPKR,
       isLocked,
       notes
@@ -201,6 +211,7 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
     pendingLiabilitiesCCSubtractPKR,
     priorYearKhumsedCapitalPKR,
     extraVoluntaryPKR,
+    roundUpToNearestPKR,
     khumsPaidPKR,
     isLocked,
     notes
@@ -314,7 +325,7 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
                   }`}
                 >
                   <span>{y}</span>
-                  {remY > 0 && (
+                  {y >= 2026 && remY > 0 && (
                     <span className="h-1.5 w-1.5 rounded-full bg-amber-400" title="Pending payment" />
                   )}
                   {y === activeCycleYear && (
@@ -404,9 +415,27 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
                 style={{ width: `${paidPct}%` }}
               />
             </div>
-            <div className="flex justify-between text-[11px] font-mono text-slate-500">
-              <span>Total Payable (20% + Extra):</span>
-              <span className="text-slate-300">
+            <div className="flex justify-between text-[11px] font-mono text-slate-400">
+              <span>20% Khums + Extra:</span>
+              <span>
+                {formatCurrencyMasked(
+                  toDisplay(currentCalculation.khumsCalculated20PctPKR + extraVoluntaryPKR),
+                  primaryCurrency,
+                  isPrivacyMasked
+                )}
+              </span>
+            </div>
+            {(currentCalculation.roundUpAdjustmentPKR || 0) > 0 && (
+              <div className="flex justify-between text-[11px] font-mono text-emerald-300/90">
+                <span>Round Up ({roundUpToNearestPKR.toLocaleString()}):</span>
+                <span>
+                  +{formatCurrencyMasked(toDisplay(currentCalculation.roundUpAdjustmentPKR || 0), primaryCurrency, isPrivacyMasked)}
+                </span>
+              </div>
+            )}
+            <div className="flex justify-between text-[11px] font-mono text-slate-300 font-semibold">
+              <span>Total Payable (Final):</span>
+              <span className="text-white">
                 {formatCurrencyMasked(toDisplay(totalPayablePKR), primaryCurrency, isPrivacyMasked)}
               </span>
             </div>
@@ -730,7 +759,7 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
               />
             </div>
             <div>
-              <label className="text-xs text-slate-300">Extra Voluntary / Rounding</label>
+              <label className="text-xs text-slate-300">Extra Voluntary (PKR)</label>
               <input
                 type="number"
                 step="any"
@@ -739,6 +768,35 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
                 onChange={e => setExtraVoluntaryPKR(parseFloat(e.target.value) || 0)}
                 className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-mono disabled:opacity-70"
               />
+            </div>
+            <div>
+              <label className="text-xs text-slate-300">Round Up (Sheet ROUNDUP)</label>
+              <select
+                disabled={cutoffPassed || isLocked}
+                value={roundUpToNearestPKR}
+                onChange={e => setRoundUpToNearestPKR(Number(e.target.value) || 0)}
+                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white font-semibold disabled:opacity-70"
+              >
+                <option value={0}>Exact (No Round-Up)</option>
+                <option value={1000}>Nearest 1,000</option>
+                <option value={10000}>Nearest 10,000 (ROUNDUP -4)</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-xs text-slate-300">Round-Up Added (Auto)</label>
+              <input
+                type="text"
+                readOnly
+                disabled
+                value={`+${formatCurrencyMasked(currentCalculation.roundUpAdjustmentPKR || 0, 'PKR', isPrivacyMasked)}`}
+                className="w-full mt-1 px-3 py-2 bg-slate-950/70 border border-emerald-800/40 rounded-xl text-sm text-emerald-300 font-mono cursor-not-allowed opacity-90"
+              />
+              <p className="text-[10px] text-slate-400 mt-1">
+                Final Payable:{' '}
+                <strong className="text-white font-mono">
+                  {formatCurrencyMasked(totalPayablePKR, 'PKR', isPrivacyMasked)}
+                </strong>
+              </p>
             </div>
             <div>
               <label className="text-xs text-slate-300">Total Paid So Far (PKR)</label>
