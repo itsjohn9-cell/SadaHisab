@@ -4,7 +4,7 @@
  * =========================================================================
  * 
  * Instructions:
- * 1. Open your Google Sheet: https://docs.google.com/spreadsheets/d/1Bh1hquZWW1DiM-exX4cjl5o3JzJbUw4e2J_YoEpmRS4/edit
+ * 1. Open your Google Sheet: https://docs.google.com/spreadsheets/d/1UybhQ6dyrudvKTqgGF7yXy2Y8m6XILTNRJus5r-leUQ/edit
  * 2. Click Extensions > Apps Script
  * 3. Select All (Cmd+A / Ctrl+A), delete, and paste this entire script
  * 4. Click Save (Cmd+S / Ctrl+S)
