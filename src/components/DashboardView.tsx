@@ -10,7 +10,7 @@ import {
   CardMapping,
   AccountType
 } from '../types';
-import { db } from '../db/db';
+import { db, recalculateAllAccountBalances } from '../db/db';
 import {
   ACCOUNT_CATEGORY_OPTIONS,
   DEFAULT_LIQUID_CASH_CONFIG,
@@ -76,6 +76,7 @@ interface DashboardViewProps {
   onViewAllTransactions?: () => void;
   isPrivacyMasked: boolean;
   onTogglePrivacyMask: () => void;
+  onRefreshData?: () => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -92,11 +93,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenNewAccount,
   onViewAllTransactions,
   isPrivacyMasked,
-  onTogglePrivacyMask
+  onTogglePrivacyMask,
+  onRefreshData
 }) => {
   const [accountGroupFilter, setAccountGroupFilter] = useState<
     'ALL' | 'PK' | 'AE' | 'INTL' | 'CREDIT_CARD' | 'STORE_WALLET' | 'TRANSIT' | 'POINTS' | 'LOAN' | 'INVESTMENT' | 'CUSTODIAL' | 'OTHER'
   >('ALL');
+  const [holdingCategoryFilter, setHoldingCategoryFilter] = useState<string>('ALL');
+  const [auditAccountId, setAuditAccountId] = useState<string | null>(null);
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
     LIQUID_CASH: false,
     CREDIT_CARDS: false,
@@ -270,9 +274,86 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     };
   }, [accounts, transactions, fxRates, khumsSnapshots, rosterItems, liquidConfig]);
 
+  const HOLDING_CATEGORIES = [
+    'Bank',
+    'With Family',
+    'With Friend',
+    'Loan',
+    'Cash in Wallet',
+    'Cash at Home',
+    'Wallets',
+    'Transit',
+    'Points',
+    'Credit Card',
+    'Investment',
+    'Custodial',
+    'Others'
+  ] as const;
+
+  const getHoldingCategory = (acc: Account): string => {
+    if (acc.customCategoryLabel && (HOLDING_CATEGORIES as readonly string[]).includes(acc.customCategoryLabel)) {
+      return acc.customCategoryLabel;
+    }
+    const lowerName = (acc.name || '').toLowerCase();
+    if (acc.isCustodial) return 'Custodial';
+    if (acc.type === 'CREDIT_CARD') return 'Credit Card';
+    if (acc.type === 'POINTS') return 'Points';
+    if (acc.type === 'TRANSIT') return 'Transit';
+    if (acc.type === 'STORE_WALLET' || acc.type === 'DIGITAL_WALLET') return 'Wallets';
+    if (acc.type === 'LOAN_RECEIVABLE') return 'Loan';
+    if (acc.type === 'INVESTMENT' || acc.type === 'PRIZE_BOND') return 'Investment';
+    if (lowerName.includes('with abu') || lowerName.includes('family') || lowerName.includes('mama')) return 'With Family';
+    if (lowerName.includes('friend')) return 'With Friend';
+    if (acc.type === 'FOREIGN_CASH' || lowerName.includes('at home') || lowerName.includes('cupboard')) return 'Cash at Home';
+    if (acc.type === 'CASH' || lowerName.includes('cash in wallet')) return 'Cash in Wallet';
+    if (acc.type === 'BANK') return 'Bank';
+    return 'Others';
+  };
+
+  const holdingCategoryTotals = useMemo(() => {
+    const map = new Map<string, { category: string; totalPKR: number; count: number }>();
+    for (const cat of HOLDING_CATEGORIES) {
+      map.set(cat, { category: cat, totalPKR: 0, count: 0 });
+    }
+    for (const acc of accounts) {
+      const cat = getHoldingCategory(acc);
+      const rate = getSyncFXRate(acc.currency, fxRates);
+      const balPKR = (acc.currentBalance || 0) * rate;
+      const entry = map.get(cat) || { category: cat, totalPKR: 0, count: 0 };
+      entry.totalPKR += balPKR;
+      if (Math.abs(acc.currentBalance || 0) >= 0.005) entry.count += 1;
+      map.set(cat, entry);
+    }
+    return Array.from(map.values()).filter(e => e.count > 0 || Math.abs(e.totalPKR) >= 0.01);
+  }, [accounts, fxRates]);
+
+  const handleChangeHoldingCategory = async (acc: Account, nextCat: string) => {
+    const typePatch: Partial<Account> = {
+      customCategoryLabel: nextCat,
+      updatedAt: new Date().toISOString()
+    };
+    if (nextCat === 'Custodial') typePatch.isCustodial = true;
+    else if (acc.isCustodial) typePatch.isCustodial = false;
+    if (nextCat === 'Bank') typePatch.type = 'BANK';
+    else if (nextCat === 'Loan') typePatch.type = 'LOAN_RECEIVABLE';
+    else if (nextCat === 'Cash in Wallet') typePatch.type = 'CASH';
+    else if (nextCat === 'Cash at Home') typePatch.type = 'FOREIGN_CASH';
+    else if (nextCat === 'Wallets') typePatch.type = acc.type === 'DIGITAL_WALLET' ? 'DIGITAL_WALLET' : 'STORE_WALLET';
+    else if (nextCat === 'Transit') typePatch.type = 'TRANSIT';
+    else if (nextCat === 'Points') typePatch.type = 'POINTS';
+    else if (nextCat === 'Credit Card') typePatch.type = 'CREDIT_CARD';
+    else if (nextCat === 'Investment') typePatch.type = 'INVESTMENT';
+
+    await db.accounts.update(acc.id, typePatch);
+    onRefreshData?.();
+  };
+
   const filteredAccounts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return accounts.filter(acc => {
+      if (holdingCategoryFilter !== 'ALL' && getHoldingCategory(acc) !== holdingCategoryFilter) {
+        return false;
+      }
       if (accountGroupFilter === 'CREDIT_CARD') {
         if (acc.type !== 'CREDIT_CARD') return false;
       } else if (!showZeroAccounts && Math.abs(acc.currentBalance || 0) < 0.005) {
@@ -292,7 +373,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       if (accountGroupFilter === 'OTHER') return acc.type === 'OTHER';
       return acc.country === accountGroupFilter && !acc.isCustodial;
     });
-  }, [accounts, showZeroAccounts, searchQuery, accountGroupFilter]);
+  }, [accounts, showZeroAccounts, searchQuery, accountGroupFilter, holdingCategoryFilter]);
 
   const creditCardSummary = useMemo(() => {
     const ccAccounts = accounts.filter(a => a.type === 'CREDIT_CARD');
@@ -1541,6 +1622,48 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
+        {/* Totals by Holding Category (Bank, With Family, With Friend, Loan, Cash in Wallet, Cash at Home, Wallets, Transit, Points, etc.) */}
+        <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
+              Totals by Category (Click to Filter • Change Category on Any Card)
+            </span>
+            {holdingCategoryFilter !== 'ALL' && (
+              <button
+                type="button"
+                onClick={() => setHoldingCategoryFilter('ALL')}
+                className="text-[11px] text-emerald-400 hover:text-emerald-300 font-semibold"
+              >
+                Clear Category Filter
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+            {holdingCategoryTotals.map(cat => (
+              <button
+                key={cat.category}
+                type="button"
+                onClick={() =>
+                  setHoldingCategoryFilter(prev => (prev === cat.category ? 'ALL' : cat.category))
+                }
+                className={`p-2 rounded-lg border text-left transition ${
+                  holdingCategoryFilter === cat.category
+                    ? 'bg-emerald-950/70 border-emerald-500/70'
+                    : 'bg-slate-900/80 border-slate-800 hover:border-slate-700'
+                }`}
+              >
+                <div className="text-[10px] text-slate-400 flex items-center justify-between">
+                  <span className="truncate font-semibold text-slate-200">{cat.category}</span>
+                  <span className="font-mono text-slate-500">({cat.count})</span>
+                </div>
+                <div className="text-xs font-extrabold font-mono text-white mt-0.5 truncate">
+                  {formatCurrencyMasked(toDisplay(cat.totalPKR), primaryCurrency, isPrivacyMasked)}
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+
         {/* Category Filter Chips */}
         <div className="flex flex-wrap gap-1.5 text-xs">
           {(
@@ -1619,25 +1742,36 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </div>
                 </div>
 
-                <div className="mt-3 pt-2 border-t border-slate-800/70 flex items-center justify-between gap-2 min-w-0">
-                  <span className="text-[10px] text-slate-400 truncate">
-                    {account.type === 'LOAN_RECEIVABLE' && account.subAccountName
-                      ? `Loaned to: ${account.subAccountName}`
-                      : account.customCategoryLabel
-                      ? account.customCategoryLabel
-                      : account.subAccountName
-                      ? account.subAccountName
-                      : account.isCustodial
-                      ? 'Khums Exempt'
-                      : account.type.replace('_', ' ')}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onQuickAccountEdit(account.id)}
-                    className="text-[11px] font-bold text-emerald-400 hover:text-emerald-300 shrink-0"
+                <div className="mt-3 pt-2 border-t border-slate-800/70 flex items-center justify-between gap-1.5 min-w-0">
+                  <select
+                    value={getHoldingCategory(account)}
+                    onChange={e => void handleChangeHoldingCategory(account, e.target.value)}
+                    className="max-w-[120px] px-1.5 py-0.5 bg-slate-900 border border-slate-700/80 rounded text-[10px] text-slate-300 focus:outline-none focus:border-emerald-500"
+                    title="Change account category"
                   >
-                    + Add / Edit
-                  </button>
+                    {HOLDING_CATEGORIES.map(cat => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="flex items-center space-x-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setAuditAccountId(account.id)}
+                      className="text-[10px] font-semibold text-cyan-400 hover:text-cyan-300"
+                      title="Inspect baseline + transactions for this account"
+                    >
+                      Audit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onQuickAccountEdit(account.id)}
+                      className="text-[11px] font-bold text-emerald-400 hover:text-emerald-300"
+                    >
+                      + Add / Edit
+                    </button>
+                  </div>
                 </div>
               </div>
             );
@@ -1651,6 +1785,75 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         onClose={() => setIsCardRegistryOpen(false)}
         accounts={accounts}
       />
+
+      {/* Account Balance Audit Modal */}
+      {auditAccountId && (() => {
+        const auditAcc = accounts.find(a => a.id === auditAccountId);
+        if (!auditAcc) return null;
+        const relatedTxs = transactions
+          .filter(t => t.sourceAccountId === auditAcc.id || t.destinationAccountId === auditAcc.id)
+          .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+        return (
+          <div className="sada-modal-overlay">
+            <div className="sada-modal-card bg-slate-900 border border-slate-800 rounded-2xl max-w-xl p-5 shadow-2xl space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                <div>
+                  <h3 className="text-sm font-bold text-white">Balance Audit: {auditAcc.name}</h3>
+                  <p className="text-xs text-slate-400 font-mono">
+                    Baseline: {formatCurrencyMasked(auditAcc.initialBalance || 0, auditAcc.currency, isPrivacyMasked)} &rarr; Current: {formatCurrencyMasked(auditAcc.currentBalance || 0, auditAcc.currency, isPrivacyMasked)}
+                  </p>
+                </div>
+                <button type="button" onClick={() => setAuditAccountId(null)} className="text-slate-400 hover:text-white">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <div className="max-h-72 overflow-y-auto divide-y divide-slate-800/70 text-xs">
+                {relatedTxs.length === 0 ? (
+                  <p className="py-6 text-center text-slate-500">No ledger transactions linked to this account.</p>
+                ) : (
+                  relatedTxs.map(tx => {
+                    const isOut = tx.sourceAccountId === auditAcc.id && ['EXPENSE', 'CREDIT_CARD_PAYMENT', 'RECONCILIATION_ADJUSTMENT', 'TRANSFER', 'CREDIT_CARD_SWIPE'].includes(tx.type);
+                    const amt = isOut ? -Number(tx.amount || 0) : Number(tx.destinationAmount ?? tx.amount ?? 0);
+                    return (
+                      <div key={tx.id} className="py-2 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-white truncate">
+                            {tx.merchantOrRecipient || tx.category}
+                            {tx.isSampleData && (
+                              <span className="ml-1.5 text-[9px] px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-700">
+                                SAMPLE
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-slate-400 font-mono">
+                            {tx.date} • {tx.type} • {tx.status}
+                          </div>
+                        </div>
+                        <div className="flex items-center space-x-2 shrink-0">
+                          <span className={`font-mono font-bold ${amt >= 0 ? 'text-emerald-400' : 'text-rose-300'}`}>
+                            {amt >= 0 ? '+' : ''}{formatCurrencyMasked(amt, auditAcc.currency, isPrivacyMasked)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await db.transactions.delete(tx.id);
+                              await recalculateAllAccountBalances();
+                              onRefreshData?.();
+                            }}
+                            className="px-2 py-0.5 rounded bg-rose-950/70 hover:bg-rose-900 text-rose-300 border border-rose-800/60 text-[10px] font-semibold"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       <ManagementCenterModal
         isOpen={isManagementCenterOpen}

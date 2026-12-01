@@ -513,6 +513,7 @@ export const App: React.FC = () => {
             }}
             isPrivacyMasked={isPrivacyMasked}
             onTogglePrivacyMask={handleTogglePrivacyMask}
+            onRefreshData={refreshAllData}
           />
         )}
 
