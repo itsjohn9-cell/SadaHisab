@@ -19,6 +19,7 @@ const skipTests = args.includes('--skip-tests');
 const skipWeb = args.includes('--skip-web');
 const skipPlay = args.includes('--skip-play');
 const isDraft = args.includes('--draft');
+const noBump = args.includes('--no-bump');
 
 console.log('\n================================================================');
 console.log('            🚀 SADA CASH & HISAB "GO LIVE" PIPELINE             ');
@@ -79,7 +80,20 @@ console.log('\n🤖 [3/5] Compiling Android Release AAB & Direct Download APK...
 const androidDir = path.resolve('android');
 const gradlewCmd = path.join(androidDir, 'gradlew');
 
-// Auto-increment versionCode in android/app/build.gradle
+// Auto-increment versionCode and versionName (patch) in android/app/build.gradle & package.json
+const pkgPath = path.resolve('package.json');
+let nextVersionName = null;
+if (!noBump && fs.existsSync(pkgPath)) {
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+  const parts = String(pkg.version || '2.0.0').split('.').map(n => parseInt(n, 10) || 0);
+  while (parts.length < 3) parts.push(0);
+  parts[2] += 1;
+  nextVersionName = `${parts[0]}.${parts[1]}.${parts[2]}`;
+  pkg.version = nextVersionName;
+  fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf8');
+  console.log(`🏷️ Auto-incremented package.json version -> ${nextVersionName}`);
+}
+
 const buildGradlePath = path.join(androidDir, 'app/build.gradle');
 if (fs.existsSync(buildGradlePath)) {
   let content = fs.readFileSync(buildGradlePath, 'utf8');
@@ -87,9 +101,13 @@ if (fs.existsSync(buildGradlePath)) {
   if (codeMatch) {
     const nextCode = parseInt(codeMatch[1], 10) + 1;
     content = content.replace(/versionCode\s+\d+/, `versionCode ${nextCode}`);
-    fs.writeFileSync(buildGradlePath, content, 'utf8');
-    console.log(`ℹ Incremented Android versionCode to ${nextCode}`);
+    console.log(`🔢 Auto-incremented Android versionCode -> ${nextCode}`);
   }
+  if (nextVersionName) {
+    content = content.replace(/versionName\s+"[^"]+"/, `versionName "${nextVersionName}"`);
+    console.log(`🏷️ Synced Android versionName -> ${nextVersionName}`);
+  }
+  fs.writeFileSync(buildGradlePath, content, 'utf8');
 }
 
 // Compile Signed Release App Bundle (AAB) for Google Play

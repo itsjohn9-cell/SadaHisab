@@ -143,10 +143,14 @@ async function publish() {
 
     console.log(`🚀 [3/5] Assigning Version Code ${versionCode} (${versionName}) to tracks: [${tracks.join(', ')}]...`);
     let releaseStatus = isDraft ? 'draft' : 'completed';
+    const releaseNotesPath = path.resolve('RELEASE_NOTES.md');
+    const customNotes = fs.existsSync(releaseNotesPath)
+      ? fs.readFileSync(releaseNotesPath, 'utf8').trim().slice(0, 490)
+      : `Release ${versionName}: Sada Hisab Multi-Currency Cash, Cards, Sync & Khums Suite.`;
     const releaseNotes = [
       {
         language: 'en-US',
-        text: `Release ${versionName}: Production release of Sada Hisab - Multi-Currency Cash, Sponsorship & Khums Accounting Suite.`
+        text: customNotes
       }
     ];
 
