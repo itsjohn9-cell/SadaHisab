@@ -17,17 +17,21 @@ import {
   Account,
   Transaction,
   TransactionType,
-  CoordinatorGroup
+  CoordinatorGroup,
+  TransactionAttachment
 } from '../types';
 import {
   db,
+  deleteReceiptBlob,
   getBlockedOTPCounter,
   learnMerchantRule,
   recalculateAllAccountBalances,
   recordCardAvailableLimit,
-  saveAccountCardLast4
+  saveAccountCardLast4,
+  saveReceiptAttachment
 } from '../db/db';
 import { applyKhumsPaymentToSnapshot } from '../services/khumsEngine';
+import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
 import { convertToPKR, getSupportedEntryCurrencies } from '../services/fxService';
 import { formatCurrency, formatDatePretty } from '../utils/formatters';
@@ -47,7 +51,8 @@ import {
   ClipboardPaste,
   AlertTriangle,
   CreditCard,
-  Scale
+  Scale,
+  Paperclip
 } from 'lucide-react';
 import { AndroidBridgeModal } from './AndroidBridgeModal';
 import { CardRegistryModal } from './CardRegistryModal';
@@ -425,6 +430,9 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
       paymentChannel: item.paymentChannel,
       fuelDetails: item.fuelDetails,
       description: `Magic Inbox: ${item.rawText.slice(0, 60)}`,
+      itemizedList: item.itemizedList?.trim() || undefined,
+      attachments: item.attachments && item.attachments.length > 0 ? item.attachments : undefined,
+      receiptBlobId: item.attachments?.[0]?.id,
       status: 'CONFIRMED',
       sourceChannel: 'SMS',
       isKhumsPayment: countsAsKhums || undefined
@@ -432,6 +440,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
 
     await db.transactions.add(newTx);
     await recalculateAllAccountBalances();
+    pushTransactionToGoogleSheet(newTx, 'ADD').catch(() => {});
     if (countsAsKhums) {
       await applyKhumsPaymentToSnapshot(converted.amountPKR);
     }
@@ -1068,6 +1077,67 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                         </div>
                       )}
 
+                      <div className="bg-slate-900/80 border border-slate-700/80 rounded-lg p-2 space-y-1.5">
+                        <input
+                          type="text"
+                          value={item.itemizedList || ''}
+                          onChange={e => handleUpdateField(item.id, { itemizedList: e.target.value })}
+                          placeholder="Bill details / grocery list / invoice notes (optional)..."
+                          className="w-full px-2 py-1 bg-slate-950 border border-slate-700 rounded text-[11px] text-white"
+                        />
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-slate-400 flex items-center space-x-1">
+                            <Paperclip className="h-3 w-3 text-cyan-400" />
+                            <span>Bill Snapshot / PDF ({item.attachments?.length || 0})</span>
+                          </span>
+                          <label className="cursor-pointer px-2 py-0.5 bg-cyan-950 hover:bg-cyan-900 text-cyan-200 border border-cyan-800/60 rounded text-[10px] font-semibold">
+                            + Attach PDF / Photo
+                            <input
+                              type="file"
+                              multiple
+                              accept="image/*,application/pdf,.txt,.csv,.doc,.docx,.xls,.xlsx"
+                              className="hidden"
+                              onChange={async e => {
+                                const files = e.target.files;
+                                if (!files || files.length === 0) return;
+                                const added: TransactionAttachment[] = [];
+                                for (let i = 0; i < files.length; i++) {
+                                  added.push(await saveReceiptAttachment(files[i]));
+                                }
+                                handleUpdateField(item.id, {
+                                  attachments: [...(item.attachments || []), ...added]
+                                });
+                                e.target.value = '';
+                              }}
+                            />
+                          </label>
+                        </div>
+                        {item.attachments && item.attachments.length > 0 && (
+                          <div className="space-y-1">
+                            {item.attachments.map(att => (
+                              <div
+                                key={att.id}
+                                className="flex items-center justify-between text-[10px] bg-slate-950 px-2 py-0.5 rounded border border-slate-800"
+                              >
+                                <span className="text-slate-200 truncate">{att.name}</span>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await deleteReceiptBlob(att.id);
+                                    handleUpdateField(item.id, {
+                                      attachments: (item.attachments || []).filter(a => a.id !== att.id)
+                                    });
+                                  }}
+                                  className="text-slate-400 hover:text-rose-400"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
                       <label className="flex items-center space-x-2 text-[11px] text-purple-200 bg-purple-950/30 border border-purple-800/50 rounded-lg px-2.5 py-1.5 cursor-pointer">
                         <input
                           type="checkbox"
@@ -1158,6 +1228,67 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                           </button>
                         </div>
                       )}
+                      <div className="bg-slate-900/80 border border-slate-700/80 rounded-lg p-2 space-y-1.5">
+                        <input
+                          type="text"
+                          value={item.itemizedList || ''}
+                          onChange={e => handleUpdateField(item.id, { itemizedList: e.target.value })}
+                          placeholder="Bill details / grocery list / invoice notes (optional)..."
+                          className="w-full px-2 py-1 bg-slate-950 border border-slate-700 rounded text-[11px] text-white"
+                        />
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-slate-400 flex items-center space-x-1">
+                            <Paperclip className="h-3 w-3 text-cyan-400" />
+                            <span>Bill Snapshot / PDF ({item.attachments?.length || 0})</span>
+                          </span>
+                          <label className="cursor-pointer px-2 py-0.5 bg-cyan-950 hover:bg-cyan-900 text-cyan-200 border border-cyan-800/60 rounded text-[10px] font-semibold">
+                            + Attach PDF / Photo
+                            <input
+                              type="file"
+                              multiple
+                              accept="image/*,application/pdf,.txt,.csv,.doc,.docx,.xls,.xlsx"
+                              className="hidden"
+                              onChange={async e => {
+                                const files = e.target.files;
+                                if (!files || files.length === 0) return;
+                                const added: TransactionAttachment[] = [];
+                                for (let i = 0; i < files.length; i++) {
+                                  added.push(await saveReceiptAttachment(files[i]));
+                                }
+                                handleUpdateField(item.id, {
+                                  attachments: [...(item.attachments || []), ...added]
+                                });
+                                e.target.value = '';
+                              }}
+                            />
+                          </label>
+                        </div>
+                        {item.attachments && item.attachments.length > 0 && (
+                          <div className="space-y-1">
+                            {item.attachments.map(att => (
+                              <div
+                                key={att.id}
+                                className="flex items-center justify-between text-[10px] bg-slate-950 px-2 py-0.5 rounded border border-slate-800"
+                              >
+                                <span className="text-slate-200 truncate">{att.name}</span>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await deleteReceiptBlob(att.id);
+                                    handleUpdateField(item.id, {
+                                      attachments: (item.attachments || []).filter(a => a.id !== att.id)
+                                    });
+                                  }}
+                                  className="text-slate-400 hover:text-rose-400"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
                       <label className="flex items-center space-x-2 text-[11px] text-purple-200 bg-purple-950/30 border border-purple-800/50 rounded-lg px-2.5 py-1.5 cursor-pointer">
                         <input
                           type="checkbox"

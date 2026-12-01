@@ -11,7 +11,8 @@ import { convertToPKR } from './fxService';
 
 export const DEFAULT_SHEET_ID = '1Bh1hquZWW1DiM-exX4cjl5o3JzJbUw4e2J_YoEpmRS4';
 export const DEFAULT_SHEET_URL = `https://docs.google.com/spreadsheets/d/${DEFAULT_SHEET_ID}/edit?gid=1328045165#gid=1328045165`;
-export const DEFAULT_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzeslSOrs58SfuOfgrIM43mmJH-OA4ufBtcHMs-dBuJIMn1s9FkwRoCp23_IiV7VWbiHg/exec';
+export const DEFAULT_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzR1s_SLYHpJISNYaqKisJb8G5bobd6jrbQrdr5w3Sxg-n70MCpb1uPLDMCdVT-9Ahhiw/exec';
+const LEGACY_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzeslSOrs58SfuOfgrIM43mmJH-OA4ufBtcHMs-dBuJIMn1s9FkwRoCp23_IiV7VWbiHg/exec';
 
 export interface GoogleSheetSyncConfig {
   sheetId: string;
@@ -29,7 +30,7 @@ export function getGoogleSheetConfig(): GoogleSheetSyncConfig {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (!parsed.appsScriptWebAppUrl) {
+      if (!parsed.appsScriptWebAppUrl || parsed.appsScriptWebAppUrl === LEGACY_APPS_SCRIPT_URL) {
         parsed.appsScriptWebAppUrl = DEFAULT_APPS_SCRIPT_URL;
       }
       return parsed;
