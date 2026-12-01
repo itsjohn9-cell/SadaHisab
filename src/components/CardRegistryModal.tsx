@@ -28,7 +28,7 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
 }) => {
   const [cards, setCards] = useState<CardMapping[]>([]);
   const [search, setSearch] = useState(initialFilterLast4 || '');
-  const [currencyFilter, setCurrencyFilter] = useState<'ALL' | 'AED' | 'PKR'>('ALL');
+  const [currencyFilter, setCurrencyFilter] = useState<'ALL' | 'AED' | 'PKR' | 'GBP' | 'USD'>('ALL');
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'CARD' | 'BANK' | 'OTHER'>('ALL');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [isAdding, setIsAdding] = useState(false);
@@ -86,7 +86,57 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
     });
   }, [cards, search, currencyFilter, typeFilter, accountMap]);
 
+  const unmappedAccounts = useMemo(() => {
+    const mappedAccIds = new Set(cards.map(c => c.accountId));
+    const q = search.trim().toLowerCase();
+    return accounts.filter(acc => {
+      if (mappedAccIds.has(acc.id)) return false;
+      if (currencyFilter !== 'ALL' && acc.currency !== currencyFilter) return false;
+      const isBankOrCC = acc.type === 'BANK' || acc.type === 'CREDIT_CARD';
+      if (typeFilter === 'CARD' && acc.type !== 'CREDIT_CARD') return false;
+      if (typeFilter === 'BANK' && acc.type !== 'BANK') return false;
+      if (typeFilter === 'OTHER' && isBankOrCC) return false;
+      if (!q) return true;
+      return (
+        acc.name.toLowerCase().includes(q) ||
+        acc.currency.toLowerCase().includes(q) ||
+        acc.type.toLowerCase().includes(q)
+      );
+    });
+  }, [accounts, cards, search, currencyFilter, typeFilter]);
+
+  const counts = useMemo(() => {
+    const mappedAccIds = new Set(cards.map(c => c.accountId));
+    const cardCount = cards.filter(c => (c.entryType || 'CARD') === 'CARD').length;
+    const bankMappedCount = cards.filter(c => c.entryType === 'BANK').length;
+    const bankUnmappedCount = accounts.filter(a => a.type === 'BANK' && !mappedAccIds.has(a.id)).length;
+    const otherMappedCount = cards.filter(c => c.entryType === 'OTHER').length;
+    const otherUnmappedCount = accounts.filter(a => a.type !== 'BANK' && a.type !== 'CREDIT_CARD' && !mappedAccIds.has(a.id)).length;
+    return {
+      all: cards.length + bankUnmappedCount + otherUnmappedCount,
+      card: cardCount,
+      bank: bankMappedCount + bankUnmappedCount,
+      other: otherMappedCount + otherUnmappedCount
+    };
+  }, [cards, accounts]);
+
   if (!isOpen) return null;
+
+  const startAddForAccount = (acc: Account) => {
+    setIsAdding(true);
+    setEditingId(null);
+    setErrorMsg(null);
+    setEntryType(acc.type === 'CREDIT_CARD' ? 'CARD' : acc.type === 'BANK' ? 'BANK' : 'OTHER');
+    setLast4(acc.cardLast4 || '');
+    setCardName(acc.name);
+    setBankName(acc.name.split('-')[0]?.trim() || '');
+    setHolderLabel('Primary');
+    setCardKind(acc.type === 'CREDIT_CARD' ? 'CREDIT' : 'DEBIT');
+    setNetwork('VISA');
+    setCurrency(acc.currency);
+    setAvailableLimitInput('');
+    setAccountId(acc.id);
+  };
 
   const startAdd = () => {
     setIsAdding(true);
@@ -214,50 +264,64 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
               className="w-full pl-9 pr-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
             />
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                { id: 'ALL', label: 'All' },
-                { id: 'CARD', label: 'Cards' },
-                { id: 'BANK', label: 'Banks' },
-                { id: 'OTHER', label: 'Others' }
-              ] as const
-            ).map(tf => (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'ALL', label: `All Types (${counts.all})` },
+                  { id: 'CARD', label: `Cards (${counts.card})` },
+                  { id: 'BANK', label: `Banks (${counts.bank})` },
+                  { id: 'OTHER', label: `Others (${counts.other})` }
+                ] as const
+              ).map(tf => (
+                <button
+                  key={tf.id}
+                  type="button"
+                  onClick={() => setTypeFilter(tf.id)}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+                    typeFilter === tf.id
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                  }`}
+                >
+                  {tf.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'ALL', label: 'All Currencies' },
+                    { id: 'AED', label: 'AED' },
+                    { id: 'PKR', label: 'PKR' },
+                    { id: 'GBP', label: 'GBP' },
+                    { id: 'USD', label: 'USD' }
+                  ] as const
+                ).map(cur => (
+                  <button
+                    key={cur.id}
+                    type="button"
+                    onClick={() => setCurrencyFilter(cur.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                      currencyFilter === cur.id
+                        ? 'bg-cyan-600 text-white'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {cur.label}
+                  </button>
+                ))}
+              </div>
               <button
-                key={tf.id}
                 type="button"
-                onClick={() => setTypeFilter(tf.id)}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${
-                  typeFilter === tf.id
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                }`}
+                onClick={startAdd}
+                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold flex items-center space-x-1 transition"
               >
-                {tf.label}
+                <Plus className="h-3.5 w-3.5" />
+                <span>Add Entry</span>
               </button>
-            ))}
-            {(['ALL', 'AED', 'PKR'] as const).map(cur => (
-              <button
-                key={cur}
-                type="button"
-                onClick={() => setCurrencyFilter(cur)}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${
-                  currencyFilter === cur
-                    ? 'bg-cyan-600 text-white'
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                }`}
-              >
-                {cur}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={startAdd}
-              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold flex items-center space-x-1 transition"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Add Entry</span>
-            </button>
+            </div>
           </div>
         </div>
 
@@ -440,9 +504,9 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
             </form>
           )}
 
-          {filteredCards.length === 0 ? (
+          {filteredCards.length === 0 && unmappedAccounts.length === 0 ? (
             <div className="text-center py-8 text-slate-400 text-xs">
-              No matching cards found. Click <strong>Add Card</strong> to register a new card suffix.
+              No matching entries found. Click <strong>Add Entry</strong> to register a new card, bank, or other suffix.
             </div>
           ) : (
             <div className="space-y-2">
@@ -511,6 +575,44 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
                   </div>
                 );
               })}
+
+              {unmappedAccounts.length > 0 && (
+                <div className="pt-2 space-y-2">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-1">
+                    Accounts Without Last-4 SMS Suffix ({unmappedAccounts.length})
+                  </div>
+                  {unmappedAccounts.map(acc => (
+                    <div
+                      key={acc.id}
+                      className="bg-slate-950/50 border border-slate-800/80 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                            {acc.type.replace('_', ' ')}
+                          </span>
+                          <span className="text-sm font-semibold text-white truncate">
+                            {acc.name}
+                          </span>
+                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-700">
+                            {acc.currency}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-400 mt-1 font-mono">
+                          Balance: {formatCurrency(acc.currentBalance || 0, acc.currency)}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => startAddForAccount(acc)}
+                        className="px-2.5 py-1.5 rounded-lg bg-emerald-950/70 hover:bg-emerald-900/70 text-emerald-300 border border-emerald-700/60 text-xs font-bold shrink-0 transition"
+                      >
+                        + Link Last-4
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>

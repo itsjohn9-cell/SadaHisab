@@ -102,6 +102,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [liquidConfig, setLiquidConfig] = useState<LiquidCashConfig>(DEFAULT_LIQUID_CASH_CONFIG);
   const [isLiquidModalOpen, setIsLiquidModalOpen] = useState(false);
   const [isManagementCenterOpen, setIsManagementCenterOpen] = useState(false);
+  const [overviewTab, setOverviewTab] = useState<'OVERVIEW' | 'ACCOUNTS' | 'SOURCES'>('OVERVIEW');
+  const [sourcesPeriod, setSourcesPeriod] = useState<'MONTH' | 'ALL'>('MONTH');
 
   useEffect(() => {
     db.card_mappings.toArray().then(setCardMappings);
@@ -260,6 +262,41 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return Array.from(map.values()).sort((a, b) => b.pkrEquiv - a.pkrEquiv);
   }, [accounts, fxRates]);
 
+  const incomeAndExpenseTables = useMemo(() => {
+    const currentYM = new Date().toISOString().slice(0, 7);
+    const incMap = new Map<string, { category: string; count: number; totalPKR: number }>();
+    const expMap = new Map<string, { category: string; count: number; totalPKR: number }>();
+    let totalIncomePKR = 0;
+    let totalExpensePKR = 0;
+
+    for (const tx of transactions) {
+      if (sourcesPeriod === 'MONTH' && !tx.date?.startsWith(currentYM)) continue;
+      if (tx.type === 'TRANSFER' || tx.type === 'CREDIT_CARD_PAYMENT') continue;
+      const cat = (tx.category || 'Uncategorized').trim();
+      const pkr = Number(tx.convertedAmountPKR || 0);
+      if (tx.type === 'INCOME') {
+        totalIncomePKR += pkr;
+        const cur = incMap.get(cat) || { category: cat, count: 0, totalPKR: 0 };
+        cur.count += 1;
+        cur.totalPKR += pkr;
+        incMap.set(cat, cur);
+      } else if (tx.type === 'EXPENSE' || tx.type === 'CREDIT_CARD_SWIPE') {
+        totalExpensePKR += pkr;
+        const cur = expMap.get(cat) || { category: cat, count: 0, totalPKR: 0 };
+        cur.count += 1;
+        cur.totalPKR += pkr;
+        expMap.set(cat, cur);
+      }
+    }
+
+    return {
+      incomeRows: Array.from(incMap.values()).sort((a, b) => b.totalPKR - a.totalPKR),
+      expenseRows: Array.from(expMap.values()).sort((a, b) => b.totalPKR - a.totalPKR),
+      totalIncomePKR,
+      totalExpensePKR
+    };
+  }, [transactions, sourcesPeriod]);
+
   const handleCopyNumbersSummary = async () => {
     const lines = [
       `Sada Hisab Snapshot (${new Date().toISOString().slice(0, 10)})`,
@@ -367,6 +404,50 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="space-y-5">
+      {/* Clean Overview Section Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/90 border border-slate-800 rounded-2xl p-2">
+        <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold">
+          {(
+            [
+              { id: 'OVERVIEW' as const, label: 'Overview' },
+              { id: 'ACCOUNTS' as const, label: `Accounts & Banks (${accounts.length})` },
+              { id: 'SOURCES' as const, label: 'Income & Expense Tables' }
+            ]
+          ).map(tab => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setOverviewTab(tab.id)}
+              className={`px-3.5 py-2 rounded-xl transition ${
+                overviewTab === tab.id
+                  ? 'bg-emerald-600 text-white shadow'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setIsManagementCenterOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-purple-950/70 hover:bg-purple-900/70 text-purple-200 border border-purple-700/60 rounded-xl text-xs font-bold transition"
+          >
+            <FolderTree className="h-3.5 w-3.5" />
+            <span>Manage Center</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenPlusMenu}
+            className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>Add Amount</span>
+          </button>
+        </div>
+      </div>
+
       {/* Privacy Mask Banner */}
       {isPrivacyMasked && (
         <div
@@ -386,7 +467,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       )}
 
-      {/* Pending Khums Reminder Banner (stays until Remaining reaches 0) */}
+      {overviewTab === 'OVERVIEW' && (
+        <>
+          {/* Pending Khums Reminder Banner (stays until Remaining reaches 0) */}
       {metrics.pendingKhumsSnapshot && metrics.khumsRemainingPKR > 0 && (
         <div className="bg-gradient-to-r from-purple-950/70 via-slate-900 to-slate-900 border border-purple-600/50 rounded-2xl p-4 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start space-x-3">
@@ -577,7 +660,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               key={item.currency}
               type="button"
-              onClick={() => setSearchQuery(prev => (prev === item.currency ? '' : item.currency))}
+              onClick={() => {
+                setSearchQuery(item.currency);
+                setAccountGroupFilter('ALL');
+                setOverviewTab('ACCOUNTS');
+              }}
               className={`p-3 rounded-xl border text-left transition ${
                 searchQuery === item.currency
                   ? 'bg-emerald-950/50 border-emerald-500/70'
@@ -801,8 +888,150 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         )}
       </div>
+        </>
+      )}
+
+      {/* INCOME & EXPENSE TABLES TAB */}
+      {overviewTab === 'SOURCES' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/90 border border-slate-800 rounded-2xl p-4">
+            <div>
+              <h4 className="text-sm font-bold text-white">Income &amp; Expense Sources Breakdown</h4>
+              <p className="text-xs text-slate-400">
+                Separate tables for Income Sources and Expense Categories (excludes Transfers &amp; CC Payments).
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="flex bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => setSourcesPeriod('MONTH')}
+                  className={`px-3 py-1 rounded-lg ${sourcesPeriod === 'MONTH' ? 'bg-emerald-600 text-white' : 'text-slate-400'}`}
+                >
+                  This Month
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSourcesPeriod('ALL')}
+                  className={`px-3 py-1 rounded-lg ${sourcesPeriod === 'ALL' ? 'bg-emerald-600 text-white' : 'text-slate-400'}`}
+                >
+                  All Time
+                </button>
+              </div>
+              {onViewAllTransactions && (
+                <button
+                  type="button"
+                  onClick={onViewAllTransactions}
+                  className="px-3 py-1.5 bg-cyan-950/70 hover:bg-cyan-900/70 text-cyan-200 border border-cyan-700/60 rounded-xl text-xs font-bold"
+                >
+                  Full Ledger
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Income Table */}
+            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h5 className="text-sm font-bold text-emerald-300">Income Sources</h5>
+                <span className="text-xs font-mono font-bold text-emerald-400">
+                  {formatCurrencyMasked(toDisplay(incomeAndExpenseTables.totalIncomePKR), primaryCurrency, isPrivacyMasked)}
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="text-[11px] uppercase text-slate-400 border-b border-slate-800">
+                    <tr>
+                      <th className="py-2 pr-2">Source</th>
+                      <th className="py-2 px-2 text-right">Count</th>
+                      <th className="py-2 px-2 text-right">Amount</th>
+                      <th className="py-2 pl-2 text-right">Share</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/60">
+                    {incomeAndExpenseTables.incomeRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="py-6 text-center text-slate-500">
+                          No income recorded in this period.
+                        </td>
+                      </tr>
+                    ) : (
+                      incomeAndExpenseTables.incomeRows.map(r => {
+                        const pct =
+                          incomeAndExpenseTables.totalIncomePKR > 0
+                            ? Math.round((r.totalPKR / incomeAndExpenseTables.totalIncomePKR) * 100)
+                            : 0;
+                        return (
+                          <tr key={r.category} className="hover:bg-slate-950/60">
+                            <td className="py-2 pr-2 font-semibold text-white">{r.category}</td>
+                            <td className="py-2 px-2 text-right font-mono text-slate-400">{r.count}</td>
+                            <td className="py-2 px-2 text-right font-mono text-emerald-300 font-bold">
+                              {formatCurrencyMasked(toDisplay(r.totalPKR), primaryCurrency, isPrivacyMasked)}
+                            </td>
+                            <td className="py-2 pl-2 text-right font-mono text-slate-400">{pct}%</td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Expense Table */}
+            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h5 className="text-sm font-bold text-rose-300">Expense Categories</h5>
+                <span className="text-xs font-mono font-bold text-rose-400">
+                  {formatCurrencyMasked(toDisplay(incomeAndExpenseTables.totalExpensePKR), primaryCurrency, isPrivacyMasked)}
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="text-[11px] uppercase text-slate-400 border-b border-slate-800">
+                    <tr>
+                      <th className="py-2 pr-2">Category</th>
+                      <th className="py-2 px-2 text-right">Count</th>
+                      <th className="py-2 px-2 text-right">Amount</th>
+                      <th className="py-2 pl-2 text-right">Share</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/60">
+                    {incomeAndExpenseTables.expenseRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="py-6 text-center text-slate-500">
+                          No expenses recorded in this period.
+                        </td>
+                      </tr>
+                    ) : (
+                      incomeAndExpenseTables.expenseRows.map(r => {
+                        const pct =
+                          incomeAndExpenseTables.totalExpensePKR > 0
+                            ? Math.round((r.totalPKR / incomeAndExpenseTables.totalExpensePKR) * 100)
+                            : 0;
+                        return (
+                          <tr key={r.category} className="hover:bg-slate-950/60">
+                            <td className="py-2 pr-2 font-semibold text-white">{r.category}</td>
+                            <td className="py-2 px-2 text-right font-mono text-slate-400">{r.count}</td>
+                            <td className="py-2 px-2 text-right font-mono text-rose-300 font-bold">
+                              {formatCurrencyMasked(toDisplay(r.totalPKR), primaryCurrency, isPrivacyMasked)}
+                            </td>
+                            <td className="py-2 pl-2 text-right font-mono text-slate-400">{pct}%</td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Accounts & Totals Grid */}
+      {overviewTab === 'ACCOUNTS' && (
       <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
@@ -972,6 +1201,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           })}
         </div>
       </div>
+      )}
 
       <CardRegistryModal
         isOpen={isCardRegistryOpen}

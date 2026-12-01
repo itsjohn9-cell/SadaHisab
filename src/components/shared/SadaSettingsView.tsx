@@ -17,11 +17,19 @@ import {
   Vibrate, 
   Download, 
   Trash2,
-  CheckCircle2
+  CheckCircle2,
+  FolderTree,
+  Landmark,
+  TrendingUp,
+  Users,
+  CreditCard
 } from 'lucide-react';
 import { SADA_RELAY_URL, bridgeDb } from '../../services/sada-bridge';
+import { db } from '../../db/db';
+import { Account, Transaction } from '../../types';
+import { ManagementCenterModal, ManagementTab } from '../ManagementCenterModal';
 
-export type SettingsTab = 'general' | 'appearance' | 'security' | 'bridge' | 'vault';
+export type SettingsTab = 'general' | 'appearance' | 'security' | 'bridge' | 'vault' | 'management';
 
 export interface SadaSettingsViewProps {
   isOpen: boolean;
@@ -57,6 +65,18 @@ export const SadaSettingsView: React.FC<SadaSettingsViewProps> = ({
   const [relayChecking, setRelayChecking] = useState(false);
   const [outboxCount, setOutboxCount] = useState(0);
   const [sadaUidHash, setSadaUidHash] = useState<string>('');
+  const [isMgmtOpen, setIsMgmtOpen] = useState(false);
+  const [mgmtTab, setMgmtTab] = useState<ManagementTab>('CATEGORIES');
+  const [mgmtAccounts, setMgmtAccounts] = useState<Account[]>([]);
+  const [mgmtTransactions, setMgmtTransactions] = useState<Transaction[]>([]);
+
+  const openMgmt = async (tab: ManagementTab) => {
+    const [accs, txs] = await Promise.all([db.accounts.toArray(), db.transactions.toArray()]);
+    setMgmtAccounts(accs);
+    setMgmtTransactions(txs);
+    setMgmtTab(tab);
+    setIsMgmtOpen(true);
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -172,6 +192,7 @@ export const SadaSettingsView: React.FC<SadaSettingsViewProps> = ({
 
   const tabs = [
     { id: 'general', label: 'General', icon: <Globe className="w-4 h-4" /> },
+    { id: 'management', label: 'Management Center', icon: <FolderTree className="w-4 h-4" /> },
     { id: 'appearance', label: 'Appearance', icon: <Palette className="w-4 h-4" /> },
     { id: 'security', label: 'Passport & Security', icon: <Shield className="w-4 h-4" /> },
     { id: 'bridge', label: 'Bridge & Sync', icon: <Share2 className="w-4 h-4" /> },
@@ -483,6 +504,45 @@ export const SadaSettingsView: React.FC<SadaSettingsViewProps> = ({
               </div>
             )}
 
+            {/* TAB 6: MANAGEMENT CENTER */}
+            {activeTab === 'management' && (
+              <div className="space-y-4 animate-in fade-in duration-100">
+                <div>
+                  <h3 className="text-sm font-semibold text-foreground">Management Center</h3>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Manage categories, sub-categories, income sources, banks &amp; cards, beneficiaries, and payment channels with safe reassignment before delete.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {[
+                    { tab: 'CATEGORIES' as const, title: 'Categories & Sub-Categories', desc: 'Add, rename, or safely reassign Expense & Income categories.', icon: FolderTree },
+                    { tab: 'INCOME_SOURCES' as const, title: 'Income Sources', desc: 'Manage Paycheck, Bonus, Returns, Loan Returned & Family gifts.', icon: TrendingUp },
+                    { tab: 'BANKS_CARDS' as const, title: 'Banks & Cards', desc: 'Manage Bank accounts, Credit Cards & Last-4 SMS registry.', icon: Landmark },
+                    { tab: 'BENEFICIARIES' as const, title: 'Beneficiaries & Recipients', desc: 'Manage merchants, family & sub-beneficiaries.', icon: Users },
+                    { tab: 'CHANNELS' as const, title: 'Payment Channels', desc: 'Manage Raast, IBFT, Cash, Easypaisa, Apple Pay & more.', icon: CreditCard }
+                  ].map(item => {
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.tab}
+                        type="button"
+                        onClick={() => openMgmt(item.tab)}
+                        className="p-3.5 rounded-xl border border-border/70 bg-muted/20 hover:bg-muted/50 text-left flex items-start gap-3 transition"
+                      >
+                        <div className="p-2 rounded-lg bg-primary/10 text-primary shrink-0">
+                          <Icon className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <div className="text-xs font-semibold text-foreground">{item.title}</div>
+                          <div className="text-[11px] text-muted-foreground mt-0.5">{item.desc}</div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* TAB 5: VAULT & BACKUP */}
             {activeTab === 'vault' && (
               <div className="space-y-5 animate-in fade-in duration-100">
@@ -567,6 +627,19 @@ export const SadaSettingsView: React.FC<SadaSettingsViewProps> = ({
         </div>
 
       </div>
+
+      <ManagementCenterModal
+        isOpen={isMgmtOpen}
+        onClose={() => setIsMgmtOpen(false)}
+        initialTab={mgmtTab}
+        accounts={mgmtAccounts}
+        transactions={mgmtTransactions}
+        onDataChanged={async () => {
+          const [accs, txs] = await Promise.all([db.accounts.toArray(), db.transactions.toArray()]);
+          setMgmtAccounts(accs);
+          setMgmtTransactions(txs);
+        }}
+      />
     </div>
   );
 };

@@ -75,6 +75,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
   const [customCardName, setCustomCardName] = useState('');
   const [saveEntryType, setSaveEntryType] = useState<'CARD' | 'BANK' | 'OTHER'>('CARD');
   const [isCardRegistryOpen, setIsCardRegistryOpen] = useState(false);
+  const [quickCounterpartyAccountId, setQuickCounterpartyAccountId] = useState('');
   const [clipboardHint, setClipboardHint] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lastParsedTextRef = useRef<string>('');
@@ -200,10 +201,22 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
       }
 
       const converted = await convertToPKR(parsed.amount, parsed.currency);
-      const isDestCreditOnly =
-        parsed.direction === 'INCOME' || parsed.direction === 'CREDIT_CARD_PAYMENT';
+      const isTransfer = parsed.direction === 'TRANSFER';
+      const isCCPay = parsed.direction === 'CREDIT_CARD_PAYMENT';
+      const isIncome = parsed.direction === 'INCOME';
       const countsAsKhums =
         Boolean(parsed.isKhumsPayment) || parsed.category.toLowerCase() === 'khums';
+
+      const sourceAccountId = isIncome
+        ? undefined
+        : isCCPay
+        ? quickCounterpartyAccountId || undefined
+        : parsed.inferredAccountId;
+      const destinationAccountId = isIncome || isCCPay
+        ? parsed.inferredAccountId
+        : isTransfer
+        ? quickCounterpartyAccountId || undefined
+        : undefined;
 
       const tx: Transaction = {
         id: `quick-sms-${Date.now()}`,
@@ -216,8 +229,8 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
         category: countsAsKhums ? 'Khums' : parsed.category,
         subCategory: parsed.subCategory,
         merchantOrRecipient: parsed.merchantOrRecipient,
-        sourceAccountId: isDestCreditOnly ? undefined : parsed.inferredAccountId,
-        destinationAccountId: isDestCreditOnly ? parsed.inferredAccountId : undefined,
+        sourceAccountId,
+        destinationAccountId,
         beneficiaryPhone: parsed.beneficiaryPhone,
         paymentChannel: parsed.paymentChannel,
         fuelDetails: parsed.fuelDetails,
@@ -453,7 +466,15 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
-                    <label className="text-[10px] text-slate-400 block mb-1">Account / Card</label>
+                    <label className="text-[10px] text-slate-400 block mb-1">
+                      {parsed.direction === 'TRANSFER'
+                        ? 'From Source Account'
+                        : parsed.direction === 'CREDIT_CARD_PAYMENT'
+                        ? 'Credit Card Paid (To)'
+                        : parsed.direction === 'INCOME'
+                        ? 'Deposited Into Account'
+                        : 'Account / Card'}
+                    </label>
                     <select
                       value={parsed.inferredAccountId || ''}
                       onChange={e => {
@@ -470,20 +491,40 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                       ))}
                     </select>
                   </div>
-                  <div>
-                    <label className="text-[10px] text-slate-400 block mb-1">Category</label>
-                    <select
-                      value={MODAL_CATEGORIES.includes(parsed.category) ? parsed.category : 'Others'}
-                      onChange={e => setParsed({ ...parsed, category: e.target.value })}
-                      className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
-                    >
-                      {MODAL_CATEGORIES.map(cat => (
-                        <option key={cat} value={cat}>
-                          {cat}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  {(parsed.direction === 'TRANSFER' || parsed.direction === 'CREDIT_CARD_PAYMENT') ? (
+                    <div>
+                      <label className="text-[10px] text-slate-400 block mb-1">
+                        {parsed.direction === 'TRANSFER' ? 'To Destination Account' : 'Paid From Bank (Optional)'}
+                      </label>
+                      <select
+                        value={quickCounterpartyAccountId}
+                        onChange={e => setQuickCounterpartyAccountId(e.target.value)}
+                        className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
+                      >
+                        <option value="">Select Account...</option>
+                        {accounts.map(a => (
+                          <option key={a.id} value={a.id}>
+                            {a.name} ({a.currency})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="text-[10px] text-slate-400 block mb-1">Category</label>
+                      <select
+                        value={MODAL_CATEGORIES.includes(parsed.category) ? parsed.category : 'Others'}
+                        onChange={e => setParsed({ ...parsed, category: e.target.value })}
+                        className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
+                      >
+                        {MODAL_CATEGORIES.map(cat => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
 
                 <div>

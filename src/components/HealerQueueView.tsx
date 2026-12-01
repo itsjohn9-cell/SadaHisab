@@ -15,7 +15,8 @@ import {
   Trash2,
   HelpCircle
 } from 'lucide-react';
-import { db, recalculateAllAccountBalances } from '../db/db';
+import { db, deleteReceiptBlob, recalculateAllAccountBalances } from '../db/db';
+import { adjustKhumsPaymentDelta } from '../services/khumsEngine';
 
 interface HealerQueueViewProps {
   transactions: Transaction[];
@@ -67,7 +68,22 @@ export const HealerQueueView: React.FC<HealerQueueViewProps> = ({
 
   const handleDelete = async (id: string) => {
     if (confirm('Delete this transaction?')) {
+      const tx = await db.transactions.get(id);
       await db.transactions.delete(id);
+      if (tx) {
+        if (tx.receiptBlobId) await deleteReceiptBlob(tx.receiptBlobId);
+        for (const att of tx.attachments || []) {
+          await deleteReceiptBlob(att.id);
+        }
+        const wasKhums =
+          Boolean(tx.isKhumsPayment) || (tx.category || '').toLowerCase() === 'khums';
+        if (wasKhums && tx.convertedAmountPKR > 0) {
+          const year =
+            tx.khumsCycleYear ||
+            (tx.billingMonth && /^\d{4}$/.test(tx.billingMonth) ? Number(tx.billingMonth) : undefined);
+          await adjustKhumsPaymentDelta(-Number(tx.convertedAmountPKR), year);
+        }
+      }
       await recalculateAllAccountBalances();
       onRefreshData();
     }

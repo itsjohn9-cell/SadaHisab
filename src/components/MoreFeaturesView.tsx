@@ -14,11 +14,13 @@ import {
   Power,
   ChevronRight,
   BellRing,
-  CreditCard
+  CreditCard,
+  FolderTree
 } from 'lucide-react';
-import { Account } from '../types';
+import { Account, Transaction } from '../types';
 import { db } from '../db/db';
 import { CardRegistryModal } from './CardRegistryModal';
+import { ManagementCenterModal } from './ManagementCenterModal';
 import {
   FeatureRegistryState,
   OPTIONAL_FEATURES,
@@ -66,13 +68,16 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({
   const hasNotifAccess = platformBridge.hasNotificationAccess();
 
   const [isCardRegistryOpen, setIsCardRegistryOpen] = useState(false);
+  const [isManagementOpen, setIsManagementOpen] = useState(false);
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [cardCount, setCardCount] = useState<number>(0);
 
   useEffect(() => {
     db.accounts.toArray().then(setAccounts);
+    db.transactions.toArray().then(setTransactions);
     db.card_mappings.count().then(setCardCount);
-  }, [isCardRegistryOpen]);
+  }, [isCardRegistryOpen, isManagementOpen]);
 
   return (
     <div className="space-y-6">
@@ -84,6 +89,14 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsManagementOpen(true)}
+            className="px-3.5 py-2 bg-purple-950/70 hover:bg-purple-900/70 text-purple-200 border border-purple-700/60 rounded-xl text-xs font-bold transition flex items-center space-x-1.5"
+          >
+            <FolderTree className="h-4 w-4 text-purple-400" />
+            <span>Management Center</span>
+          </button>
           <button
             type="button"
             onClick={() => setIsCardRegistryOpen(true)}
@@ -241,6 +254,18 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({
         isOpen={isCardRegistryOpen}
         onClose={() => setIsCardRegistryOpen(false)}
         accounts={accounts}
+      />
+
+      <ManagementCenterModal
+        isOpen={isManagementOpen}
+        onClose={() => setIsManagementOpen(false)}
+        accounts={accounts}
+        transactions={transactions}
+        onDataChanged={() => {
+          db.accounts.toArray().then(setAccounts);
+          db.transactions.toArray().then(setTransactions);
+          db.card_mappings.count().then(setCardCount);
+        }}
       />
     </div>
   );

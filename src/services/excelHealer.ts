@@ -823,7 +823,23 @@ export async function exportToExcelWorkbook(): Promise<Blob> {
 
 // Full Database JSON Backup
 export async function exportJSONBackup(): Promise<string> {
-  const [accounts, transactions, fxRates, snapshots, sponsorships, rules, roster, loans, coords, kemati] = await Promise.all([
+  const [
+    accounts,
+    transactions,
+    fxRates,
+    snapshots,
+    sponsorships,
+    rules,
+    roster,
+    loans,
+    coords,
+    kemati,
+    cardMappings,
+    appSettings,
+    customParserRules,
+    customAssets,
+    receiptBlobs
+  ] = await Promise.all([
     db.accounts.toArray(),
     db.transactions.toArray(),
     db.fx_rates.toArray(),
@@ -833,14 +849,19 @@ export async function exportJSONBackup(): Promise<string> {
     db.roster_items.toArray(),
     db.loans.toArray(),
     db.coordinator_groups.toArray(),
-    db.kemati_records.toArray()
+    db.kemati_records.toArray(),
+    db.card_mappings.toArray(),
+    db.app_settings.toArray(),
+    db.custom_parser_rules.toArray(),
+    db.custom_assets.toArray(),
+    db.receipt_blobs.toArray()
   ]);
 
   const backupObj = {
     metadata: {
       appName: 'Sada Hisab',
       exportDate: new Date().toISOString(),
-      version: '3.0.0'
+      version: '3.1.0'
     },
     accounts,
     transactions,
@@ -851,7 +872,12 @@ export async function exportJSONBackup(): Promise<string> {
     rosterItems: roster,
     loans,
     coordinatorGroups: coords,
-    kematiRecords: kemati
+    kematiRecords: kemati,
+    cardMappings,
+    appSettings,
+    customParserRules,
+    customAssets,
+    receiptBlobs
   };
 
   return JSON.stringify(backupObj, null, 2);
@@ -875,7 +901,12 @@ export async function restoreJSONBackup(jsonString: string): Promise<{ success: 
       db.roster_items,
       db.loans,
       db.coordinator_groups,
-      db.kemati_records
+      db.kemati_records,
+      db.card_mappings,
+      db.app_settings,
+      db.custom_parser_rules,
+      db.custom_assets,
+      db.receipt_blobs
     ], async () => {
       await db.accounts.clear();
       await db.transactions.clear();
@@ -913,6 +944,26 @@ export async function restoreJSONBackup(jsonString: string): Promise<{ success: 
       if (data.kematiRecords) {
         await db.kemati_records.clear();
         await db.kemati_records.bulkAdd(data.kematiRecords);
+      }
+      if (data.cardMappings) {
+        await db.card_mappings.clear();
+        await db.card_mappings.bulkAdd(data.cardMappings);
+      }
+      if (data.appSettings) {
+        await db.app_settings.clear();
+        await db.app_settings.bulkAdd(data.appSettings);
+      }
+      if (data.customParserRules) {
+        await db.custom_parser_rules.clear();
+        await db.custom_parser_rules.bulkAdd(data.customParserRules);
+      }
+      if (data.customAssets) {
+        await db.custom_assets.clear();
+        await db.custom_assets.bulkAdd(data.customAssets);
+      }
+      if (data.receiptBlobs) {
+        await db.receipt_blobs.clear();
+        await db.receipt_blobs.bulkAdd(data.receiptBlobs);
       }
     });
 
