@@ -8,7 +8,7 @@ import {
   reassignCategory
 } from '../categoryService';
 import { getKhumsPayablePKR, getKhumsRemainingPKR } from '../khumsEngine';
-import { parseSMSMessage } from '../smsParser';
+import { parseSMSMessage, parseBulkSMSMessages } from '../smsParser';
 import { convertCurrencySync, getSyncFXRate } from '../fxService';
 import { exportJSONBackup, restoreJSONBackup, runAutoBackupIfDue, getLatestAutoBackup } from '../excelHealer';
 import { parseExtractedReceiptText } from '../billScanner';
@@ -493,5 +493,17 @@ Product number
     expect(parsed.date).toBe('2026-12-01');
     expect(parsed.merchant).toContain('PDC I/W CLEARING CHEQUE SAEED MOHAMMED ALI ALKAMDA');
     expect(parsed.billReferenceNumber).toBe('28672931519');
+  });
+
+  it('recognizes multiple freeform entries in parseBulkSMSMessages and maps Switch Cashback / Amazon cards', async () => {
+    const bulk = await parseBulkSMSMessages(
+      'Switch Cashback 110 AED groceries\nEmirates Islamic Amazon 76.83 AED shopping'
+    );
+    expect(bulk.length).toBe(2);
+    expect(bulk[0].amount).toBe(110);
+    expect(bulk[0].currency).toBe('AED');
+    expect(bulk[0].inferredAccountId).toBe('e-islamic-aed');
+    expect(bulk[1].amount).toBe(76.83);
+    expect(bulk[1].inferredAccountId).toBe('e-islamic-amazon-aed');
   });
 });

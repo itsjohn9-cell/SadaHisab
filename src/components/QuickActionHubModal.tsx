@@ -396,9 +396,9 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
                 <ClipboardPaste className="h-5 w-5" />
               </div>
               <div>
-                <div className="text-sm font-bold text-white">Paste / Read Bank SMS</div>
+                <div className="text-sm font-bold text-white">Smart Text / Paste Bank SMS (1 or More)</div>
                 <div className="text-xs text-slate-400 mt-0.5">
-                  Auto-detect Income, Expense, Card *Last-4 &amp; Available Limit (OTPs blocked)
+                  Type or paste 1 or multiple expenses/SMS — Ledger recognizes &amp; suggests entries to save
                 </div>
               </div>
             </button>

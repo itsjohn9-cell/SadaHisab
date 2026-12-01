@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  parseSMSMessage
+  parseSMSMessage,
+  parseBulkSMSMessages
 } from '../services/smsParser';
 import { stageParsedResults } from '../services/magicQueue';
 import {
@@ -71,6 +72,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
   onSuccess
 }) => {
   const [parsed, setParsed] = useState<ParsedSMSResult | null>(null);
+  const [multiItems, setMultiItems] = useState<Array<ParsedSMSResult & { _selected: boolean; _id: string }>>([]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [rememberCardLast4, setRememberCardLast4] = useState(true);
@@ -118,20 +120,36 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
       lastParsedTextRef.current = val;
       if (!trimmed) {
         setParsed(null);
+        setMultiItems([]);
         setIsEditing(false);
         return;
       }
       setIsProcessing(true);
       setClipboardHint(null);
       try {
-        const res = await parseSMSMessage(val, accounts);
-        setParsed(res);
-        setRememberCardLast4(Boolean(res.cardLast4 && !res.cardLast4Matched));
-        setCustomCardName('');
-        setSaveEntryType(res.detectedSuffixKind || 'CARD');
-        setIsEditing(!res.isOTPBlocked && (res.amount <= 0 || Boolean(res.cardLast4 && !res.cardLast4Matched)));
+        const bulk = await parseBulkSMSMessages(val, accounts);
+        if (bulk.length > 1) {
+          setParsed(null);
+          setIsEditing(false);
+          setMultiItems(
+            bulk.map((item, idx) => ({
+              ...item,
+              _id: `multi-${idx}-${Date.now()}`,
+              _selected: !item.isOTPBlocked && item.amount > 0
+            }))
+          );
+        } else {
+          const res = bulk[0] || (await parseSMSMessage(val, accounts));
+          setMultiItems([]);
+          setParsed(res);
+          setRememberCardLast4(Boolean(res.cardLast4 && !res.cardLast4Matched));
+          setCustomCardName('');
+          setSaveEntryType(res.detectedSuffixKind || 'CARD');
+          setIsEditing(!res.isOTPBlocked && (res.amount <= 0 || Boolean(res.cardLast4 && !res.cardLast4Matched)));
+        }
       } catch (err) {
         console.warn('[QuickPaste] Parse failed, opening manual draft:', err);
+        setMultiItems([]);
         setParsed({
           rawText: trimmed,
           isOTPBlocked: false,
@@ -164,6 +182,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
     } else {
       lastParsedTextRef.current = '';
       setParsed(null);
+      setMultiItems([]);
       setIsEditing(false);
       setClipboardHint(null);
     }
@@ -354,7 +373,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
           <textarea
             ref={textareaRef}
             rows={3}
-            placeholder="e.g. Your ADCB Cr.Card was used for AED 365.87 at Lulu on 04/11/2026..."
+            placeholder="Paste 1 or more lines/SMS (e.g. 'Switch Cashback 110 AED groceries' on line 1, 'Amazon 76.83 AED' on line 2)..."
             defaultValue={initialPastedText}
             onInput={e => void handleParse((e.target as HTMLTextAreaElement).value)}
             onChange={e => void handleParse(e.target.value)}
@@ -363,8 +382,170 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
             className="w-full p-3 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
           />
           {clipboardHint && <p className="text-[11px] text-amber-300">{clipboardHint}</p>}
-          {isProcessing && <p className="text-[11px] text-emerald-400">Parsing SMS...</p>}
+          {isProcessing && <p className="text-[11px] text-emerald-400">Parsing text...</p>}
         </div>
+
+        {/* Multi-Item Suggestions List (when 2+ entries are recognized) */}
+        {multiItems.length > 1 && (
+          <div className="bg-slate-950/90 border border-emerald-700/50 rounded-xl p-3.5 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-emerald-300">
+                Recognized {multiItems.length} Entries — Review &amp; Save
+              </span>
+              <span className="text-[11px] text-slate-400">
+                {multiItems.filter(i => i._selected && !i.isOTPBlocked && i.amount > 0).length} selected
+              </span>
+            </div>
+            <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+              {multiItems.map((item, idx) => (
+                <div
+                  key={item._id}
+                  className={`p-2.5 rounded-lg border text-xs space-y-2 ${
+                    item.isOTPBlocked
+                      ? 'bg-rose-950/30 border-rose-800/50 opacity-60'
+                      : item._selected
+                      ? 'bg-slate-900 border-emerald-700/40'
+                      : 'bg-slate-900/50 border-slate-800 opacity-75'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="flex items-center space-x-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        disabled={item.isOTPBlocked}
+                        checked={item._selected}
+                        onChange={e =>
+                          setMultiItems(prev =>
+                            prev.map((m, i) => (i === idx ? { ...m, _selected: e.target.checked } : m))
+                          )
+                        }
+                        className="rounded border-slate-700 bg-slate-950 text-emerald-500"
+                      />
+                      <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                        #{idx + 1} {item.isOTPBlocked ? 'OTP BLOCKED' : item.direction.replace(/_/g, ' ')}
+                      </span>
+                    </label>
+                    <input
+                      type="date"
+                      value={item.date}
+                      onChange={e =>
+                        setMultiItems(prev =>
+                          prev.map((m, i) => (i === idx ? { ...m, date: e.target.value } : m))
+                        )
+                      }
+                      className="px-1.5 py-0.5 bg-slate-950 border border-slate-800 rounded text-[11px] text-slate-300 font-mono"
+                    />
+                  </div>
+                  {!item.isOTPBlocked && (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                      <input
+                        type="text"
+                        value={item.merchantOrRecipient || ''}
+                        onChange={e =>
+                          setMultiItems(prev =>
+                            prev.map((m, i) => (i === idx ? { ...m, merchantOrRecipient: e.target.value } : m))
+                          )
+                        }
+                        placeholder="Merchant / Note"
+                        className="col-span-2 px-2 py-1 bg-slate-950 border border-slate-800 rounded text-[11px] text-white"
+                      />
+                      <div className="flex space-x-1">
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={item.amount || ''}
+                          onChange={e =>
+                            setMultiItems(prev =>
+                              prev.map((m, i) => (i === idx ? { ...m, amount: parseFloat(e.target.value) || 0 } : m))
+                            )
+                          }
+                          className="w-full px-2 py-1 bg-slate-950 border border-slate-800 rounded text-[11px] text-white font-mono"
+                        />
+                        <select
+                          value={item.currency}
+                          onChange={e =>
+                            setMultiItems(prev =>
+                              prev.map((m, i) => (i === idx ? { ...m, currency: e.target.value as any } : m))
+                            )
+                          }
+                          className="px-1 py-1 bg-slate-950 border border-slate-800 rounded text-[11px] text-white font-mono"
+                        >
+                          {supportedCurrencies.map(c => (
+                            <option key={c} value={c}>{c}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <select
+                        value={item.inferredAccountId || accounts[0]?.id || ''}
+                        onChange={e =>
+                          setMultiItems(prev =>
+                            prev.map((m, i) => (i === idx ? { ...m, inferredAccountId: e.target.value } : m))
+                          )
+                        }
+                        className="px-1.5 py-1 bg-slate-950 border border-slate-800 rounded text-[11px] text-white"
+                      >
+                        {accounts.map(a => (
+                          <option key={a.id} value={a.id}>{a.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={() => {
+                  const valid = multiItems.filter(i => !i.isOTPBlocked);
+                  const { added } = stageParsedResults(valid, 'MANUAL_PASTE');
+                  onSuccess(`Staged ${added.length} item(s) in Magic Inbox.`);
+                  onClose();
+                }}
+                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold"
+              >
+                Stage to Magic Inbox
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const toSave = multiItems.filter(i => i._selected && !i.isOTPBlocked && i.amount > 0);
+                  if (toSave.length === 0) return;
+                  for (let i = 0; i < toSave.length; i++) {
+                    const item = toSave[i];
+                    const conv = await convertToPKR(item.amount, item.currency);
+                    const accId = item.inferredAccountId || accounts[0]?.id;
+                    const tx: Transaction = {
+                      id: `quick-multi-${Date.now()}-${i}`,
+                      date: item.date || new Date().toISOString().split('T')[0],
+                      type: item.direction,
+                      amount: item.amount,
+                      currency: item.currency,
+                      convertedAmountPKR: conv.amountPKR,
+                      fxRateUsed: conv.fxRate,
+                      category: item.category || 'Misc',
+                      subCategory: item.subCategory,
+                      merchantOrRecipient: item.merchantOrRecipient || 'Quick Entry',
+                      sourceAccountId: item.direction === 'INCOME' ? undefined : accId,
+                      destinationAccountId: item.direction === 'INCOME' ? accId : undefined,
+                      description: `Smart Text Entry: ${item.rawText}`,
+                      status: 'CONFIRMED',
+                      sourceChannel: 'SMS'
+                    };
+                    await db.transactions.add(tx);
+                    pushTransactionToGoogleSheet(tx, 'ADD').catch(() => {});
+                  }
+                  await recalculateAllAccountBalances();
+                  onSuccess(`Saved ${toSave.length} transaction(s) to Ledger!`);
+                  onClose();
+                }}
+                className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold shadow-md"
+              >
+                Save Selected ({multiItems.filter(i => i._selected && !i.isOTPBlocked && i.amount > 0).length})
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* OTP Blocked Warning */}
         {parsed?.isOTPBlocked && (

@@ -352,15 +352,21 @@ export async function parseSMSMessage(
     const found = extractAfterPreposition(/(?:at|to|for)\s+([A-Za-z0-9\s.&\-+]+?)(?:\s+on|\s+ref|\.|\,|$)/i);
     if (found) merchant = found;
   }
-  // UAE: Emirates Islamic
-  else if (lower.includes('emirates islamic') || lower.includes('e islamic') || lower.includes('ei card')) {
+  // UAE: Emirates Islamic (including Switch Cashback & Amazon cards)
+  else if (
+    lower.includes('emirates islamic') ||
+    lower.includes('e islamic') ||
+    lower.includes('ei card') ||
+    lower.includes('switch cashback')
+  ) {
     confidence = 'HIGH';
     ruleApplied = 'UAE_EISLAMIC_PARSER';
     currency = 'AED';
     if (lower.includes('amazon')) inferredAccountId = 'e-islamic-amazon-aed';
+    else if (lower.includes('switch')) inferredAccountId = 'e-islamic-aed';
     else if (lower.includes('cashback')) inferredAccountId = 'e-islamic-cashback-aed';
     else inferredAccountId = 'e-islamic-aed';
-    if (lower.includes('card')) direction = 'CREDIT_CARD_SWIPE';
+    if (lower.includes('card') || lower.includes('switch')) direction = 'CREDIT_CARD_SWIPE';
     const found = extractAfterPreposition(/(?:at|to)\s+([A-Za-z0-9\s.&\-+]+?)(?:\s+on|\.|\,|$)/i);
     if (found) merchant = found;
   }
@@ -602,11 +608,18 @@ export async function parseBulkSMSMessages(
 ): Promise<ParsedSMSResult[]> {
   if (!rawBlock || !rawBlock.trim()) return [];
 
-  // Split messages by double newlines or typical SMS separators
-  const rawChunks = rawBlock
-    .split(/\n\s*\n|---|\n(?=\b(?:Dear|Your|Rs\.?|PKR\.?|AED\.?|Dhs\.?|Txn|SCB|ADCB|ENBD|Mashreq|HBL|Paid|You have|Purchase|Alert)\b)/i)
-    .map(c => c.trim())
-    .filter(c => c.length > 3);
+  // Split messages by double newlines, ---, SMS headers, or individual lines when each line has an amount (freeform multi-entry notes)
+  const rawLines = rawBlock.split('\n').map(l => l.trim()).filter(l => l.length > 3);
+  const amountLineCount = rawLines.filter(l => /\d+(?:[.,]\d+)?/.test(l)).length;
+  const looksLikeBankSms = /\b(?:Dear|Available|Avl\.?\s*Limit|Bal|Balance|OTP|Ref(?:erence)?\s*No|Thank you for using)\b/i.test(rawBlock);
+
+  const rawChunks =
+    rawLines.length > 1 && amountLineCount >= 2 && !looksLikeBankSms
+      ? rawLines
+      : rawBlock
+          .split(/\n\s*\n|---|\n(?=\b(?:Dear|Your|Rs\.?|PKR\.?|AED\.?|Dhs\.?|Txn|SCB|ADCB|ENBD|Mashreq|Mashriq|HBL|Paid|You have|Purchase|Alert)\b)/i)
+          .map(c => c.trim())
+          .filter(c => c.length > 3);
 
   const chunksToParse = rawChunks.length > 0 ? rawChunks : [rawBlock.trim()];
   const results: ParsedSMSResult[] = [];
