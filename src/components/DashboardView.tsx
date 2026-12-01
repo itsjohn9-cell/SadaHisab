@@ -8,9 +8,17 @@ import {
   RosterItem,
   DisplayCurrency,
   Currency,
-  CardMapping
+  CardMapping,
+  AccountType
 } from '../types';
 import { db } from '../db/db';
+import {
+  ACCOUNT_CATEGORY_OPTIONS,
+  DEFAULT_LIQUID_CASH_CONFIG,
+  LiquidCashConfig,
+  loadLiquidCashConfig,
+  saveLiquidCashConfig
+} from '../services/categoryService';
 import { CardRegistryModal } from './CardRegistryModal';
 import { formatCurrency, formatCurrencyMasked } from '../utils/formatters';
 import {
@@ -41,7 +49,9 @@ import {
   Copy,
   Check,
   Download,
-  FileSpreadsheet
+  FileSpreadsheet,
+  SlidersHorizontal,
+  X
 } from 'lucide-react';
 import { NavTabType } from './Navbar';
 
@@ -87,10 +97,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [cardMappings, setCardMappings] = useState<CardMapping[]>([]);
   const [isCardRegistryOpen, setIsCardRegistryOpen] = useState(false);
   const [copiedSummary, setCopiedSummary] = useState(false);
+  const [liquidConfig, setLiquidConfig] = useState<LiquidCashConfig>(DEFAULT_LIQUID_CASH_CONFIG);
+  const [isLiquidModalOpen, setIsLiquidModalOpen] = useState(false);
 
   useEffect(() => {
     db.card_mappings.toArray().then(setCardMappings);
   }, [accounts, isCardRegistryOpen]);
+
+  useEffect(() => {
+    loadLiquidCashConfig().then(setLiquidConfig);
+  }, []);
 
   // Quick Currency Converter state
   const supportedCurrencies = useMemo(() => getSupportedEntryCurrencies(), []);
@@ -110,6 +126,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const metrics = useMemo(() => {
     let totalNetWorthPKR = 0;
     let spendableCashPKR = 0;
+    let liquidAccountCount = 0;
     let custodialCashPKR = 0;
     let totalLiabilitiesPKR = 0;
 
@@ -122,10 +139,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         custodialCashPKR += balancePKR;
       } else if (acc.type === 'CREDIT_CARD' || balancePKR < 0) {
         totalLiabilitiesPKR += Math.abs(balancePKR);
-      } else if (acc.type !== 'PRIZE_BOND' && acc.type !== 'LOAN_RECEIVABLE') {
-        spendableCashPKR += balancePKR;
+      }
+
+      const isExcluded = liquidConfig.excludedAccountIds.includes(acc.id);
+      const isForceIncluded = liquidConfig.includedAccountIds.includes(acc.id);
+      if (!isExcluded) {
+        if (isForceIncluded) {
+          spendableCashPKR += balancePKR;
+          if (Math.abs(acc.currentBalance || 0) >= 0.005) liquidAccountCount += 1;
+        } else if (
+          (!acc.isCustodial || liquidConfig.includeCustodial) &&
+          acc.type !== 'CREDIT_CARD' &&
+          balancePKR >= 0 &&
+          liquidConfig.includedTypes.includes(acc.type)
+        ) {
+          spendableCashPKR += balancePKR;
+          if (Math.abs(acc.currentBalance || 0) >= 0.005) liquidAccountCount += 1;
+        }
       }
     });
+
+    if (liquidConfig.deductCreditCardPending) {
+      spendableCashPKR -= totalLiabilitiesPKR;
+    }
 
     const currentYearMonth = new Date().toISOString().slice(0, 7);
     let monthlySpentPKR = 0;
@@ -151,6 +187,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return {
       totalNetWorthPKR,
       spendableCashPKR,
+      liquidAccountCount,
       custodialCashPKR,
       totalLiabilitiesPKR,
       monthlySpentPKR,
@@ -160,7 +197,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       khumsPaidPKR,
       khumsRemainingPKR
     };
-  }, [accounts, transactions, fxRates, khumsSnapshots, rosterItems]);
+  }, [accounts, transactions, fxRates, khumsSnapshots, rosterItems, liquidConfig]);
 
   const filteredAccounts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -407,13 +444,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-lg">
           <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-400">
             <span>Spendable Liquid</span>
-            <TrendingUp className="h-4 w-4 text-cyan-400" />
+            <button
+              type="button"
+              onClick={() => setIsLiquidModalOpen(true)}
+              title="Configure Liquid Cash categories & accounts"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 text-[10px] font-bold normal-case tracking-normal transition"
+            >
+              <SlidersHorizontal className="h-3 w-3" />
+              <span>Configure</span>
+            </button>
           </div>
           <div className="mt-2 text-2xl font-extrabold text-white font-mono">
             {formatCurrencyMasked(toDisplay(metrics.spendableCashPKR), primaryCurrency, isPrivacyMasked)}
           </div>
           <div className="mt-2 text-xs text-slate-400">
-            {nonZeroCount} active accounts &bull; excludes loans &amp; Amanat
+            {metrics.liquidAccountCount} included accounts &bull;{' '}
+            {liquidConfig.includedTypes.length} categories
+            {liquidConfig.deductCreditCardPending ? ' (net of CC)' : ''}
           </div>
         </div>
 
@@ -891,6 +938,181 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         onClose={() => setIsCardRegistryOpen(false)}
         accounts={accounts}
       />
+
+      {isLiquidModalOpen && (
+        <div className="sada-modal-overlay">
+          <div className="sada-modal-card bg-slate-900 border border-slate-800 rounded-2xl max-w-lg p-5 sm:p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <SlidersHorizontal className="h-4 w-4 text-cyan-400" />
+                  <span>Liquid Cash Calculation</span>
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Add or remove account categories and specific accounts included in Spendable Liquid.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsLiquidModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 flex items-center justify-between">
+              <span className="text-xs text-slate-400">Calculated Spendable Liquid:</span>
+              <span className="text-base font-extrabold font-mono text-cyan-300">
+                {formatCurrencyMasked(toDisplay(metrics.spendableCashPKR), primaryCurrency, isPrivacyMasked)}
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                Included Account Categories
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {ACCOUNT_CATEGORY_OPTIONS.map(opt => {
+                  const checked = liquidConfig.includedTypes.includes(opt.type);
+                  return (
+                    <label
+                      key={opt.type}
+                      className={`flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer transition ${
+                        checked
+                          ? 'bg-cyan-950/30 border-cyan-700/60 text-white'
+                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => {
+                          const nextTypes: AccountType[] = checked
+                            ? liquidConfig.includedTypes.filter(t => t !== opt.type)
+                            : [...liquidConfig.includedTypes, opt.type];
+                          const next = { ...liquidConfig, includedTypes: nextTypes };
+                          setLiquidConfig(next);
+                          saveLiquidCashConfig(next);
+                        }}
+                        className="mt-0.5 rounded border-slate-600 text-cyan-500"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold">{opt.label}</div>
+                        <div className="text-[10px] text-slate-400 leading-tight">{opt.hint}</div>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-1 border-t border-slate-800">
+              <label className="flex items-center justify-between gap-2 text-xs text-slate-200 cursor-pointer">
+                <span>Include Custodial / Amanat accounts</span>
+                <input
+                  type="checkbox"
+                  checked={liquidConfig.includeCustodial}
+                  onChange={e => {
+                    const next = { ...liquidConfig, includeCustodial: e.target.checked };
+                    setLiquidConfig(next);
+                    saveLiquidCashConfig(next);
+                  }}
+                  className="rounded border-slate-600 text-cyan-500"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2 text-xs text-slate-200 cursor-pointer">
+                <span>Deduct pending Credit Card balances</span>
+                <input
+                  type="checkbox"
+                  checked={liquidConfig.deductCreditCardPending}
+                  onChange={e => {
+                    const next = { ...liquidConfig, deductCreditCardPending: e.target.checked };
+                    setLiquidConfig(next);
+                    saveLiquidCashConfig(next);
+                  }}
+                  className="rounded border-slate-600 text-cyan-500"
+                />
+              </label>
+            </div>
+
+            <div className="space-y-1.5 pt-1 border-t border-slate-800">
+              <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                Per-Account Add / Remove Overrides
+              </div>
+              <div className="max-h-40 overflow-y-auto space-y-1 pr-1">
+                {accounts
+                  .filter(a => Math.abs(a.currentBalance || 0) >= 0.005)
+                  .map(acc => {
+                    const isExcluded = liquidConfig.excludedAccountIds.includes(acc.id);
+                    const isForceIncluded = liquidConfig.includedAccountIds.includes(acc.id);
+                    const defaultIncluded =
+                      (!acc.isCustodial || liquidConfig.includeCustodial) &&
+                      acc.type !== 'CREDIT_CARD' &&
+                      (acc.currentBalance || 0) >= 0 &&
+                      liquidConfig.includedTypes.includes(acc.type);
+                    const effectiveIncluded = !isExcluded && (isForceIncluded || defaultIncluded);
+
+                    return (
+                      <label
+                        key={acc.id}
+                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800/80 text-xs cursor-pointer hover:border-slate-700"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <input
+                            type="checkbox"
+                            checked={effectiveIncluded}
+                            onChange={() => {
+                              let nextExcluded = liquidConfig.excludedAccountIds.filter(id => id !== acc.id);
+                              let nextIncluded = liquidConfig.includedAccountIds.filter(id => id !== acc.id);
+                              if (effectiveIncluded) {
+                                nextExcluded = [...nextExcluded, acc.id];
+                              } else {
+                                nextIncluded = [...nextIncluded, acc.id];
+                              }
+                              const next = {
+                                ...liquidConfig,
+                                excludedAccountIds: nextExcluded,
+                                includedAccountIds: nextIncluded
+                              };
+                              setLiquidConfig(next);
+                              saveLiquidCashConfig(next);
+                            }}
+                            className="rounded border-slate-600 text-cyan-500"
+                          />
+                          <span className="truncate text-slate-200">{acc.name}</span>
+                        </div>
+                        <span className="font-mono text-[11px] text-slate-400 shrink-0">
+                          {formatCurrencyMasked(acc.currentBalance || 0, acc.currency, isPrivacyMasked)}
+                        </span>
+                      </label>
+                    );
+                  })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={() => {
+                  setLiquidConfig(DEFAULT_LIQUID_CASH_CONFIG);
+                  saveLiquidCashConfig(DEFAULT_LIQUID_CASH_CONFIG);
+                }}
+                className="text-xs text-slate-400 hover:text-white underline"
+              >
+                Reset to Defaults
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsLiquidModalOpen(false)}
+                className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl text-xs font-bold transition"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

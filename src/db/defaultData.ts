@@ -12,36 +12,65 @@ import {
 } from '../types';
 
 export const DEFAULT_EXPENSE_CATEGORIES: string[] = [
-  'Donation',
-  'Khums',
-  'Household',
-  'Family',
   'Grocery',
-  'Bill Payment',
-  'Petrol',
-  'Mobile',
-  'School',
-  'Van',
-  'Children',
-  'Wife',
-  'Rohia',
-  'Ezzat',
-  'Dine-Out',
-  'Eat-Out',
-  'Health / Medicine',
-  'Clothing',
-  'Decoration',
-  'Gifts',
+  'Food & Dining',
+  'Bills & Utilities',
+  'Transport & Fuel',
+  'Household & Family',
+  'Education',
+  'Health & Medical',
+  'Rent & Housing',
+  'Donation & Welfare',
+  'Khums',
+  'Loans & Debt',
+  'Bank & Fees',
   'Travel',
-  'Tools',
-  'Bank',
-  'Rent',
-  'Loan Given',
-  'Loan Repaid',
-  'Savings',
-  'Misc',
-  'Others'
+  'Misc / Others'
 ];
+
+export const DEFAULT_INCOME_CATEGORIES: string[] = [
+  'Salary / Paycheck',
+  'Bonus & Incentives',
+  'Business / Freelance',
+  'Savings & Returns',
+  'Loan Returned',
+  'Family & Gifts',
+  'Refund & Reversal',
+  'Misc Income'
+];
+
+export const DEFAULT_SUBCATEGORIES_MAP: Record<string, string[]> = {
+  'Grocery': ['Supermarket', 'Fruits & Vegetables', 'Meat & Dairy', 'Bakery', 'Water'],
+  'Food & Dining': ['Restaurant', 'Takeaway / Delivery', 'Coffee & Snacks'],
+  'Bills & Utilities': ['Electricity', 'Water', 'Gas', 'Internet', 'Mobile / Telecom', 'Maintenance'],
+  'Transport & Fuel': ['Fuel / Petrol', 'Toll (Salik)', 'Parking', 'School Van', 'Ride / Taxi', 'Car Maintenance'],
+  'Household & Family': ['Wife', 'Children', 'Parents / Family', 'Rohia', 'Ezzat', 'Home Supplies', 'Clothing', 'Gifts'],
+  'Education': ['Tuition Fee', 'Books & Uniform', 'Exam / Activity'],
+  'Health & Medical': ['Medicine', 'Doctor / Clinic', 'Lab Test', 'Dental'],
+  'Rent & Housing': ['House Rent', 'Repairs', 'Decoration'],
+  'Donation & Welfare': ['Trust / Welfare', 'Student Sponsorship', 'Sadaqah', 'Zakat', 'Mosque / Community'],
+  'Khums': ['Sahm-e-Imam', 'Sahm-e-Sadat', 'Khums Payment'],
+  'Loans & Debt': ['Loan Given', 'Loan Repaid'],
+  'Bank & Fees': ['Bank Charges', 'FX Fee', 'Card Annual Fee'],
+  'Travel': ['Flights', 'Hotel', 'Visa / Insurance'],
+  'Misc / Others': ['General', 'Tools', 'Other'],
+  'Salary / Paycheck': ['Monthly Salary', 'Allowance', 'Reimbursement'],
+  'Bonus & Incentives': ['Annual Bonus', 'Performance Bonus', 'Promo / Cashback'],
+  'Business / Freelance': ['Consulting', 'Project Fee'],
+  'Savings & Returns': ['Profit / Return', 'Prize Bond', 'Currency Gain'],
+  'Loan Returned': ['From Abu', 'From Friend / Family', 'Other Recovery'],
+  'Family & Gifts': ['From Abu', 'From Mama', 'Gift'],
+  'Refund & Reversal': ['Merchant Refund', 'Bank Reversal'],
+  'Misc Income': ['Petty Cash', 'Other'],
+  // Legacy category sub-category fallbacks so older entries still get helpful suggestions:
+  'Household': ['Wife', 'Children', 'Home Supplies', 'Rohia', 'Ezzat'],
+  'Family': ['Wife', 'Children', 'Parents / Family'],
+  'Bill Payment': ['Electricity', 'Water', 'Gas', 'Internet', 'Mobile / Telecom'],
+  'Petrol': ['Fuel / Petrol'],
+  'School': ['Tuition Fee', 'Books & Uniform'],
+  'Van': ['School Van'],
+  'Donation': ['Trust / Welfare', 'Student Sponsorship', 'Sadaqah']
+};
 
 export const DEFAULT_ACCOUNTS: Account[] = [
   {

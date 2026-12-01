@@ -23,8 +23,14 @@ import {
   applyKhumsPaymentToSnapshot,
   getDefaultKhumsPaymentYear
 } from '../services/khumsEngine';
-import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
-import { X, Phone, CreditCard, Scale, Paperclip, Trash2, ListChecks } from 'lucide-react';
+import {
+  DEFAULT_CATEGORY_SETTINGS,
+  CategorySettings,
+  loadCategorySettings,
+  saveCategorySettings,
+  resetCategorySettings
+} from '../services/categoryService';
+import { X, Phone, CreditCard, Scale, Paperclip, Trash2, ListChecks, Settings2, Plus, RotateCcw, ArrowLeftRight } from 'lucide-react';
 
 interface TransactionModalProps {
   isOpen: boolean;
@@ -46,13 +52,18 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [amount, setAmount] = useState<number>(0);
   const [currency, setCurrency] = useState<Currency>('PKR');
   const [date, setDate] = useState<string>(new Date().toISOString().split('T')[0]);
-  const [category, setCategory] = useState<string>('Household');
+  const [category, setCategory] = useState<string>('Grocery');
+  const [subCategory, setSubCategory] = useState<string>('');
   const [customCategory, setCustomCategory] = useState<string>('');
   const [merchantOrRecipient, setMerchantOrRecipient] = useState<string>('');
   const [sourceAccountId, setSourceAccountId] = useState<string>('');
   const [destinationAccountId, setDestinationAccountId] = useState<string>('');
   const [beneficiaryPhone, setBeneficiaryPhone] = useState<string>('');
   const [paymentChannel, setPaymentChannel] = useState<string>('');
+  const [billingMonth, setBillingMonth] = useState<string>(new Date().toISOString().slice(0, 7));
+  const [monthsCovered, setMonthsCovered] = useState<number>(1);
+  const [subBeneficiary, setSubBeneficiary] = useState<string>('');
+  const [showAdditionalInfo, setShowAdditionalInfo] = useState<boolean>(false);
   const [description, setDescription] = useState<string>('');
   const [itemizedList, setItemizedList] = useState<string>('');
   const [attachments, setAttachments] = useState<TransactionAttachment[]>([]);
@@ -60,15 +71,44 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [convertedPKR, setConvertedPKR] = useState<number>(0);
   const [convertedInAccountCur, setConvertedInAccountCur] = useState<number>(0);
   const [convertedDestCur, setConvertedDestCur] = useState<number>(0);
+  const [customDestAmount, setCustomDestAmount] = useState<string>('');
+  const [isDestAmountManuallyEdited, setIsDestAmountManuallyEdited] = useState<boolean>(false);
   const [fxRateUsed, setFxRateUsed] = useState<number>(1.0);
   const [isKhumsPayment, setIsKhumsPayment] = useState<boolean>(false);
   const [khumsCycleYear, setKhumsCycleYear] = useState<number>(2026);
   const [availableKhumsYears, setAvailableKhumsYears] = useState<number[]>([2026, 2027]);
+  const [categorySettings, setCategorySettings] = useState<CategorySettings>(DEFAULT_CATEGORY_SETTINGS);
+  const [showCategoryManager, setShowCategoryManager] = useState<boolean>(false);
+  const [newCategoryName, setNewCategoryName] = useState<string>('');
+  const [historicalSubCategories, setHistoricalSubCategories] = useState<string[]>([]);
+  const [historicalChannels, setHistoricalChannels] = useState<string[]>([]);
 
   const supportedCurrencies = getSupportedEntryCurrencies();
 
   useEffect(() => {
     if (!isOpen) return;
+    loadCategorySettings().then(setCategorySettings);
+    db.transactions.toArray().then(allTx => {
+      const subSet = new Set<string>();
+      const chSet = new Set<string>([
+        'Bank Transfer / IBFT',
+        'Raast',
+        'Credit Card',
+        'Debit Card',
+        'Cash',
+        'Easypaisa',
+        'JazzCash',
+        'NayaPay',
+        'SadaPay',
+        'Apple Pay'
+      ]);
+      for (const tx of allTx) {
+        if (tx.subCategory?.trim()) subSet.add(tx.subCategory.trim());
+        if (tx.paymentChannel?.trim()) chSet.add(tx.paymentChannel.trim());
+      }
+      setHistoricalSubCategories(Array.from(subSet).sort((a, b) => a.localeCompare(b)));
+      setHistoricalChannels(Array.from(chSet).sort((a, b) => a.localeCompare(b)));
+    });
     getDefaultKhumsPaymentYear().then(y => {
       if (!editingTransaction?.khumsCycleYear) setKhumsCycleYear(y);
     });
@@ -81,23 +121,37 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setType(editingTransaction.type);
       setAmount(editingTransaction.amount);
       setCurrency(editingTransaction.currency);
-      setDate(editingTransaction.date || new Date().toISOString().split('T')[0]);
-      const cat = editingTransaction.category || 'Household';
-      if (DEFAULT_EXPENSE_CATEGORIES.includes(cat) || cat === 'Khums') {
-        setCategory(cat);
-        setCustomCategory('');
-      } else {
-        setCategory('Others');
-        setCustomCategory(cat);
-      }
+      const txDate = editingTransaction.date || new Date().toISOString().split('T')[0];
+      setDate(txDate);
+      setCategory(editingTransaction.category || (editingTransaction.type === 'INCOME' ? 'Salary / Paycheck' : 'Grocery'));
+      setSubCategory(editingTransaction.subCategory || '');
+      setCustomCategory('');
       setMerchantOrRecipient(editingTransaction.merchantOrRecipient || '');
       setSourceAccountId(editingTransaction.sourceAccountId || '');
       setDestinationAccountId(editingTransaction.destinationAccountId || '');
       setBeneficiaryPhone(editingTransaction.beneficiaryPhone || '');
       setPaymentChannel(editingTransaction.paymentChannel || '');
+      setBillingMonth(
+        editingTransaction.billingMonth && /^\d{4}-\d{2}$/.test(editingTransaction.billingMonth)
+          ? editingTransaction.billingMonth
+          : txDate.slice(0, 7)
+      );
+      setMonthsCovered(editingTransaction.monthsCovered || 1);
+      setSubBeneficiary(editingTransaction.subBeneficiary || '');
+      setShowAdditionalInfo(
+        Boolean(editingTransaction.paymentChannel || editingTransaction.subBeneficiary || (editingTransaction.monthsCovered && editingTransaction.monthsCovered > 1))
+      );
       setDescription(editingTransaction.description || '');
       setItemizedList(editingTransaction.itemizedList || '');
       setAttachments(editingTransaction.attachments || []);
+      if (editingTransaction.destinationAmount !== undefined) {
+        setCustomDestAmount(String(editingTransaction.destinationAmount));
+        setConvertedDestCur(editingTransaction.destinationAmount);
+        setIsDestAmountManuallyEdited(true);
+      } else {
+        setCustomDestAmount('');
+        setIsDestAmountManuallyEdited(false);
+      }
       const wasKhums =
         Boolean(editingTransaction.isKhumsPayment) ||
         (editingTransaction.category || '').toLowerCase() === 'khums';
@@ -108,18 +162,26 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         setKhumsCycleYear(Number(editingTransaction.billingMonth));
       }
     } else {
+      const today = new Date().toISOString().split('T')[0];
       setType('EXPENSE');
       setAmount(0);
       setCurrency('PKR');
-      setDate(new Date().toISOString().split('T')[0]);
-      setCategory('Household');
+      setDate(today);
+      setCategory('Grocery');
+      setSubCategory('');
       setCustomCategory('');
       setMerchantOrRecipient('');
       setBeneficiaryPhone('');
       setPaymentChannel('');
+      setBillingMonth(today.slice(0, 7));
+      setMonthsCovered(1);
+      setSubBeneficiary('');
+      setShowAdditionalInfo(false);
       setDescription('');
       setItemizedList('');
       setAttachments([]);
+      setCustomDestAmount('');
+      setIsDestAmountManuallyEdited(false);
       setIsKhumsPayment(false);
     }
   }, [isOpen, editingTransaction]);
@@ -155,7 +217,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       if (amount <= 0) {
         setConvertedPKR(0);
         setConvertedInAccountCur(0);
-        setConvertedDestCur(0);
+        if (!isDestAmountManuallyEdited) {
+          setConvertedDestCur(0);
+          setCustomDestAmount('');
+        }
         return;
       }
       const res = await convertToPKR(amount, currency);
@@ -171,16 +236,105 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         setConvertedInAccountCur(amount);
       }
 
-      const dstAcc = accounts.find(a => a.id === destinationAccountId);
-      if (dstAcc && dstAcc.currency !== currency) {
-        const convDst = await convertBetweenCurrencies(amount, currency, dstAcc.currency);
-        setConvertedDestCur(convDst.convertedAmount);
-      } else {
-        setConvertedDestCur(amount);
+      if (!isDestAmountManuallyEdited) {
+        const dstAcc = accounts.find(a => a.id === destinationAccountId);
+        if (dstAcc && dstAcc.currency !== currency) {
+          const convDst = await convertBetweenCurrencies(amount, currency, dstAcc.currency);
+          setConvertedDestCur(convDst.convertedAmount);
+          setCustomDestAmount(String(convDst.convertedAmount));
+        } else {
+          setConvertedDestCur(amount);
+          setCustomDestAmount(String(amount));
+        }
       }
     }
     updateConversion();
-  }, [amount, currency, sourceAccountId, destinationAccountId, type, accounts]);
+  }, [amount, currency, sourceAccountId, destinationAccountId, type, accounts, isDestAmountManuallyEdited]);
+
+  const handleResetAutoDestAmount = async () => {
+    setIsDestAmountManuallyEdited(false);
+    const dstAcc = accounts.find(a => a.id === destinationAccountId);
+    if (!dstAcc || amount <= 0) return;
+    if (dstAcc.currency !== currency) {
+      const convDst = await convertBetweenCurrencies(amount, currency, dstAcc.currency);
+      setConvertedDestCur(convDst.convertedAmount);
+      setCustomDestAmount(String(convDst.convertedAmount));
+    } else {
+      setConvertedDestCur(amount);
+      setCustomDestAmount(String(amount));
+    }
+  };
+
+  const handleTypeSwitch = (nextType: TransactionType) => {
+    setType(nextType);
+    setIsDestAmountManuallyEdited(false);
+    if (!editingTransaction) {
+      if (nextType === 'INCOME' && !categorySettings.incomeCategories.includes(category)) {
+        setCategory(categorySettings.incomeCategories[0] || 'Salary / Paycheck');
+      } else if (nextType !== 'INCOME' && !categorySettings.expenseCategories.includes(category)) {
+        setCategory(categorySettings.expenseCategories[0] || 'Grocery');
+      }
+    }
+  };
+
+  const activeCategoryList = React.useMemo(() => {
+    const base =
+      type === 'INCOME'
+        ? categorySettings.incomeCategories
+        : categorySettings.expenseCategories;
+    const list = [...base];
+    if (category && !list.includes(category)) {
+      list.push(category);
+    }
+    return list;
+  }, [type, categorySettings, category]);
+
+  const subCategorySuggestions = React.useMemo(() => {
+    const mapped = categorySettings.subCategoriesMap[category] || [];
+    return Array.from(new Set([...mapped, ...historicalSubCategories]));
+  }, [categorySettings, category, historicalSubCategories]);
+
+  const handleAddCategory = async () => {
+    const trimmed = newCategoryName.trim();
+    if (!trimmed) return;
+    const isInc = type === 'INCOME';
+    const next: CategorySettings = {
+      ...categorySettings,
+      expenseCategories: isInc
+        ? categorySettings.expenseCategories
+        : Array.from(new Set([...categorySettings.expenseCategories, trimmed])),
+      incomeCategories: isInc
+        ? Array.from(new Set([...categorySettings.incomeCategories, trimmed]))
+        : categorySettings.incomeCategories
+    };
+    setCategorySettings(next);
+    setCategory(trimmed);
+    setNewCategoryName('');
+    await saveCategorySettings(next);
+  };
+
+  const handleRemoveCategory = async (catToRemove: string) => {
+    const isInc = type === 'INCOME';
+    const current = isInc ? categorySettings.incomeCategories : categorySettings.expenseCategories;
+    if (current.length <= 1) return;
+    const filtered = current.filter(c => c !== catToRemove);
+    const next: CategorySettings = {
+      ...categorySettings,
+      expenseCategories: isInc ? categorySettings.expenseCategories : filtered,
+      incomeCategories: isInc ? filtered : categorySettings.incomeCategories
+    };
+    setCategorySettings(next);
+    if (category === catToRemove) {
+      setCategory(filtered[0] || 'Misc / Others');
+    }
+    await saveCategorySettings(next);
+  };
+
+  const handleResetCategories = async () => {
+    const defaults = await resetCategorySettings();
+    setCategorySettings(defaults);
+    setCategory(type === 'INCOME' ? defaults.incomeCategories[0] : defaults.expenseCategories[0]);
+  };
 
   const handleMerchantChange = (text: string) => {
     setMerchantOrRecipient(text);
@@ -232,7 +386,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         finalCurrency = srcAcc.currency;
         noteSuffix = ` (Entered as ${amount} ${currency})`;
       }
-      if (dstAcc && dstAcc.currency !== finalCurrency) {
+      const parsedCustomDest = parseFloat(customDestAmount);
+      if (dstAcc && !isNaN(parsedCustomDest) && parsedCustomDest > 0) {
+        destinationAmount = Math.round(parsedCustomDest * 100) / 100;
+      } else if (dstAcc && dstAcc.currency !== finalCurrency) {
         const convDst = await convertBetweenCurrencies(finalAmount, finalCurrency, dstAcc.currency);
         destinationAmount = convDst.convertedAmount;
       } else if (dstAcc) {
@@ -251,21 +408,24 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     const resolvedCategory =
       isKhumsPayment
         ? 'Khums'
-        : category === 'Others' && customCategory.trim()
+        : (category === 'Others' || category === 'Misc / Others') && customCategory.trim()
         ? customCategory.trim()
-        : category.trim() || 'Misc';
+        : category.trim() || 'Misc / Others';
 
     const newTx: Transaction = {
       ...(editingTransaction || {}),
       id: editingTransaction?.id || `tx-${Date.now()}`,
       date,
-      billingMonth: isKhumsPayment ? String(khumsCycleYear) : date.slice(0, 7),
+      billingMonth: isKhumsPayment ? String(khumsCycleYear) : billingMonth || date.slice(0, 7),
+      monthsCovered: monthsCovered > 1 ? monthsCovered : undefined,
       type,
       amount: finalAmount,
       currency: finalCurrency,
       convertedAmountPKR: convertedPKR,
       fxRateUsed,
       category: resolvedCategory,
+      subCategory: subCategory.trim() || undefined,
+      subBeneficiary: subBeneficiary.trim() || undefined,
       merchantOrRecipient: merchantOrRecipient.trim() || undefined,
       sourceAccountId: type !== 'INCOME' && sourceAccountId ? sourceAccountId : undefined,
       destinationAccountId:
@@ -354,7 +514,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 <button
                   key={t.id}
                   type="button"
-                  onClick={() => setType(t.id)}
+                  onClick={() => handleTypeSwitch(t.id)}
                   className={`py-1.5 rounded-lg transition ${
                     type === t.id ? t.cls : 'text-slate-400 hover:text-white'
                   }`}
@@ -455,67 +615,218 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               type === 'INCOME' || type === 'TRANSFER' || type === 'CREDIT_CARD_PAYMENT'
                 ? accounts.find(a => a.id === destinationAccountId)
                 : undefined;
+            const isTwoSided = type === 'TRANSFER' || type === 'CREDIT_CARD_PAYMENT';
+            const parsedDest = parseFloat(customDestAmount);
+            const effectiveDestAmount =
+              isTwoSided && dstAcc && !isNaN(parsedDest) && parsedDest > 0
+                ? parsedDest
+                : convertedDestCur;
+            const hasCurrencyDiff =
+              isTwoSided &&
+              dstAcc &&
+              ((srcAcc && srcAcc.currency !== dstAcc.currency) || currency !== dstAcc.currency);
+
             if (!srcAcc && !dstAcc) return null;
             return (
-              <div className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs space-y-1 font-mono">
-                {srcAcc && (
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-slate-400">
-                      From ({srcAcc.name}): <strong className="text-slate-200">{formatCurrency(srcAcc.currentBalance || 0, srcAcc.currency)}</strong>
-                    </span>
-                    <span className="text-rose-400 font-bold">
-                      New: {formatCurrency(Math.round(((srcAcc.currentBalance || 0) - convertedInAccountCur) * 100) / 100, srcAcc.currency)}
-                    </span>
+              <div className="space-y-2">
+                {hasCurrencyDiff && dstAcc && (
+                  <div className="bg-cyan-950/30 border border-cyan-800/50 rounded-xl p-3 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-semibold text-cyan-200 flex items-center gap-1.5">
+                        <ArrowLeftRight className="h-3.5 w-3.5 text-cyan-400" />
+                        <span>
+                          Credited / Received in {dstAcc.name} ({dstAcc.currency})
+                        </span>
+                      </label>
+                      {isDestAmountManuallyEdited && (
+                        <button
+                          type="button"
+                          onClick={handleResetAutoDestAmount}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-cyan-300 hover:text-white px-2 py-0.5 rounded-lg bg-cyan-900/50 border border-cyan-700/50"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          <span>Reset Auto FX</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        step="any"
+                        value={customDestAmount}
+                        onChange={e => {
+                          setCustomDestAmount(e.target.value);
+                          setIsDestAmountManuallyEdited(true);
+                          const val = parseFloat(e.target.value);
+                          if (!isNaN(val) && val >= 0) setConvertedDestCur(val);
+                        }}
+                        placeholder={`Amount in ${dstAcc.currency}`}
+                        className="w-full px-3 py-1.5 bg-slate-950 border border-cyan-700/60 rounded-xl text-sm font-mono font-bold text-white focus:outline-none focus:border-cyan-400"
+                      />
+                      <span className="text-xs font-mono font-bold text-cyan-300 shrink-0">
+                        {dstAcc.currency}
+                      </span>
+                    </div>
+                    {convertedInAccountCur > 0 && effectiveDestAmount > 0 && srcAcc && (
+                      <div className="text-[11px] text-slate-400 font-mono flex items-center justify-between">
+                        <span>
+                          Effective rate: 1 {srcAcc.currency} ={' '}
+                          {(effectiveDestAmount / convertedInAccountCur).toFixed(4)} {dstAcc.currency}
+                        </span>
+                        <span className={isDestAmountManuallyEdited ? 'text-amber-300' : 'text-cyan-400'}>
+                          {isDestAmountManuallyEdited ? 'Manual rate' : 'Auto FX'}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 )}
-                {dstAcc && (
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-slate-400">
-                      To ({dstAcc.name}): <strong className="text-slate-200">{formatCurrency(dstAcc.currentBalance || 0, dstAcc.currency)}</strong>
-                    </span>
-                    <span className="text-emerald-400 font-bold">
-                      New: {formatCurrency(Math.round(((dstAcc.currentBalance || 0) + convertedDestCur) * 100) / 100, dstAcc.currency)}
-                    </span>
-                  </div>
-                )}
+
+                <div className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs space-y-1 font-mono">
+                  {srcAcc && (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-slate-400">
+                        From ({srcAcc.name}): <strong className="text-slate-200">{formatCurrency(srcAcc.currentBalance || 0, srcAcc.currency)}</strong>
+                      </span>
+                      <span className="text-rose-400 font-bold">
+                        New: {formatCurrency(Math.round(((srcAcc.currentBalance || 0) - convertedInAccountCur) * 100) / 100, srcAcc.currency)}
+                      </span>
+                    </div>
+                  )}
+                  {dstAcc && (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-slate-400">
+                        To ({dstAcc.name}): <strong className="text-slate-200">{formatCurrency(dstAcc.currentBalance || 0, dstAcc.currency)}</strong>
+                      </span>
+                      <span className="text-emerald-400 font-bold">
+                        New: {formatCurrency(Math.round(((dstAcc.currentBalance || 0) + effectiveDestAmount) * 100) / 100, dstAcc.currency)}
+                      </span>
+                    </div>
+                  )}
+                </div>
               </div>
             );
           })()}
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="text-xs text-slate-400">Date</label>
               <input
                 type="date"
                 required
                 value={date}
-                onChange={e => setDate(e.target.value)}
+                onChange={e => {
+                  setDate(e.target.value);
+                  if (!editingTransaction) setBillingMonth(e.target.value.slice(0, 7));
+                }}
                 className="w-full mt-1 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
               />
             </div>
             <div>
-              <label className="text-xs text-slate-400">Category / Label</label>
+              <div className="flex items-center justify-between">
+                <label className="text-xs text-slate-400">Category</label>
+                <button
+                  type="button"
+                  onClick={() => setShowCategoryManager(prev => !prev)}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400 hover:text-emerald-300"
+                >
+                  <Settings2 className="h-3 w-3" />
+                  <span>{showCategoryManager ? 'Done' : 'Add/Remove'}</span>
+                </button>
+              </div>
               <select
                 value={category}
                 onChange={e => setCategory(e.target.value)}
                 className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500"
               >
-                {DEFAULT_EXPENSE_CATEGORIES.map(c => (
+                {activeCategoryList.map(c => (
                   <option key={c} value={c}>
                     {c}
                   </option>
                 ))}
               </select>
             </div>
-          </div>
-
-          {category === 'Others' && (
             <div>
-              <label className="text-xs text-slate-400">Custom Category Name (Others)</label>
+              <label className="text-xs text-slate-400">Sub-Category</label>
               <input
                 type="text"
-                required
-                placeholder="Type custom category..."
+                list="tx-subcategory-suggestions"
+                placeholder="e.g. Supermarket, Fuel..."
+                value={subCategory}
+                onChange={e => setSubCategory(e.target.value)}
+                className="w-full mt-1 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+              />
+              <datalist id="tx-subcategory-suggestions">
+                {subCategorySuggestions.map(sc => (
+                  <option key={sc} value={sc} />
+                ))}
+              </datalist>
+            </div>
+          </div>
+
+          {showCategoryManager && (
+            <div className="bg-slate-950/90 border border-emerald-800/50 rounded-xl p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-emerald-300">
+                  Manage {type === 'INCOME' ? 'Income' : 'Expense'} Categories
+                </span>
+                <button
+                  type="button"
+                  onClick={handleResetCategories}
+                  className="text-[11px] text-slate-400 hover:text-white underline"
+                >
+                  Reset Clean Defaults
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  placeholder={`New ${type === 'INCOME' ? 'income' : 'expense'} category...`}
+                  value={newCategoryName}
+                  onChange={e => setNewCategoryName(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddCategory();
+                    }
+                  }}
+                  className="flex-1 px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddCategory}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Add</span>
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                {(type === 'INCOME' ? categorySettings.incomeCategories : categorySettings.expenseCategories).map(c => (
+                  <span
+                    key={c}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-700 text-[11px] text-slate-200"
+                  >
+                    <span>{c}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveCategory(c)}
+                      title={`Remove ${c}`}
+                      className="text-slate-400 hover:text-rose-400 font-bold"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {(category === 'Others' || category === 'Misc / Others') && (
+            <div>
+              <label className="text-xs text-slate-400">Custom Category Name (optional)</label>
+              <input
+                type="text"
+                placeholder="Type custom category or leave blank..."
                 value={customCategory}
                 onChange={e => setCustomCategory(e.target.value)}
                 className="w-full mt-1 px-3 py-2 bg-slate-950 border border-emerald-700/60 rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500"
@@ -523,21 +834,85 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             </div>
           )}
 
-          <div className="flex flex-wrap gap-1.5">
-            {['Grocery', 'Bill Payment', 'Donation', 'Khums', 'Petrol', 'School', 'Household', 'Family', 'Others'].map(c => (
-              <button
-                key={c}
-                type="button"
-                onClick={() => setCategory(c)}
-                className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold transition ${
-                  category === c
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-slate-950 text-slate-400 hover:text-white border border-slate-800'
-                }`}
-              >
-                {c}
-              </button>
-            ))}
+          {subCategorySuggestions.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">Sub:</span>
+              {subCategorySuggestions.slice(0, 8).map(sc => (
+                <button
+                  key={sc}
+                  type="button"
+                  onClick={() => setSubCategory(sc)}
+                  className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold transition ${
+                    subCategory === sc
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-slate-950 text-slate-400 hover:text-white border border-slate-800'
+                  }`}
+                >
+                  {sc}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-2.5 space-y-2">
+            <button
+              type="button"
+              onClick={() => setShowAdditionalInfo(prev => !prev)}
+              className="w-full flex items-center justify-between text-xs font-semibold text-slate-300 hover:text-white"
+            >
+              <span>Additional Sheet Info (Channel, Billing Month, Sub-Beneficiary)</span>
+              <span className="text-[11px] text-cyan-400">{showAdditionalInfo ? 'Hide' : 'Show'}</span>
+            </button>
+            {showAdditionalInfo && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                <div>
+                  <label className="text-[11px] text-slate-400">Payment Channel</label>
+                  <input
+                    type="text"
+                    list="tx-channel-suggestions"
+                    placeholder="e.g. Raast, IBFT, Cash, Easypaisa..."
+                    value={paymentChannel}
+                    onChange={e => setPaymentChannel(e.target.value)}
+                    className="w-full mt-1 px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white"
+                  />
+                  <datalist id="tx-channel-suggestions">
+                    {historicalChannels.map(ch => (
+                      <option key={ch} value={ch} />
+                    ))}
+                  </datalist>
+                </div>
+                <div>
+                  <label className="text-[11px] text-slate-400">Sub-Beneficiary (Student / Person)</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Bais Ali, Wife, Home..."
+                    value={subBeneficiary}
+                    onChange={e => setSubBeneficiary(e.target.value)}
+                    className="w-full mt-1 px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] text-slate-400">Billing Month</label>
+                  <input
+                    type="month"
+                    value={billingMonth}
+                    onChange={e => setBillingMonth(e.target.value)}
+                    className="w-full mt-1 px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] text-slate-400">Months Covered</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={24}
+                    value={monthsCovered}
+                    onChange={e => setMonthsCovered(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                    className="w-full mt-1 px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white font-mono"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           <div>
