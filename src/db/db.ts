@@ -367,8 +367,10 @@ export async function adjustAccountBalance(params: {
   mode: 'ADD' | 'SUBTRACT' | 'SET';
   category?: string;
   note?: string;
-}): Promise<{ accountName: string; newBalance: number; accountCurrency: string }> {
-  const { accountId, amount, inputCurrency, mode, category = 'Balance Update', note } = params;
+  itemizedList?: string;
+  attachments?: TransactionAttachment[];
+}): Promise<{ accountName: string; newBalance: number; accountCurrency: string; transaction?: Transaction }> {
+  const { accountId, amount, inputCurrency, mode, category = 'Balance Update', note, itemizedList, attachments } = params;
   const account = await db.accounts.get(accountId);
   if (!account) throw new Error('Account not found');
 
@@ -421,6 +423,9 @@ export async function adjustAccountBalance(params: {
     sourceAccountId: isAdd ? undefined : account.id,
     destinationAccountId: isAdd ? account.id : undefined,
     description: note?.trim() || `Quick balance update (${amount} ${inputCurrency})`,
+    itemizedList: itemizedList?.trim() || undefined,
+    attachments: attachments && attachments.length > 0 ? attachments : undefined,
+    receiptBlobId: attachments?.[0]?.id,
     status: 'CONFIRMED',
     sourceChannel: 'MANUAL',
     createdAt: new Date().toISOString()
@@ -432,7 +437,8 @@ export async function adjustAccountBalance(params: {
   return {
     accountName: account.name,
     newBalance: updated?.currentBalance ?? amountInAccountCur,
-    accountCurrency: account.currency
+    accountCurrency: account.currency,
+    transaction: tx
   };
 }
 

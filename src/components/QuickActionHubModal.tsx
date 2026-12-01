@@ -10,13 +10,16 @@ import {
   Mic,
   ArrowLeft,
   Landmark,
-  PlusCircle
+  PlusCircle,
+  Paperclip,
+  Trash2
 } from 'lucide-react';
-import { Account, AccountCountry, AccountType, Currency, FXRate, RosterItem } from '../types';
-import { adjustAccountBalance, createNewAccount, db, saveAccountCardLast4 } from '../db/db';
+import { Account, AccountCountry, AccountType, Currency, FXRate, RosterItem, TransactionAttachment } from '../types';
+import { adjustAccountBalance, createNewAccount, db, deleteReceiptBlob, saveAccountCardLast4, saveReceiptAttachment } from '../db/db';
 import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
 import { convertBetweenCurrencies, convertToPKR, getSupportedEntryCurrencies } from '../services/fxService';
 import { applyKhumsPaymentToSnapshot } from '../services/khumsEngine';
+import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { FeatureRegistryState } from '../services/featureFlags';
 import { formatCurrency } from '../utils/formatters';
 
@@ -65,6 +68,8 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
   const [note, setNote] = useState<string>('');
   const [previewAccountAmt, setPreviewAccountAmt] = useState<number>(0);
   const [balIsKhumsPayment, setBalIsKhumsPayment] = useState<boolean>(false);
+  const [balItemizedList, setBalItemizedList] = useState<string>('');
+  const [balAttachments, setBalAttachments] = useState<TransactionAttachment[]>([]);
 
   // New account / sub-account / Others form state
   const [newAccType, setNewAccType] = useState<AccountType>('BANK');
@@ -160,8 +165,15 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
         inputCurrency,
         mode: balMode,
         category: resolvedCategory,
-        note
+        note,
+        itemizedList: balItemizedList,
+        attachments: balAttachments
       });
+      if (res.transaction) {
+        pushTransactionToGoogleSheet(res.transaction, 'ADD').catch(() => {});
+      }
+      setBalItemizedList('');
+      setBalAttachments([]);
       if (balMode === 'SUBTRACT' && (balIsKhumsPayment || resolvedCategory.toLowerCase() === 'khums')) {
         const { amountPKR } = await convertToPKR(num, inputCurrency);
         await applyKhumsPaymentToSnapshot(amountPKR);
@@ -644,6 +656,62 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
                 className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
               />
             </div>
+
+            {balMode !== 'SET' && (
+              <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2">
+                <input
+                  type="text"
+                  placeholder="Bill details / grocery list (optional)..."
+                  value={balItemizedList}
+                  onChange={e => setBalItemizedList(e.target.value)}
+                  className="w-full px-3 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-xs text-white"
+                />
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-slate-300 font-semibold flex items-center space-x-1.5">
+                    <Paperclip className="h-3.5 w-3.5 text-cyan-400" />
+                    <span>Bill Snapshot / PDF ({balAttachments.length})</span>
+                  </span>
+                  <label className="cursor-pointer px-2.5 py-1 bg-cyan-950 hover:bg-cyan-900 text-cyan-200 border border-cyan-800/60 rounded-lg text-[11px] font-semibold">
+                    + Attach PDF / Photo
+                    <input
+                      type="file"
+                      multiple
+                      accept="image/*,application/pdf,.txt,.csv,.doc,.docx,.xls,.xlsx"
+                      className="hidden"
+                      onChange={async e => {
+                        const files = e.target.files;
+                        if (!files || files.length === 0) return;
+                        const added: TransactionAttachment[] = [];
+                        for (let i = 0; i < files.length; i++) {
+                          added.push(await saveReceiptAttachment(files[i]));
+                        }
+                        setBalAttachments(prev => [...prev, ...added]);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+                {balAttachments.length > 0 && (
+                  <div className="space-y-1">
+                    {balAttachments.map(att => (
+                      <div key={att.id} className="flex items-center justify-between text-[11px] bg-slate-900 px-2.5 py-1 rounded border border-slate-800">
+                        <span className="text-slate-200 truncate">{att.name}</span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await deleteReceiptBlob(att.id);
+                            setBalAttachments(prev => prev.filter(a => a.id !== att.id));
+                          }}
+                          className="text-slate-400 hover:text-rose-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {selectedAccount && (selectedAccount.type === 'CREDIT_CARD' || selectedAccount.type === 'BANK') && (
               <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-1.5">
