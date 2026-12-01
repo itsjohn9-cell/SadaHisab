@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Account, Sponsorship, Transaction } from '../types';
 import { MonthlyRosterView } from './MonthlyRosterView';
 import { LedgerView } from './LedgerView';
@@ -9,6 +9,8 @@ interface BillsAndLedgerViewProps {
   accounts: Account[];
   transactions: Transaction[];
   sponsorships: Sponsorship[];
+  initialSubTab?: 'bills' | 'ledger' | 'sponsorships';
+  initialLedgerFilter?: 'ALL' | 'NEEDS_REVIEW' | 'KHUMS';
   onRefreshData: () => void;
   onOpenAddTransaction: () => void;
   onOpenNewBill: () => void;
@@ -20,18 +22,35 @@ export const BillsAndLedgerView: React.FC<BillsAndLedgerViewProps> = ({
   accounts,
   transactions,
   sponsorships,
+  initialSubTab = 'ledger',
+  initialLedgerFilter = 'ALL',
   onRefreshData,
   onOpenAddTransaction,
   onOpenNewBill,
   onNavigateToCoordinators,
   isPrivacyMasked
 }) => {
-  const [subTab, setSubTab] = useState<'bills' | 'ledger' | 'sponsorships'>('bills');
+  const [subTab, setSubTab] = useState<'bills' | 'ledger' | 'sponsorships'>(initialSubTab);
+
+  useEffect(() => {
+    setSubTab(initialSubTab);
+  }, [initialSubTab]);
 
   return (
     <div className="space-y-5">
       <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-semibold">
+          <button
+            onClick={() => setSubTab('ledger')}
+            className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg transition ${
+              subTab === 'ledger'
+                ? 'bg-emerald-600 text-white'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <BookOpen className="h-4 w-4" />
+            <span>All Transactions ({transactions.length})</span>
+          </button>
           <button
             onClick={() => setSubTab('bills')}
             className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg transition ${
@@ -42,17 +61,6 @@ export const BillsAndLedgerView: React.FC<BillsAndLedgerViewProps> = ({
           >
             <CalendarCheck2 className="h-4 w-4" />
             <span>Monthly Bills &amp; Roster</span>
-          </button>
-          <button
-            onClick={() => setSubTab('ledger')}
-            className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg transition ${
-              subTab === 'ledger'
-                ? 'bg-emerald-600 text-white'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            <BookOpen className="h-4 w-4" />
-            <span>Transactions ({transactions.length})</span>
           </button>
           <button
             onClick={() => setSubTab('sponsorships')}
@@ -97,7 +105,7 @@ export const BillsAndLedgerView: React.FC<BillsAndLedgerViewProps> = ({
         <LedgerView
           transactions={transactions}
           accounts={accounts}
-          initialFilterTab="ALL"
+          initialFilterTab={initialLedgerFilter}
           onOpenAddModal={onOpenAddTransaction}
           onRefreshData={onRefreshData}
           isPrivacyMasked={isPrivacyMasked}

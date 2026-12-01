@@ -298,6 +298,23 @@ export async function applyKhumsPaymentToSnapshot(
   };
 }
 
+export async function adjustKhumsPaymentDelta(
+  deltaPKR: number,
+  targetYear?: number
+): Promise<void> {
+  if (!Number.isFinite(deltaPKR) || Math.abs(deltaPKR) < 0.01) return;
+  const year = targetYear || (await getDefaultKhumsPaymentYear());
+  let snapshot = await db.khums_snapshots.get(year);
+  if (!snapshot) {
+    snapshot = await generateKhumsDraftFromAccounts(year);
+  }
+  const updatedPaid = Math.max(0, Math.round(((snapshot.khumsPaidPKR || 0) + deltaPKR) * 100) / 100);
+  await db.khums_snapshots.put({
+    ...snapshot,
+    khumsPaidPKR: updatedPaid
+  });
+}
+
 /**
  * Record a Khums payment, subtract it from the selected account (converting currency if needed),
  * and increment khumsPaidPKR on the target year's snapshot.

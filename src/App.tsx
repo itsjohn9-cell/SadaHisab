@@ -87,6 +87,8 @@ export const App: React.FC = () => {
   const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
   const [isGoogleSheetModalOpen, setIsGoogleSheetModalOpen] = useState(false);
   const [focusKhumsPay, setFocusKhumsPay] = useState(false);
+  const [billsLedgerSubTab, setBillsLedgerSubTab] = useState<'bills' | 'ledger' | 'sponsorships'>('ledger');
+  const [billsLedgerFilter, setBillsLedgerFilter] = useState<'ALL' | 'NEEDS_REVIEW' | 'KHUMS'>('ALL');
   const [pastedClipboardText, setPastedClipboardText] = useState('');
 
   // Display Currency (PKR | AED | USD)
@@ -446,6 +448,11 @@ export const App: React.FC = () => {
             }}
             onOpenPlusMenu={() => openPlusMenu('MENU')}
             onOpenNewAccount={() => openPlusMenu('NEW_ACCOUNT')}
+            onViewAllTransactions={() => {
+              setBillsLedgerSubTab('ledger');
+              setBillsLedgerFilter('ALL');
+              setActiveTab('activity');
+            }}
             isPrivacyMasked={isPrivacyMasked}
             onTogglePrivacyMask={handleTogglePrivacyMask}
           />
@@ -456,6 +463,8 @@ export const App: React.FC = () => {
             accounts={accounts}
             transactions={transactions}
             sponsorships={sponsorships}
+            initialSubTab={activeTab === 'roster' ? 'bills' : activeTab === 'sponsorships' ? 'sponsorships' : billsLedgerSubTab}
+            initialLedgerFilter={billsLedgerFilter}
             onRefreshData={refreshAllData}
             onOpenAddTransaction={() => setIsAddModalOpen(true)}
             onOpenNewBill={() => openPlusMenu('NEW_BILL')}
@@ -474,6 +483,11 @@ export const App: React.FC = () => {
             onRefreshData={refreshAllData}
             isPrivacyMasked={isPrivacyMasked}
             focusPaySection={focusKhumsPay}
+            onViewKhumsTransactions={() => {
+              setBillsLedgerSubTab('ledger');
+              setBillsLedgerFilter('KHUMS');
+              setActiveTab('activity');
+            }}
           />
         )}
 

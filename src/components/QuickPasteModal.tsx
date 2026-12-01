@@ -7,14 +7,17 @@ import {
   ParsedSMSResult,
   Account,
   Transaction,
-  TransactionType
+  TransactionType,
+  TransactionAttachment
 } from '../types';
 import {
   db,
+  deleteReceiptBlob,
   learnMerchantRule,
   recalculateAllAccountBalances,
   recordCardAvailableLimit,
-  saveAccountCardLast4
+  saveAccountCardLast4,
+  saveReceiptAttachment
 } from '../db/db';
 import { applyKhumsPaymentToSnapshot } from '../services/khumsEngine';
 import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
@@ -32,7 +35,9 @@ import {
   Inbox,
   Sparkles,
   CreditCard,
-  Scale
+  Scale,
+  Paperclip,
+  Trash2
 } from 'lucide-react';
 import { CardRegistryModal } from './CardRegistryModal';
 
@@ -217,6 +222,9 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
         paymentChannel: parsed.paymentChannel,
         fuelDetails: parsed.fuelDetails,
         description: `Quick paste from SMS: ${parsed.merchantOrRecipient}`,
+        itemizedList: parsed.itemizedList?.trim() || undefined,
+        attachments: parsed.attachments && parsed.attachments.length > 0 ? parsed.attachments : undefined,
+        receiptBlobId: parsed.attachments?.[0]?.id,
         status: 'CONFIRMED',
         sourceChannel: 'SMS',
         isKhumsPayment: countsAsKhums || undefined
@@ -569,6 +577,69 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                   </div>
                 )}
 
+                <div className="bg-slate-900/80 border border-slate-700/80 rounded-lg p-2 space-y-1.5">
+                  <textarea
+                    rows={2}
+                    value={parsed.itemizedList || ''}
+                    onChange={e => setParsed({ ...parsed, itemizedList: e.target.value })}
+                    placeholder="Grocery list / invoice items (optional)..."
+                    className="w-full px-2 py-1 bg-slate-950 border border-slate-700 rounded text-[11px] text-white"
+                  />
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-slate-400 flex items-center space-x-1">
+                      <Paperclip className="h-3 w-3 text-cyan-400" />
+                      <span>Attachments ({parsed.attachments?.length || 0})</span>
+                    </span>
+                    <label className="cursor-pointer px-2 py-0.5 bg-cyan-950 hover:bg-cyan-900 text-cyan-200 border border-cyan-800/60 rounded text-[10px] font-semibold">
+                      + Attach File / Photo
+                      <input
+                        type="file"
+                        multiple
+                        accept="image/*,application/pdf,.txt,.csv,.doc,.docx,.xls,.xlsx"
+                        className="hidden"
+                        onChange={async e => {
+                          const files = e.target.files;
+                          if (!files || files.length === 0) return;
+                          const added: TransactionAttachment[] = [];
+                          for (let i = 0; i < files.length; i++) {
+                            added.push(await saveReceiptAttachment(files[i]));
+                          }
+                          setParsed(prev =>
+                            prev ? { ...prev, attachments: [...(prev.attachments || []), ...added] } : prev
+                          );
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                  {parsed.attachments && parsed.attachments.length > 0 && (
+                    <div className="space-y-1">
+                      {parsed.attachments.map(att => (
+                        <div key={att.id} className="flex items-center justify-between text-[10px] bg-slate-950 px-2 py-0.5 rounded border border-slate-800">
+                          <span className="text-slate-200 truncate">{att.name}</span>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await deleteReceiptBlob(att.id);
+                              setParsed(prev =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      attachments: (prev.attachments || []).filter(a => a.id !== att.id)
+                                    }
+                                  : prev
+                              );
+                            }}
+                            className="text-slate-400 hover:text-rose-400"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
                 <label className="flex items-center space-x-2 text-[11px] text-purple-200 bg-purple-950/30 border border-purple-800/50 rounded-lg px-2.5 py-1.5 cursor-pointer">
                   <input
                     type="checkbox"
@@ -641,6 +712,69 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                     </button>
                   </div>
                 )}
+                <div className="bg-slate-900/80 border border-slate-700/80 rounded-lg p-2 space-y-1.5">
+                  <textarea
+                    rows={2}
+                    value={parsed.itemizedList || ''}
+                    onChange={e => setParsed({ ...parsed, itemizedList: e.target.value })}
+                    placeholder="Grocery list / invoice items (optional)..."
+                    className="w-full px-2 py-1 bg-slate-950 border border-slate-700 rounded text-[11px] text-white"
+                  />
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-slate-400 flex items-center space-x-1">
+                      <Paperclip className="h-3 w-3 text-cyan-400" />
+                      <span>Attachments ({parsed.attachments?.length || 0})</span>
+                    </span>
+                    <label className="cursor-pointer px-2 py-0.5 bg-cyan-950 hover:bg-cyan-900 text-cyan-200 border border-cyan-800/60 rounded text-[10px] font-semibold">
+                      + Attach File / Photo
+                      <input
+                        type="file"
+                        multiple
+                        accept="image/*,application/pdf,.txt,.csv,.doc,.docx,.xls,.xlsx"
+                        className="hidden"
+                        onChange={async e => {
+                          const files = e.target.files;
+                          if (!files || files.length === 0) return;
+                          const added: TransactionAttachment[] = [];
+                          for (let i = 0; i < files.length; i++) {
+                            added.push(await saveReceiptAttachment(files[i]));
+                          }
+                          setParsed(prev =>
+                            prev ? { ...prev, attachments: [...(prev.attachments || []), ...added] } : prev
+                          );
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                  {parsed.attachments && parsed.attachments.length > 0 && (
+                    <div className="space-y-1">
+                      {parsed.attachments.map(att => (
+                        <div key={att.id} className="flex items-center justify-between text-[10px] bg-slate-950 px-2 py-0.5 rounded border border-slate-800">
+                          <span className="text-slate-200 truncate">{att.name}</span>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await deleteReceiptBlob(att.id);
+                              setParsed(prev =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      attachments: (prev.attachments || []).filter(a => a.id !== att.id)
+                                    }
+                                  : prev
+                              );
+                            }}
+                            className="text-slate-400 hover:text-rose-400"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
                 <label className="flex items-center space-x-2 text-[11px] text-purple-200 bg-purple-950/30 border border-purple-800/50 rounded-lg px-2.5 py-1.5 cursor-pointer">
                   <input
                     type="checkbox"

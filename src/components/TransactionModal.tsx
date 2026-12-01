@@ -4,6 +4,7 @@ import {
   Currency,
   TransactionType,
   Transaction,
+  TransactionAttachment,
   FXRate
 } from '../types';
 import {
@@ -16,16 +17,21 @@ import {
   getSupportedEntryCurrencies
 } from '../services/fxService';
 import { formatCurrency } from '../utils/formatters';
-import { db, recalculateAllAccountBalances } from '../db/db';
-import { applyKhumsPaymentToSnapshot, getDefaultKhumsPaymentYear } from '../services/khumsEngine';
+import { db, deleteReceiptBlob, recalculateAllAccountBalances, saveReceiptAttachment } from '../db/db';
+import {
+  adjustKhumsPaymentDelta,
+  applyKhumsPaymentToSnapshot,
+  getDefaultKhumsPaymentYear
+} from '../services/khumsEngine';
 import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
-import { X, Phone, CreditCard, Scale } from 'lucide-react';
+import { X, Phone, CreditCard, Scale, Paperclip, Trash2, ListChecks } from 'lucide-react';
 
 interface TransactionModalProps {
   isOpen: boolean;
   onClose: () => void;
   accounts: Account[];
-  fxRates: FXRate[];
+  fxRates?: FXRate[];
+  editingTransaction?: Transaction | null;
   onSuccess: () => void;
 }
 
@@ -33,6 +39,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   isOpen,
   onClose,
   accounts,
+  editingTransaction,
   onSuccess
 }) => {
   const [type, setType] = useState<TransactionType>('EXPENSE');
@@ -47,6 +54,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [beneficiaryPhone, setBeneficiaryPhone] = useState<string>('');
   const [paymentChannel, setPaymentChannel] = useState<string>('');
   const [description, setDescription] = useState<string>('');
+  const [itemizedList, setItemizedList] = useState<string>('');
+  const [attachments, setAttachments] = useState<TransactionAttachment[]>([]);
+  const [isUploadingFile, setIsUploadingFile] = useState<boolean>(false);
   const [convertedPKR, setConvertedPKR] = useState<number>(0);
   const [convertedInAccountCur, setConvertedInAccountCur] = useState<number>(0);
   const [fxRateUsed, setFxRateUsed] = useState<number>(1.0);
@@ -58,21 +68,69 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    getDefaultKhumsPaymentYear().then(y => setKhumsCycleYear(y));
+    getDefaultKhumsPaymentYear().then(y => {
+      if (!editingTransaction?.khumsCycleYear) setKhumsCycleYear(y);
+    });
     db.khums_snapshots.toArray().then(snaps => {
       const yrs = Array.from(new Set([...snaps.map(s => s.year).filter(y => y >= 2026), 2026, 2027])).sort((a, b) => b - a);
       setAvailableKhumsYears(yrs);
     });
-  }, [isOpen]);
+
+    if (editingTransaction) {
+      setType(editingTransaction.type);
+      setAmount(editingTransaction.amount);
+      setCurrency(editingTransaction.currency);
+      setDate(editingTransaction.date || new Date().toISOString().split('T')[0]);
+      const cat = editingTransaction.category || 'Household';
+      if (DEFAULT_EXPENSE_CATEGORIES.includes(cat) || cat === 'Khums') {
+        setCategory(cat);
+        setCustomCategory('');
+      } else {
+        setCategory('Others');
+        setCustomCategory(cat);
+      }
+      setMerchantOrRecipient(editingTransaction.merchantOrRecipient || '');
+      setSourceAccountId(editingTransaction.sourceAccountId || '');
+      setDestinationAccountId(editingTransaction.destinationAccountId || '');
+      setBeneficiaryPhone(editingTransaction.beneficiaryPhone || '');
+      setPaymentChannel(editingTransaction.paymentChannel || '');
+      setDescription(editingTransaction.description || '');
+      setItemizedList(editingTransaction.itemizedList || '');
+      setAttachments(editingTransaction.attachments || []);
+      const wasKhums =
+        Boolean(editingTransaction.isKhumsPayment) ||
+        (editingTransaction.category || '').toLowerCase() === 'khums';
+      setIsKhumsPayment(wasKhums);
+      if (editingTransaction.khumsCycleYear) {
+        setKhumsCycleYear(editingTransaction.khumsCycleYear);
+      } else if (wasKhums && editingTransaction.billingMonth && /^\d{4}$/.test(editingTransaction.billingMonth)) {
+        setKhumsCycleYear(Number(editingTransaction.billingMonth));
+      }
+    } else {
+      setType('EXPENSE');
+      setAmount(0);
+      setCurrency('PKR');
+      setDate(new Date().toISOString().split('T')[0]);
+      setCategory('Household');
+      setCustomCategory('');
+      setMerchantOrRecipient('');
+      setBeneficiaryPhone('');
+      setPaymentChannel('');
+      setDescription('');
+      setItemizedList('');
+      setAttachments([]);
+      setIsKhumsPayment(false);
+    }
+  }, [isOpen, editingTransaction]);
 
   useEffect(() => {
-    if (category.toLowerCase() === 'khums' && type === 'EXPENSE') {
+    if (!editingTransaction && category.toLowerCase() === 'khums' && type === 'EXPENSE') {
       setIsKhumsPayment(true);
     }
-  }, [category, type]);
+  }, [category, type, editingTransaction]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || editingTransaction) return;
     const defaultAcc =
       accounts.find(a => a.currency === currency && a.currentBalance > 0) ||
       accounts.find(a => a.currency === currency) ||
@@ -81,7 +139,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       if (type === 'INCOME' || type === 'CREDIT_CARD_PAYMENT') setDestinationAccountId(defaultAcc.id);
       else setSourceAccountId(defaultAcc.id);
     }
-  }, [currency, accounts, isOpen, type]);
+  }, [currency, accounts, isOpen, type, editingTransaction]);
 
   useEffect(() => {
     async function updateConversion() {
@@ -114,6 +172,28 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     if (channel && !paymentChannel) setPaymentChannel(channel);
   };
 
+  const handleAttachFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    setIsUploadingFile(true);
+    try {
+      const added: TransactionAttachment[] = [];
+      for (let i = 0; i < files.length; i++) {
+        const meta = await saveReceiptAttachment(files[i]);
+        added.push(meta);
+      }
+      setAttachments(prev => [...prev, ...added]);
+    } finally {
+      setIsUploadingFile(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleRemoveAttachment = async (attId: string) => {
+    setAttachments(prev => prev.filter(a => a.id !== attId));
+    await deleteReceiptBlob(attId);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (amount <= 0) return;
@@ -141,7 +221,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         : category.trim() || 'Misc';
 
     const newTx: Transaction = {
-      id: `tx-${Date.now()}`,
+      ...(editingTransaction || {}),
+      id: editingTransaction?.id || `tx-${Date.now()}`,
       date,
       billingMonth: isKhumsPayment ? String(khumsCycleYear) : date.slice(0, 7),
       type,
@@ -151,7 +232,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       fxRateUsed,
       category: resolvedCategory,
       merchantOrRecipient: merchantOrRecipient.trim() || undefined,
-      sourceAccountId: type !== 'INCOME' ? sourceAccountId : undefined,
+      sourceAccountId: type !== 'INCOME' && type !== 'CREDIT_CARD_PAYMENT' ? sourceAccountId : undefined,
       destinationAccountId:
         type === 'TRANSFER' || type === 'INCOME' || type === 'CREDIT_CARD_PAYMENT'
           ? destinationAccountId
@@ -159,22 +240,47 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       beneficiaryPhone: beneficiaryPhone.trim() || undefined,
       paymentChannel: paymentChannel.trim() || undefined,
       description: `${description.trim()}${noteSuffix}`.trim() || undefined,
-      status: 'CONFIRMED',
-      sourceChannel: 'MANUAL',
+      itemizedList: itemizedList.trim() || undefined,
+      attachments: attachments.length > 0 ? attachments : undefined,
+      receiptBlobId: attachments[0]?.id || editingTransaction?.receiptBlobId,
+      status: editingTransaction?.status || 'CONFIRMED',
+      sourceChannel: editingTransaction?.sourceChannel || 'MANUAL',
       isKhumsPayment: isKhumsPayment || undefined,
       khumsCycleYear: isKhumsPayment ? khumsCycleYear : undefined,
-      createdAt: new Date().toISOString()
+      createdAt: editingTransaction?.createdAt || new Date().toISOString()
     };
 
-    await db.transactions.add(newTx);
-    await recalculateAllAccountBalances();
-    if (isKhumsPayment) {
-      await applyKhumsPaymentToSnapshot(convertedPKR, khumsCycleYear);
+    if (editingTransaction) {
+      await db.transactions.put(newTx);
+      const oldWasKhums =
+        Boolean(editingTransaction.isKhumsPayment) ||
+        (editingTransaction.category || '').toLowerCase() === 'khums';
+      const oldYear =
+        editingTransaction.khumsCycleYear ||
+        (editingTransaction.billingMonth && /^\d{4}$/.test(editingTransaction.billingMonth)
+          ? Number(editingTransaction.billingMonth)
+          : undefined);
+      const oldPKR = oldWasKhums ? Number(editingTransaction.convertedAmountPKR || 0) : 0;
+      const newPKR = isKhumsPayment ? convertedPKR : 0;
+      if (oldWasKhums && isKhumsPayment && oldYear === khumsCycleYear) {
+        await adjustKhumsPaymentDelta(newPKR - oldPKR, khumsCycleYear);
+      } else {
+        if (oldPKR > 0) await adjustKhumsPaymentDelta(-oldPKR, oldYear);
+        if (newPKR > 0) await adjustKhumsPaymentDelta(newPKR, khumsCycleYear);
+      }
+    } else {
+      await db.transactions.add(newTx);
+      if (isKhumsPayment) {
+        await applyKhumsPaymentToSnapshot(convertedPKR, khumsCycleYear);
+      }
     }
+    await recalculateAllAccountBalances();
     setAmount(0);
     setCustomCategory('');
     setMerchantOrRecipient('');
     setDescription('');
+    setItemizedList('');
+    setAttachments([]);
     setIsKhumsPayment(false);
     onSuccess();
     onClose();
@@ -186,7 +292,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     <div className="sada-modal-overlay">
       <div className="sada-modal-card bg-slate-900 border border-slate-800 rounded-2xl max-w-lg p-5 sm:p-6 shadow-2xl space-y-4">
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <h3 className="text-lg font-bold text-white tracking-tight">Log Expense, Income or Transfer</h3>
+          <h3 className="text-lg font-bold text-white tracking-tight">
+            {editingTransaction ? 'Edit Transaction' : 'Log Expense, Income or Transfer'}
+          </h3>
           <button onClick={onClose} className="p-1 rounded-lg text-slate-400 hover:text-white">
             <X className="h-5 w-5" />
           </button>
@@ -422,6 +530,63 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 onChange={e => setDescription(e.target.value)}
                 className="w-full mt-1 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
               />
+            </div>
+          </div>
+
+          {/* Grocery List / Itemized Notes & Invoice / Receipt Attachments */}
+          <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2.5">
+            <div>
+              <label className="text-xs text-slate-300 font-semibold flex items-center space-x-1.5 mb-1">
+                <ListChecks className="h-3.5 w-3.5 text-emerald-400" />
+                <span>Grocery List / Invoice Items (searchable)</span>
+              </label>
+              <textarea
+                rows={2}
+                placeholder="e.g. Milk 2L, Bread, Eggs 30pcs, Chicken, Rice 5kg..."
+                value={itemizedList}
+                onChange={e => setItemizedList(e.target.value)}
+                className="w-full px-3 py-1.5 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-slate-300 font-semibold flex items-center space-x-1.5">
+                  <Paperclip className="h-3.5 w-3.5 text-cyan-400" />
+                  <span>Invoices, Receipts &amp; Files ({attachments.length})</span>
+                </span>
+                <label className="cursor-pointer px-2.5 py-1 bg-cyan-950/80 hover:bg-cyan-900/80 text-cyan-200 border border-cyan-800/60 rounded-lg text-[11px] font-semibold transition">
+                  <span>{isUploadingFile ? 'Saving...' : '+ Attach Photo / PDF / File'}</span>
+                  <input
+                    type="file"
+                    multiple
+                    accept="image/*,application/pdf,.txt,.csv,.doc,.docx,.xls,.xlsx"
+                    onChange={handleAttachFiles}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              {attachments.length > 0 && (
+                <div className="mt-2 space-y-1">
+                  {attachments.map(att => (
+                    <div
+                      key={att.id}
+                      className="flex items-center justify-between gap-2 px-2.5 py-1 bg-slate-900 border border-slate-800 rounded-lg text-[11px]"
+                    >
+                      <span className="text-slate-200 truncate">{att.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => void handleRemoveAttachment(att.id)}
+                        className="text-slate-400 hover:text-rose-400 p-0.5 shrink-0"
+                        title="Remove attachment"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 

@@ -26,8 +26,11 @@ import {
   CheckCircle2,
   AlertCircle,
   Save,
-  HandCoins
+  HandCoins,
+  Pencil,
+  BookOpen
 } from 'lucide-react';
+import { TransactionModal } from './TransactionModal';
 
 interface KhumsViewProps {
   khumsSnapshots: KhumsSnapshot[];
@@ -38,6 +41,7 @@ interface KhumsViewProps {
   onRefreshData: () => void;
   isPrivacyMasked?: boolean;
   focusPaySection?: boolean;
+  onViewKhumsTransactions?: () => void;
 }
 
 export const KhumsView: React.FC<KhumsViewProps> = ({
@@ -48,8 +52,10 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
   primaryCurrency,
   onRefreshData,
   isPrivacyMasked = false,
-  focusPaySection = false
+  focusPaySection = false,
+  onViewKhumsTransactions
 }) => {
+  const [editingKhumsTx, setEditingKhumsTx] = useState<Transaction | null>(null);
   const activeCycleYear = useMemo(() => getActiveKhumsYear(), []);
   const pendingLockedYear = useMemo(() => {
     const unpaid = [...khumsSnapshots]
@@ -232,12 +238,12 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
 
   const khumsPaymentLogs = useMemo(() => {
     return transactions
-      .filter(
-        t =>
-          t.type === 'EXPENSE' &&
-          (t.category || '').toLowerCase() === 'khums' &&
-          (t.billingMonth?.startsWith(String(selectedYear)) || t.date?.startsWith(String(selectedYear)))
-      )
+      .filter(t => {
+        const isKhums = Boolean(t.isKhumsPayment) || (t.category || '').toLowerCase() === 'khums';
+        if (!isKhums) return false;
+        if (t.khumsCycleYear) return t.khumsCycleYear === selectedYear;
+        return t.billingMonth?.startsWith(String(selectedYear)) || t.date?.startsWith(String(selectedYear));
+      })
       .sort((a, b) => b.date.localeCompare(a.date));
   }, [transactions, selectedYear]);
 
@@ -583,9 +589,21 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
       {/* Logged Payments for Selected Year */}
       {khumsPaymentLogs.length > 0 && (
         <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-3">
-          <h4 className="text-sm font-bold text-white">
-            {selectedYear} Khums Payments Logged ({khumsPaymentLogs.length})
-          </h4>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-sm font-bold text-white">
+              {selectedYear} Khums Payments Logged ({khumsPaymentLogs.length})
+            </h4>
+            {onViewKhumsTransactions && (
+              <button
+                type="button"
+                onClick={onViewKhumsTransactions}
+                className="flex items-center space-x-1 text-xs font-semibold text-cyan-400 hover:text-cyan-300"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                <span>View All in Transactions</span>
+              </button>
+            )}
+          </div>
           <div className="divide-y divide-slate-800/60 text-xs">
             {khumsPaymentLogs.map(tx => {
               const acc = accounts.find(a => a.id === tx.sourceAccountId);
@@ -600,15 +618,25 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
                       <span className="text-slate-300">{acc?.name || tx.sourceAccountId}</span>
                     </div>
                   </div>
-                  <div className="text-right font-mono">
-                    <div className="font-bold text-rose-400">
-                      -{formatCurrencyMasked(tx.amount, tx.currency, isPrivacyMasked)}
-                    </div>
-                    {tx.currency !== 'PKR' && (
-                      <div className="text-[10px] text-slate-400">
-                        ≈ {formatCurrencyMasked(tx.convertedAmountPKR, 'PKR', isPrivacyMasked)}
+                  <div className="flex items-center space-x-3">
+                    <div className="text-right font-mono">
+                      <div className="font-bold text-rose-400">
+                        -{formatCurrencyMasked(tx.amount, tx.currency, isPrivacyMasked)}
                       </div>
-                    )}
+                      {tx.currency !== 'PKR' && (
+                        <div className="text-[10px] text-slate-400">
+                          ≈ {formatCurrencyMasked(tx.convertedAmountPKR, 'PKR', isPrivacyMasked)}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setEditingKhumsTx(tx)}
+                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-cyan-950/60 text-slate-300 hover:text-cyan-300 transition"
+                      title="Edit Khums payment"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 </div>
               );
@@ -904,6 +932,18 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
           </table>
         </div>
       </div>
+
+      <TransactionModal
+        isOpen={Boolean(editingKhumsTx)}
+        onClose={() => setEditingKhumsTx(null)}
+        accounts={accounts}
+        fxRates={fxRates}
+        editingTransaction={editingKhumsTx}
+        onSuccess={() => {
+          setEditingKhumsTx(null);
+          onRefreshData();
+        }}
+      />
     </div>
   );
 };

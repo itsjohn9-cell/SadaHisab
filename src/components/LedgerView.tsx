@@ -1,34 +1,41 @@
-import React, { useState, useMemo } from 'react';
-import { 
-  Transaction, 
-  Account, 
-  Currency, 
-  TransactionType, 
-  TransactionStatus 
+import React, { useState, useMemo, useEffect } from 'react';
+import * as XLSX from 'xlsx';
+import {
+  Transaction,
+  Account,
+  Currency,
+  TransactionType,
+  TransactionStatus
 } from '../types';
 import { formatCurrency, formatDatePretty, formatCurrencyMasked } from '../utils/formatters';
-import { 
-  Search, 
-  Filter, 
-  CheckCircle2, 
-  AlertCircle, 
-  ArrowUpRight, 
-  ArrowDownRight, 
-  ArrowLeftRight, 
-  Trash2, 
-  Phone, 
-  CreditCard, 
-  Sparkles, 
+import {
+  Search,
+  CheckCircle2,
+  AlertCircle,
+  ArrowUpRight,
+  ArrowDownRight,
+  ArrowLeftRight,
+  Trash2,
+  Phone,
+  CreditCard,
   PlusCircle,
-  HelpCircle,
-  Check
+  Check,
+  Pencil,
+  Download,
+  FileSpreadsheet,
+  Paperclip,
+  ListChecks,
+  X,
+  Scale
 } from 'lucide-react';
-import { db, recalculateAllAccountBalances } from '../db/db';
+import { db, deleteReceiptBlob, getReceiptBlob, ReceiptBlobRecord, recalculateAllAccountBalances } from '../db/db';
+import { adjustKhumsPaymentDelta } from '../services/khumsEngine';
+import { TransactionModal } from './TransactionModal';
 
 interface LedgerViewProps {
   transactions: Transaction[];
   accounts: Account[];
-  initialFilterTab?: 'ALL' | 'NEEDS_REVIEW';
+  initialFilterTab?: 'ALL' | 'NEEDS_REVIEW' | 'KHUMS';
   onOpenAddModal: () => void;
   onRefreshData: () => void;
   isPrivacyMasked?: boolean;
@@ -43,12 +50,56 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   isPrivacyMasked = false
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
-  const [typeFilter, setTypeFilter] = useState<'ALL' | TransactionType>('ALL');
+  const [typeFilter, setTypeFilter] = useState<'ALL' | 'CREDIT_CARD' | TransactionType>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | TransactionStatus>(
     initialFilterTab === 'NEEDS_REVIEW' ? 'NEEDS_REVIEW' : 'ALL'
   );
+  const [categoryFilter, setCategoryFilter] = useState<string>(
+    initialFilterTab === 'KHUMS' ? 'Khums' : 'ALL'
+  );
   const [currencyFilter, setCurrencyFilter] = useState<'ALL' | Currency>('ALL');
   const [accountFilter, setAccountFilter] = useState<'ALL' | string>('ALL');
+  const [dateFrom, setDateFrom] = useState<string>('');
+  const [dateTo, setDateTo] = useState<string>('');
+
+  const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [previewTx, setPreviewTx] = useState<Transaction | null>(null);
+  const [previewBlobs, setPreviewBlobs] = useState<Record<string, ReceiptBlobRecord>>({});
+
+  useEffect(() => {
+    if (initialFilterTab === 'KHUMS') {
+      setCategoryFilter('Khums');
+      setStatusFilter('ALL');
+      setTypeFilter('ALL');
+    } else if (initialFilterTab === 'NEEDS_REVIEW') {
+      setStatusFilter('NEEDS_REVIEW');
+    }
+  }, [initialFilterTab]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadPreviewBlobs() {
+      if (!previewTx) {
+        setPreviewBlobs({});
+        return;
+      }
+      const ids = new Set<string>();
+      if (previewTx.receiptBlobId) ids.add(previewTx.receiptBlobId);
+      for (const att of previewTx.attachments || []) {
+        if (att.id) ids.add(att.id);
+      }
+      const loaded: Record<string, ReceiptBlobRecord> = {};
+      for (const id of ids) {
+        const rec = await getReceiptBlob(id);
+        if (rec) loaded[id] = rec;
+      }
+      if (!cancelled) setPreviewBlobs(loaded);
+    }
+    loadPreviewBlobs();
+    return () => {
+      cancelled = true;
+    };
+  }, [previewTx]);
 
   const accountMap = useMemo(() => {
     const map = new Map<string, Account>();
@@ -56,46 +107,121 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     return map;
   }, [accounts]);
 
+  const availableCategories = useMemo(() => {
+    const set = new Set<string>(['Khums', 'Grocery', 'Household', 'Donation', 'Bill Payment']);
+    transactions.forEach(t => {
+      if (t.category) set.add(t.category);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [transactions]);
+
   // Filter transactions
   const filteredTransactions = useMemo(() => {
-    return transactions.filter(t => {
-      if (statusFilter !== 'ALL' && t.status !== statusFilter) return false;
-      if (typeFilter !== 'ALL' && t.type !== typeFilter) return false;
-      if (currencyFilter !== 'ALL' && t.currency !== currencyFilter) return false;
-      if (accountFilter !== 'ALL') {
-        if (t.sourceAccountId !== accountFilter && t.destinationAccountId !== accountFilter) {
+    return transactions
+      .filter(t => {
+        if (statusFilter !== 'ALL' && t.status !== statusFilter) return false;
+        if (typeFilter === 'CREDIT_CARD') {
+          if (t.type !== 'CREDIT_CARD_SWIPE' && t.type !== 'CREDIT_CARD_PAYMENT') return false;
+        } else if (typeFilter !== 'ALL' && t.type !== typeFilter) {
           return false;
         }
-      }
-
-      if (searchTerm.trim() !== '') {
-        const query = searchTerm.toLowerCase();
-        const merchantMatch = (t.merchantOrRecipient || '').toLowerCase().includes(query);
-        const catMatch = (t.category || '').toLowerCase().includes(query);
-        const subCatMatch = (t.subCategory || '').toLowerCase().includes(query);
-        const descMatch = (t.description || '').toLowerCase().includes(query);
-        const phoneMatch = (t.beneficiaryPhone || '').includes(query);
-        const channelMatch = (t.paymentChannel || '').toLowerCase().includes(query);
-        const amtMatch = String(t.amount).includes(query);
-
-        if (!merchantMatch && !catMatch && !subCatMatch && !descMatch && !phoneMatch && !channelMatch && !amtMatch) {
-          return false;
+        if (categoryFilter !== 'ALL') {
+          const isKhumsTx =
+            Boolean(t.isKhumsPayment) || (t.category || '').toLowerCase() === 'khums';
+          if (categoryFilter === 'Khums') {
+            if (!isKhumsTx) return false;
+          } else if ((t.category || '').toLowerCase() !== categoryFilter.toLowerCase()) {
+            return false;
+          }
         }
-      }
+        if (currencyFilter !== 'ALL' && t.currency !== currencyFilter) return false;
+        if (accountFilter !== 'ALL') {
+          if (t.sourceAccountId !== accountFilter && t.destinationAccountId !== accountFilter) {
+            return false;
+          }
+        }
+        if (dateFrom && t.date < dateFrom) return false;
+        if (dateTo && t.date > dateTo) return false;
 
-      return true;
-    }).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [transactions, searchTerm, typeFilter, statusFilter, currencyFilter, accountFilter]);
+        if (searchTerm.trim() !== '') {
+          const query = searchTerm.toLowerCase();
+          const merchantMatch = (t.merchantOrRecipient || '').toLowerCase().includes(query);
+          const catMatch = (t.category || '').toLowerCase().includes(query);
+          const subCatMatch = (t.subCategory || '').toLowerCase().includes(query);
+          const descMatch = (t.description || '').toLowerCase().includes(query);
+          const itemMatch = (t.itemizedList || '').toLowerCase().includes(query);
+          const attMatch = (t.attachments || []).some(a => a.name.toLowerCase().includes(query));
+          const phoneMatch = (t.beneficiaryPhone || '').includes(query);
+          const channelMatch = (t.paymentChannel || '').toLowerCase().includes(query);
+          const amtMatch = String(t.amount).includes(query);
 
-  // Handle 1-click Confirm of a healed or reviewed transaction
+          if (
+            !merchantMatch &&
+            !catMatch &&
+            !subCatMatch &&
+            !descMatch &&
+            !itemMatch &&
+            !attMatch &&
+            !phoneMatch &&
+            !channelMatch &&
+            !amtMatch
+          ) {
+            return false;
+          }
+        }
+
+        return true;
+      })
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  }, [
+    transactions,
+    searchTerm,
+    typeFilter,
+    statusFilter,
+    categoryFilter,
+    currencyFilter,
+    accountFilter,
+    dateFrom,
+    dateTo
+  ]);
+
+  const summaryPKR = useMemo(() => {
+    let income = 0;
+    let expense = 0;
+    for (const t of filteredTransactions) {
+      const pkr = Number(t.convertedAmountPKR || 0);
+      if (t.type === 'INCOME') income += pkr;
+      else if (t.type === 'EXPENSE' || t.type === 'CREDIT_CARD_SWIPE') expense += pkr;
+    }
+    return { income, expense, net: income - expense };
+  }, [filteredTransactions]);
+
+  const hasActiveFilters =
+    searchTerm.trim() !== '' ||
+    typeFilter !== 'ALL' ||
+    statusFilter !== 'ALL' ||
+    categoryFilter !== 'ALL' ||
+    currencyFilter !== 'ALL' ||
+    accountFilter !== 'ALL' ||
+    dateFrom !== '' ||
+    dateTo !== '';
+
+  const clearFilters = () => {
+    setSearchTerm('');
+    setTypeFilter('ALL');
+    setStatusFilter('ALL');
+    setCategoryFilter('ALL');
+    setCurrencyFilter('ALL');
+    setAccountFilter('ALL');
+    setDateFrom('');
+    setDateTo('');
+  };
+
   const handleConfirmRow = async (id: string) => {
-    await db.transactions.update(id, {
-      status: 'CONFIRMED'
-    });
+    await db.transactions.update(id, { status: 'CONFIRMED' });
     onRefreshData();
   };
 
-  // Handle 1-click Confirm All in Needs Review
   const handleConfirmAllNeedsReview = async () => {
     const ids = transactions.filter(t => t.status === 'NEEDS_REVIEW').map(t => t.id);
     for (const id of ids) {
@@ -104,27 +230,106 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     onRefreshData();
   };
 
-  // Handle Delete
-  const handleDeleteRow = async (id: string) => {
-    if (confirm('Are you sure you want to delete this transaction record?')) {
-      await db.transactions.delete(id);
-      await recalculateAllAccountBalances();
-      onRefreshData();
+  const handleDeleteRow = async (tx: Transaction) => {
+    if (!confirm('Are you sure you want to delete this transaction record?')) return;
+    await db.transactions.delete(tx.id);
+    if (tx.receiptBlobId) await deleteReceiptBlob(tx.receiptBlobId);
+    for (const att of tx.attachments || []) {
+      await deleteReceiptBlob(att.id);
     }
+    const wasKhums =
+      Boolean(tx.isKhumsPayment) || (tx.category || '').toLowerCase() === 'khums';
+    if (wasKhums && tx.convertedAmountPKR > 0) {
+      const year =
+        tx.khumsCycleYear ||
+        (tx.billingMonth && /^\d{4}$/.test(tx.billingMonth) ? Number(tx.billingMonth) : undefined);
+      await adjustKhumsPaymentDelta(-Number(tx.convertedAmountPKR), year);
+    }
+    await recalculateAllAccountBalances();
+    onRefreshData();
   };
 
-  const needsReviewCount = useMemo(() => {
-    return transactions.filter(t => t.status === 'NEEDS_REVIEW').length;
-  }, [transactions]);
+  const buildExportRows = () => {
+    return filteredTransactions.map(tx => {
+      const src = tx.sourceAccountId ? accountMap.get(tx.sourceAccountId)?.name || tx.sourceAccountId : '';
+      const dst = tx.destinationAccountId ? accountMap.get(tx.destinationAccountId)?.name || tx.destinationAccountId : '';
+      return {
+        Date: tx.date,
+        Type: tx.type,
+        Category: tx.category,
+        SubCategory: tx.subCategory || '',
+        MerchantOrRecipient: tx.merchantOrRecipient || '',
+        FromAccount: src,
+        ToAccount: dst,
+        Amount: tx.amount,
+        Currency: tx.currency,
+        PKREquivalent: Math.round((tx.convertedAmountPKR || 0) * 100) / 100,
+        KhumsPayment: Boolean(tx.isKhumsPayment) || (tx.category || '').toLowerCase() === 'khums' ? 'Yes' : 'No',
+        KhumsYear: tx.khumsCycleYear || '',
+        GroceryOrInvoiceItems: tx.itemizedList || '',
+        Attachments: (tx.attachments || []).map(a => a.name).join('; '),
+        Notes: tx.description || '',
+        Status: tx.status
+      };
+    });
+  };
+
+  const handleExportCSV = () => {
+    const rows = buildExportRows();
+    if (rows.length === 0) return;
+    const headers = Object.keys(rows[0]);
+    const escapeCell = (v: unknown) => {
+      const s = String(v ?? '');
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const csv = [
+      headers.join(','),
+      ...rows.map(r => headers.map(h => escapeCell((r as Record<string, unknown>)[h])).join(','))
+    ].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `SadaHisab-Transactions-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportExcel = () => {
+    const rows = buildExportRows();
+    if (rows.length === 0) return;
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Transactions');
+    XLSX.writeFile(wb, `SadaHisab-Transactions-${new Date().toISOString().slice(0, 10)}.xlsx`);
+  };
+
+  const needsReviewCount = useMemo(
+    () => transactions.filter(t => t.status === 'NEEDS_REVIEW').length,
+    [transactions]
+  );
 
   const getTypeBadge = (type: TransactionType) => {
     switch (type) {
       case 'EXPENSE':
-      case 'CREDIT_CARD_SWIPE':
         return (
           <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded text-xs font-semibold bg-rose-950/80 text-rose-300 border border-rose-800">
             <ArrowUpRight className="h-3 w-3" />
             <span>Expense</span>
+          </span>
+        );
+      case 'CREDIT_CARD_SWIPE':
+        return (
+          <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded text-xs font-semibold bg-purple-950/80 text-purple-300 border border-purple-800">
+            <CreditCard className="h-3 w-3" />
+            <span>CC Swipe</span>
+          </span>
+        );
+      case 'CREDIT_CARD_PAYMENT':
+        return (
+          <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded text-xs font-semibold bg-cyan-950/80 text-cyan-300 border border-cyan-800">
+            <CreditCard className="h-3 w-3" />
+            <span>CC Pay</span>
           </span>
         );
       case 'INCOME':
@@ -152,26 +357,45 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
 
   return (
     <div className="space-y-5">
-      
       {/* Header and Quick Actions */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5">
         <div>
-          <h3 className="text-xl font-bold text-white tracking-tight">Unified Financial Ledger</h3>
+          <h3 className="text-xl font-bold text-white tracking-tight">All Transactions &amp; Invoices</h3>
           <p className="text-xs text-slate-400 mt-0.5">
-            Real-time multi-currency transaction history, foreign conversions & healed Excel rows
+            Search, filter, edit, attach invoices or grocery lists, and export to CSV or Excel.
           </p>
         </div>
 
-        <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center gap-2">
           {needsReviewCount > 0 && (
             <button
               onClick={handleConfirmAllNeedsReview}
               className="flex items-center space-x-1.5 px-3 py-1.5 bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/40 rounded-xl text-xs font-semibold transition"
             >
               <Check className="h-4 w-4 text-amber-400" />
-              <span>Approve All Healed ({needsReviewCount})</span>
+              <span>Approve All ({needsReviewCount})</span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={handleExportCSV}
+            disabled={filteredTransactions.length === 0}
+            className="flex items-center space-x-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 border border-slate-700 rounded-xl text-xs font-semibold transition"
+          >
+            <Download className="h-3.5 w-3.5 text-cyan-400" />
+            <span>CSV</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={filteredTransactions.length === 0}
+            className="flex items-center space-x-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 border border-slate-700 rounded-xl text-xs font-semibold transition"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-400" />
+            <span>Excel</span>
+          </button>
 
           <button
             onClick={onOpenAddModal}
@@ -185,43 +409,35 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
 
       {/* Filter and Search Bar */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-3">
-        
-        {/* Top Filter Tabs: All vs Needs Review vs Expenses vs Incomes */}
+        {/* Top Filter Tabs */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
-          <div className="flex items-center space-x-1 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-medium">
+          <div className="flex flex-wrap items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-medium">
             <button
-              onClick={() => { setStatusFilter('ALL'); setTypeFilter('ALL'); }}
+              onClick={() => { setStatusFilter('ALL'); setTypeFilter('ALL'); setCategoryFilter('ALL'); }}
               className={`px-3 py-1.5 rounded-lg transition ${
-                statusFilter === 'ALL' && typeFilter === 'ALL' ? 'bg-slate-800 text-white font-semibold' : 'text-slate-400 hover:text-slate-200'
+                statusFilter === 'ALL' && typeFilter === 'ALL' && categoryFilter === 'ALL'
+                  ? 'bg-slate-800 text-white font-semibold'
+                  : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              All Records ({transactions.length})
+              All ({transactions.length})
             </button>
 
             <button
-              onClick={() => { setStatusFilter('NEEDS_REVIEW'); }}
+              onClick={() => setStatusFilter('NEEDS_REVIEW')}
               className={`flex items-center space-x-1 px-3 py-1.5 rounded-lg transition ${
-                statusFilter === 'NEEDS_REVIEW' 
-                  ? 'bg-amber-500/20 text-amber-300 font-semibold border border-amber-500/40' 
+                statusFilter === 'NEEDS_REVIEW'
+                  ? 'bg-amber-500/20 text-amber-300 font-semibold border border-amber-500/40'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
               <AlertCircle className="h-3.5 w-3.5 text-amber-400" />
-              <span>Needs Review / Healed</span>
+              <span>Needs Review</span>
               {needsReviewCount > 0 && (
                 <span className="ml-1 px-1.5 py-0.2 text-[10px] rounded-full bg-amber-500 text-slate-950 font-bold">
                   {needsReviewCount}
                 </span>
               )}
-            </button>
-
-            <button
-              onClick={() => { setStatusFilter('ALL'); setTypeFilter('EXPENSE'); }}
-              className={`px-3 py-1.5 rounded-lg transition ${
-                typeFilter === 'EXPENSE' && statusFilter === 'ALL' ? 'bg-rose-950 text-rose-300 font-semibold' : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              Expenses
             </button>
 
             <button
@@ -234,6 +450,24 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             </button>
 
             <button
+              onClick={() => { setStatusFilter('ALL'); setTypeFilter('EXPENSE'); }}
+              className={`px-3 py-1.5 rounded-lg transition ${
+                typeFilter === 'EXPENSE' && statusFilter === 'ALL' ? 'bg-rose-950 text-rose-300 font-semibold' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Expenses
+            </button>
+
+            <button
+              onClick={() => { setStatusFilter('ALL'); setTypeFilter('CREDIT_CARD'); }}
+              className={`px-3 py-1.5 rounded-lg transition ${
+                typeFilter === 'CREDIT_CARD' && statusFilter === 'ALL' ? 'bg-purple-950 text-purple-300 font-semibold' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Credit Cards
+            </button>
+
+            <button
               onClick={() => { setStatusFilter('ALL'); setTypeFilter('TRANSFER'); }}
               className={`px-3 py-1.5 rounded-lg transition ${
                 typeFilter === 'TRANSFER' && statusFilter === 'ALL' ? 'bg-blue-950 text-blue-300 font-semibold' : 'text-slate-400 hover:text-slate-200'
@@ -241,56 +475,96 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             >
               Transfers
             </button>
+
+            <button
+              onClick={() => {
+                setStatusFilter('ALL');
+                setTypeFilter('ALL');
+                setCategoryFilter(prev => (prev === 'Khums' ? 'ALL' : 'Khums'));
+              }}
+              className={`flex items-center space-x-1 px-3 py-1.5 rounded-lg transition ${
+                categoryFilter === 'Khums'
+                  ? 'bg-purple-700/40 text-purple-200 border border-purple-500/50 font-semibold'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Scale className="h-3.5 w-3.5 text-purple-400" />
+              <span>Khums</span>
+            </button>
           </div>
 
-          <div className="text-xs text-slate-400">
-            Showing <span className="text-white font-mono font-semibold">{filteredTransactions.length}</span> of {transactions.length}
+          <div className="flex items-center space-x-3 text-xs text-slate-400">
+            <span>
+              Showing <span className="text-white font-mono font-semibold">{filteredTransactions.length}</span> of {transactions.length}
+            </span>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="text-cyan-400 hover:text-cyan-300 font-semibold"
+              >
+                Clear Filters
+              </button>
+            )}
           </div>
         </div>
 
         {/* Detailed Controls Row */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
           {/* Search Input */}
-          <div className="relative">
+          <div className="relative lg:col-span-2">
             <Search className="h-4 w-4 absolute left-3 top-2.5 text-slate-400" />
             <input
               type="text"
-              placeholder="Search merchant, category, 03xx, amount..."
+              placeholder="Search merchant, grocery item, file, phone, amount..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-9 pr-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
             />
           </div>
 
+          {/* Category Filter */}
+          <div>
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="w-full py-1.5 px-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
+            >
+              <option value="ALL">All Categories</option>
+              {availableCategories.map(cat => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+          </div>
+
           {/* Currency Filter */}
-          <div className="flex items-center space-x-1.5">
-            <span className="text-xs text-slate-400 whitespace-nowrap">Currency:</span>
+          <div>
             <select
               value={currencyFilter}
-              onChange={(e) => setCurrencyFilter(e.target.value as any)}
+              onChange={(e) => setCurrencyFilter(e.target.value as 'ALL' | Currency)}
               className="w-full py-1.5 px-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
             >
               <option value="ALL">All Currencies</option>
-              <option value="PKR">PKR (Pakistani Rupee)</option>
-              <option value="AED">AED (UAE Dirham)</option>
-              <option value="USD">USD (US Dollar)</option>
-              <option value="GBP">GBP (British Pound)</option>
-              <option value="SAR">SAR (Saudi Riyal)</option>
-              <option value="MYR">MYR (Ringgit)</option>
-              <option value="IQD">IQD (Iraqi Dinar)</option>
+              <option value="PKR">PKR</option>
+              <option value="AED">AED</option>
+              <option value="USD">USD</option>
+              <option value="GBP">GBP</option>
+              <option value="SAR">SAR</option>
+              <option value="MYR">MYR</option>
+              <option value="IQD">IQD</option>
             </select>
           </div>
 
           {/* Account Filter */}
-          <div className="flex items-center space-x-1.5 sm:col-span-2">
-            <span className="text-xs text-slate-400 whitespace-nowrap">Account:</span>
+          <div className="lg:col-span-2">
             <select
               value={accountFilter}
               onChange={(e) => setAccountFilter(e.target.value)}
               className="w-full py-1.5 px-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
             >
-              <option value="ALL">All Accounts & Wallets</option>
+              <option value="ALL">All Accounts &amp; Cards</option>
               {accounts.map(acc => (
                 <option key={acc.id} value={acc.id}>
                   {acc.name} ({acc.currency})
@@ -298,7 +572,38 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
               ))}
             </select>
           </div>
+        </div>
 
+        {/* Date Range + Filtered Totals */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-slate-400">From:</span>
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={e => setDateFrom(e.target.value)}
+              className="px-2.5 py-1 bg-slate-950 border border-slate-800 rounded-lg text-xs text-slate-200 font-mono"
+            />
+            <span className="text-slate-400">To:</span>
+            <input
+              type="date"
+              value={dateTo}
+              onChange={e => setDateTo(e.target.value)}
+              className="px-2.5 py-1 bg-slate-950 border border-slate-800 rounded-lg text-xs text-slate-200 font-mono"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4 font-mono">
+            <span className="text-emerald-400">
+              In: +{formatCurrencyMasked(summaryPKR.income, 'PKR', isPrivacyMasked)}
+            </span>
+            <span className="text-rose-400">
+              Out: -{formatCurrencyMasked(summaryPKR.expense, 'PKR', isPrivacyMasked)}
+            </span>
+            <span className="text-slate-200 font-bold">
+              Net: {formatCurrencyMasked(summaryPKR.net, 'PKR', isPrivacyMasked)}
+            </span>
+          </div>
         </div>
       </div>
 
@@ -310,12 +615,12 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
               <tr>
                 <th className="py-3 px-4">Date</th>
                 <th className="py-3 px-4">Type</th>
-                <th className="py-3 px-4">Category & Recipient</th>
+                <th className="py-3 px-4">Category, Recipient &amp; Files</th>
                 <th className="py-3 px-4">Account</th>
                 <th className="py-3 px-4 text-right">Amount</th>
                 <th className="py-3 px-4 text-right">PKR Equiv.</th>
-                <th className="py-3 px-4 text-center">Status / Healing</th>
-                <th className="py-3 px-4 text-center">Action</th>
+                <th className="py-3 px-4 text-center">Status</th>
+                <th className="py-3 px-4 text-center">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60">
@@ -323,35 +628,43 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-slate-500">
                     <p className="text-sm font-medium">No transactions found matching your criteria</p>
-                    <p className="text-xs mt-1">Try adjusting the search filter or load sample data from the top bar.</p>
+                    <p className="text-xs mt-1">Adjust your filters or add a new transaction above.</p>
                   </td>
                 </tr>
               ) : (
                 filteredTransactions.map(tx => {
                   const sourceAcc = tx.sourceAccountId ? accountMap.get(tx.sourceAccountId) : undefined;
                   const destAcc = tx.destinationAccountId ? accountMap.get(tx.destinationAccountId) : undefined;
+                  const attCount =
+                    (tx.attachments?.length || 0) +
+                    (tx.receiptBlobId && !(tx.attachments || []).some(a => a.id === tx.receiptBlobId) ? 1 : 0);
+                  const hasAttachmentOrList = Boolean(attCount > 0 || tx.receiptThumbnail || tx.itemizedList);
+                  const isKhumsTx =
+                    Boolean(tx.isKhumsPayment) || (tx.category || '').toLowerCase() === 'khums';
 
                   return (
-                    <tr 
-                      key={tx.id} 
+                    <tr
+                      key={tx.id}
                       className={`hover:bg-slate-800/40 transition group ${
                         tx.status === 'NEEDS_REVIEW' ? 'bg-amber-950/10' : ''
                       }`}
                     >
-                      {/* Date */}
                       <td className="py-3 px-4 font-mono text-slate-300 whitespace-nowrap">
                         {formatDatePretty(tx.date)}
                       </td>
 
-                      {/* Type Badge */}
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        {getTypeBadge(tx.type)}
-                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">{getTypeBadge(tx.type)}</td>
 
-                      {/* Category & Recipient & Phone */}
                       <td className="py-3 px-4 max-w-xs">
-                        <div className="font-semibold text-white truncate">
-                          {tx.merchantOrRecipient || tx.category}
+                        <div className="flex items-center space-x-1.5">
+                          <span className="font-semibold text-white truncate">
+                            {tx.merchantOrRecipient || tx.category}
+                          </span>
+                          {isKhumsTx && (
+                            <span className="text-[10px] px-1.5 py-0.2 rounded bg-purple-950 text-purple-300 border border-purple-700/60 font-semibold shrink-0">
+                              Khums{tx.khumsCycleYear ? ` ${tx.khumsCycleYear}` : ''}
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-slate-400 flex items-center space-x-2 mt-0.5">
                           <span>{tx.category}</span>
@@ -363,9 +676,8 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                           )}
                         </div>
 
-                        {/* Beneficiary Phone & Payment Channel */}
-                        {(tx.beneficiaryPhone || tx.paymentChannel) && (
-                          <div className="flex items-center space-x-1.5 mt-1">
+                        {(tx.beneficiaryPhone || tx.paymentChannel || hasAttachmentOrList) && (
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
                             {tx.beneficiaryPhone && (
                               <span className="inline-flex items-center text-[10px] font-mono text-emerald-400 bg-emerald-950/60 px-1.5 py-0.2 rounded border border-emerald-800/50">
                                 <Phone className="h-2.5 w-2.5 mr-1" />
@@ -377,18 +689,28 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                                 {tx.paymentChannel}
                               </span>
                             )}
-                          </div>
-                        )}
-
-                        {/* Shifted Column Numeric Reference */}
-                        {tx.lastMonthReferenceAmount && (
-                          <div className="text-[10px] text-amber-300/90 font-mono mt-0.5">
-                            Ref: Rs {tx.lastMonthReferenceAmount}
+                            {hasAttachmentOrList && (
+                              <button
+                                type="button"
+                                onClick={() => setPreviewTx(tx)}
+                                className="inline-flex items-center space-x-1 text-[10px] text-amber-300 bg-amber-950/60 hover:bg-amber-900/60 px-1.5 py-0.5 rounded border border-amber-700/60 transition"
+                              >
+                                {attCount > 0 || tx.receiptThumbnail ? (
+                                  <Paperclip className="h-2.5 w-2.5" />
+                                ) : (
+                                  <ListChecks className="h-2.5 w-2.5" />
+                                )}
+                                <span>
+                                  {attCount > 0 ? `${attCount} File${attCount > 1 ? 's' : ''}` : ''}
+                                  {attCount > 0 && tx.itemizedList ? ' + ' : ''}
+                                  {tx.itemizedList ? 'List' : attCount === 0 ? 'Receipt' : ''}
+                                </span>
+                              </button>
+                            )}
                           </div>
                         )}
                       </td>
 
-                      {/* Account */}
                       <td className="py-3 px-4 whitespace-nowrap">
                         {tx.type === 'TRANSFER' ? (
                           <div className="text-[11px]">
@@ -402,47 +724,44 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                         )}
                       </td>
 
-                      {/* Original Amount */}
                       <td className="py-3 px-4 text-right font-mono font-bold whitespace-nowrap">
-                        <span className={
-                          tx.type === 'INCOME' ? 'text-emerald-400' :
-                          tx.type === 'TRANSFER' ? 'text-blue-400' : 'text-slate-100'
-                        }>
-                          {tx.type === 'INCOME' ? '+' : tx.type === 'EXPENSE' ? '-' : ''}
+                        <span
+                          className={
+                            tx.type === 'INCOME' || tx.type === 'CREDIT_CARD_PAYMENT'
+                              ? 'text-emerald-400'
+                              : tx.type === 'TRANSFER'
+                              ? 'text-blue-400'
+                              : 'text-slate-100'
+                          }
+                        >
+                          {tx.type === 'INCOME' || tx.type === 'CREDIT_CARD_PAYMENT'
+                            ? '+'
+                            : tx.type === 'EXPENSE' || tx.type === 'CREDIT_CARD_SWIPE'
+                            ? '-'
+                            : ''}
                           {formatCurrencyMasked(tx.amount, tx.currency, isPrivacyMasked)}
                         </span>
                       </td>
 
-                      {/* Converted PKR */}
                       <td className="py-3 px-4 text-right font-mono text-slate-400 whitespace-nowrap">
                         {tx.currency !== 'PKR' ? (
                           <div>
                             <span className="text-slate-300 font-medium">
                               {formatCurrencyMasked(tx.convertedAmountPKR, 'PKR', isPrivacyMasked)}
                             </span>
-                            <div className="text-[10px] text-slate-500">
-                              @{tx.fxRateUsed}
-                            </div>
+                            <div className="text-[10px] text-slate-500">@{tx.fxRateUsed}</div>
                           </div>
                         ) : (
                           <span>-</span>
                         )}
                       </td>
 
-                      {/* Status / Healing Log */}
                       <td className="py-3 px-4 text-center whitespace-nowrap">
                         {tx.status === 'NEEDS_REVIEW' ? (
-                          <div className="inline-flex flex-col items-center">
-                            <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                              <AlertCircle className="h-3 w-3" />
-                              <span>Needs Review</span>
-                            </span>
-                            {tx.healingNotes && tx.healingNotes.length > 0 && (
-                              <span className="text-[9px] text-amber-400/80 mt-0.5 max-w-[120px] truncate" title={tx.healingNotes.join('\n')}>
-                                {tx.healingNotes[0]}
-                              </span>
-                            )}
-                          </div>
+                          <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                            <AlertCircle className="h-3 w-3" />
+                            <span>Needs Review</span>
+                          </span>
                         ) : (
                           <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-950/60 text-emerald-400 border border-emerald-900/40">
                             <CheckCircle2 className="h-3 w-3" />
@@ -451,12 +770,20 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                         )}
                       </td>
 
-                      {/* Actions */}
                       <td className="py-3 px-4 text-center whitespace-nowrap">
                         <div className="flex items-center justify-center space-x-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setEditingTx(tx)}
+                            className="p-1 rounded-lg hover:bg-cyan-950/60 text-slate-400 hover:text-cyan-300 transition"
+                            title="Edit transaction & attachments"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
                           {tx.status === 'NEEDS_REVIEW' && (
                             <button
-                              onClick={() => handleConfirmRow(tx.id)}
+                              type="button"
+                              onClick={() => void handleConfirmRow(tx.id)}
                               className="p-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-600/40 transition"
                               title="Approve / Mark Verified"
                             >
@@ -464,7 +791,8 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                             </button>
                           )}
                           <button
-                            onClick={() => handleDeleteRow(tx.id)}
+                            type="button"
+                            onClick={() => void handleDeleteRow(tx)}
                             className="p-1 rounded-lg hover:bg-rose-950/50 text-slate-500 hover:text-rose-400 transition"
                             title="Delete transaction"
                           >
@@ -481,7 +809,110 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
         </div>
       </div>
 
+      {/* Edit Transaction Modal */}
+      <TransactionModal
+        isOpen={Boolean(editingTx)}
+        onClose={() => setEditingTx(null)}
+        accounts={accounts}
+        editingTransaction={editingTx}
+        onSuccess={() => {
+          setEditingTx(null);
+          onRefreshData();
+        }}
+      />
+
+      {/* Attachment & Grocery List Preview Modal */}
+      {previewTx && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg max-h-[88dvh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="p-4 border-b border-slate-800 flex items-center justify-between">
+              <div>
+                <h4 className="text-sm font-bold text-white">
+                  {previewTx.merchantOrRecipient || previewTx.category} — Details &amp; Files
+                </h4>
+                <p className="text-[11px] text-slate-400 font-mono">
+                  {formatDatePretty(previewTx.date)} &bull; {formatCurrency(previewTx.amount, previewTx.currency)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewTx(null)}
+                className="p-1.5 text-slate-400 hover:text-white rounded-lg"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="p-4 overflow-y-auto space-y-4 text-xs">
+              {previewTx.itemizedList && (
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-1">
+                  <div className="text-[11px] font-bold text-emerald-400 flex items-center space-x-1.5">
+                    <ListChecks className="h-3.5 w-3.5" />
+                    <span>Grocery List / Invoice Items</span>
+                  </div>
+                  <pre className="whitespace-pre-wrap font-sans text-slate-200 leading-relaxed">
+                    {previewTx.itemizedList}
+                  </pre>
+                </div>
+              )}
+
+              {previewTx.receiptThumbnail && Object.keys(previewBlobs).length === 0 && (
+                <img
+                  src={previewTx.receiptThumbnail}
+                  alt="Receipt"
+                  className="max-h-72 rounded-xl border border-slate-800 mx-auto"
+                />
+              )}
+
+              {Object.values(previewBlobs).map(rec => (
+                <div
+                  key={rec.id}
+                  className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-200 font-semibold truncate">{rec.name || rec.id}</span>
+                    <a
+                      href={rec.data}
+                      download={rec.name || `attachment-${rec.id}`}
+                      className="text-cyan-400 hover:text-cyan-300 font-semibold shrink-0 ml-2"
+                    >
+                      Download
+                    </a>
+                  </div>
+                  {rec.mimeType.startsWith('image/') && (
+                    <img
+                      src={rec.data}
+                      alt={rec.name || 'Attachment'}
+                      className="max-h-72 rounded-lg border border-slate-800 mx-auto"
+                    />
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div className="p-3 border-t border-slate-800 flex justify-end space-x-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const tx = previewTx;
+                  setPreviewTx(null);
+                  setEditingTx(tx);
+                }}
+                className="px-3.5 py-1.5 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl text-xs font-bold"
+              >
+                Edit / Add Files
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewTx(null)}
+                className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
-

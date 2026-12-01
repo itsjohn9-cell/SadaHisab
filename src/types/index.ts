@@ -83,6 +83,8 @@ export interface Transaction {
   dedupeHash?: string; // SHA-256 deterministic fingerprint
   receiptThumbnail?: string;
   receiptBlobId?: string; // Reference to receipt image/PDF in IndexedDB
+  attachments?: TransactionAttachment[];
+  itemizedList?: string; // Grocery list, invoice line items, or breakdown notes
   sourceChannel?: 'MANUAL' | 'EXCEL' | 'SMS' | 'OCR' | 'AI_VISION' | 'VOICE' | 'STATEMENT';
   linkedTransferTxId?: string;
   createdAt?: string;
@@ -98,6 +100,13 @@ export interface Transaction {
   isKematiLockedSavings?: boolean; // Kemati committee locked savings flag
   isKhumsPayment?: boolean; // Explicitly counts toward Khums Paid for khumsCycleYear
   khumsCycleYear?: number;
+}
+
+export interface TransactionAttachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  size?: number;
 }
 
 export interface FXRate {
@@ -419,6 +428,8 @@ export interface ParsedSMSResult {
   availableLimitCurrency?: Currency;
   isKhumsPayment?: boolean;
   khumsCycleYear?: number;
+  attachments?: TransactionAttachment[];
+  itemizedList?: string;
   confidence: 'HIGH' | 'MEDIUM' | 'LOW';
   fuelDetails?: {
     liters?: number;

@@ -52,6 +52,7 @@ interface DashboardViewProps {
   onOpenPayKhums: () => void;
   onOpenPlusMenu: () => void;
   onOpenNewAccount?: () => void;
+  onViewAllTransactions?: () => void;
   isPrivacyMasked: boolean;
   onTogglePrivacyMask: () => void;
 }
@@ -68,6 +69,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenPayKhums,
   onOpenPlusMenu,
   onOpenNewAccount,
+  onViewAllTransactions,
   isPrivacyMasked,
   onTogglePrivacyMask
 }) => {
@@ -587,6 +589,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             >
               {showZeroAccounts ? 'Hiding $0 Off (Showing All)' : `Show 0-Balance (${accounts.length - nonZeroCount})`}
             </button>
+            {onViewAllTransactions && (
+              <button
+                type="button"
+                onClick={onViewAllTransactions}
+                className="flex items-center space-x-1 px-3 py-1.5 bg-cyan-950/70 hover:bg-cyan-900/70 text-cyan-200 border border-cyan-700/60 rounded-xl text-xs font-bold transition"
+              >
+                <span>All Transactions ({transactions.length})</span>
+              </button>
+            )}
             {onOpenNewAccount && (
               <button
                 type="button"

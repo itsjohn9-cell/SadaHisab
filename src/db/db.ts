@@ -14,7 +14,8 @@ import {
   TimeMachineSnapshot,
   CustomParserRule,
   CustomAssetClass,
-  CardMapping
+  CardMapping,
+  TransactionAttachment
 } from '../types';
 import { 
   DEFAULT_ACCOUNTS, 
@@ -45,9 +46,44 @@ export interface AppSetting {
 
 export interface ReceiptBlobRecord {
   id: string;
-  data: string; // Base64 or ObjectURL string
+  data: string; // Base64 DataURL string
   mimeType: string;
+  name?: string;
+  size?: number;
   createdAt: string;
+}
+
+export async function saveReceiptAttachment(file: File): Promise<TransactionAttachment> {
+  const data = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error || new Error('Failed to read attachment'));
+    reader.readAsDataURL(file);
+  });
+  const id = `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const mimeType = file.type || 'application/octet-stream';
+  await db.receipt_blobs.put({
+    id,
+    data,
+    mimeType,
+    name: file.name,
+    size: file.size,
+    createdAt: new Date().toISOString()
+  });
+  return {
+    id,
+    name: file.name,
+    mimeType,
+    size: file.size
+  };
+}
+
+export async function getReceiptBlob(id: string): Promise<ReceiptBlobRecord | undefined> {
+  return db.receipt_blobs.get(id);
+}
+
+export async function deleteReceiptBlob(id: string): Promise<void> {
+  await db.receipt_blobs.delete(id);
 }
 
 export class SadaHisabDatabase extends Dexie {
