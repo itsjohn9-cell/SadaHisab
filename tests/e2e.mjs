@@ -72,11 +72,19 @@ async function main() {
     await page.locator('header .grid button:has-text("Bills")').first().click();
     await page.locator('text=DEWA Edited E2E').first().waitFor({ timeout: 3000 });
 
+    // 6. + Menu -> Smart Text (1 or More) -> Multi-entry parse & bulk save
+    await page.locator('button[title*="Quick Add"]').click();
+    await page.locator('button:has-text("Smart Text")').click();
+    await page.locator('textarea').fill('Switch Cashback 110 AED groceries\nEmirates Islamic Amazon 76.83 AED shopping');
+    await page.locator('text=Recognized 2 Entries').waitFor({ timeout: 3000 });
+    await page.locator('button:has-text("Save Selected (2)")').click();
+    await page.waitForTimeout(300);
+
     if (pageErrors.length > 0) {
       throw new Error(`Uncaught page errors: ${pageErrors.join(' | ')}`);
     }
 
-    console.log('E2E PASS: Dashboard, Budgets, Management Center, Mobile Nav, OCR Edit/Save, and Ledger verified!');
+    console.log('E2E PASS: Dashboard, Budgets, Management Center, Mobile Nav, OCR Edit/Save, Smart Text Multi-Save, and Ledger verified!');
   } finally {
     await browser.close();
     server.kill('SIGTERM');

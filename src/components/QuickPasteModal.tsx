@@ -72,7 +72,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
   onSuccess
 }) => {
   const [parsed, setParsed] = useState<ParsedSMSResult | null>(null);
-  const [multiItems, setMultiItems] = useState<Array<ParsedSMSResult & { _selected: boolean; _id: string }>>([]);
+  const [multiItems, setMultiItems] = useState<Array<ParsedSMSResult & { _selected: boolean; _id: string; destinationAccountId?: string }>>([]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [rememberCardLast4, setRememberCardLast4] = useState(true);
@@ -132,16 +132,34 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
           setParsed(null);
           setIsEditing(false);
           setMultiItems(
-            bulk.map((item, idx) => ({
-              ...item,
-              _id: `multi-${idx}-${Date.now()}`,
-              _selected: !item.isOTPBlocked && item.amount > 0
-            }))
+            bulk.map((item, idx) => {
+              const needsDest = item.direction === 'CREDIT_CARD_PAYMENT' || item.direction === 'TRANSFER';
+              const defaultDest = needsDest
+                ? item.direction === 'CREDIT_CARD_PAYMENT'
+                  ? accounts.find(a => a.type === 'CREDIT_CARD' && a.id !== item.inferredAccountId)?.id
+                  : accounts.find(a => a.id !== item.inferredAccountId)?.id
+                : undefined;
+              return {
+                ...item,
+                _id: `multi-${idx}-${Date.now()}`,
+                _selected: !item.isOTPBlocked && item.amount > 0,
+                destinationAccountId: defaultDest
+              };
+            })
           );
         } else {
           const res = bulk[0] || (await parseSMSMessage(val, accounts));
           setMultiItems([]);
           setParsed(res);
+          if (res.direction === 'CREDIT_CARD_PAYMENT') {
+            const bankAcc = accounts.find(a => a.type === 'BANK' && a.id !== res.inferredAccountId && a.currency === res.currency) || accounts.find(a => a.type === 'BANK' && a.id !== res.inferredAccountId);
+            setQuickCounterpartyAccountId(bankAcc?.id || '');
+          } else if (res.direction === 'TRANSFER') {
+            const destAcc = accounts.find(a => a.id !== res.inferredAccountId && a.currency === res.currency) || accounts.find(a => a.id !== res.inferredAccountId);
+            setQuickCounterpartyAccountId(destAcc?.id || '');
+          } else {
+            setQuickCounterpartyAccountId('');
+          }
           setRememberCardLast4(Boolean(res.cardLast4 && !res.cardLast4Matched));
           setCustomCardName('');
           setSaveEntryType(res.detectedSuffixKind || 'CARD');
@@ -488,6 +506,28 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                           <option key={a.id} value={a.id}>{a.name}</option>
                         ))}
                       </select>
+                      {(item.direction === 'CREDIT_CARD_PAYMENT' || item.direction === 'TRANSFER') && (
+                        <select
+                          value={item.destinationAccountId || ''}
+                          onChange={e =>
+                            setMultiItems(prev =>
+                              prev.map((m, i) => (i === idx ? { ...m, destinationAccountId: e.target.value } : m))
+                            )
+                          }
+                          className="col-span-2 sm:col-span-4 px-1.5 py-1 bg-slate-950 border border-emerald-700/50 rounded text-[11px] text-emerald-200"
+                        >
+                          <option value="">
+                            {item.direction === 'CREDIT_CARD_PAYMENT' ? 'To Credit Card...' : 'To Destination Account...'}
+                          </option>
+                          {accounts
+                            .filter(a => a.id !== item.inferredAccountId)
+                            .map(a => (
+                              <option key={a.id} value={a.id}>
+                                → {a.name} ({a.currency})
+                              </option>
+                            ))}
+                        </select>
+                      )}
                     </div>
                   )}
                 </div>
@@ -515,6 +555,12 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                     const item = toSave[i];
                     const conv = await convertToPKR(item.amount, item.currency);
                     const accId = item.inferredAccountId || accounts[0]?.id;
+                    const isTwoSided = item.direction === 'CREDIT_CARD_PAYMENT' || item.direction === 'TRANSFER';
+                    const destId = isTwoSided
+                      ? item.destinationAccountId || accounts.find(a => a.id !== accId)?.id
+                      : item.direction === 'INCOME'
+                      ? accId
+                      : undefined;
                     const tx: Transaction = {
                       id: `quick-multi-${Date.now()}-${i}`,
                       date: item.date || new Date().toISOString().split('T')[0],
@@ -523,11 +569,16 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                       currency: item.currency,
                       convertedAmountPKR: conv.amountPKR,
                       fxRateUsed: conv.fxRate,
-                      category: item.category || 'Misc',
+                      category:
+                        item.direction === 'CREDIT_CARD_PAYMENT'
+                          ? 'Credit Card Payment'
+                          : item.direction === 'TRANSFER'
+                          ? 'Transfer'
+                          : item.category || 'Misc',
                       subCategory: item.subCategory,
                       merchantOrRecipient: item.merchantOrRecipient || 'Quick Entry',
                       sourceAccountId: item.direction === 'INCOME' ? undefined : accId,
-                      destinationAccountId: item.direction === 'INCOME' ? accId : undefined,
+                      destinationAccountId: destId,
                       description: `Smart Text Entry: ${item.rawText}`,
                       status: 'CONFIRMED',
                       sourceChannel: 'SMS'
@@ -963,22 +1014,24 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                   )}
                 </div>
 
-                <label className="flex items-center space-x-2 text-[11px] text-purple-200 bg-purple-950/30 border border-purple-800/50 rounded-lg px-2.5 py-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(parsed.isKhumsPayment) || parsed.category.toLowerCase() === 'khums'}
-                    onChange={e =>
-                      setParsed({
-                        ...parsed,
-                        isKhumsPayment: e.target.checked,
-                        category: e.target.checked ? 'Khums' : parsed.category
-                      })
-                    }
-                    className="rounded border-purple-700 bg-slate-900 text-purple-500"
-                  />
-                  <Scale className="h-3.5 w-3.5 text-purple-400" />
-                  <span>Count as Khums Payment (updates Remaining Due)</span>
-                </label>
+                {(parsed.direction === 'EXPENSE' || parsed.direction === 'CREDIT_CARD_SWIPE') && (
+                  <label className="flex items-center space-x-2 text-[11px] text-purple-200 bg-purple-950/30 border border-purple-800/50 rounded-lg px-2.5 py-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(parsed.isKhumsPayment) || parsed.category.toLowerCase() === 'khums'}
+                      onChange={e =>
+                        setParsed({
+                          ...parsed,
+                          isKhumsPayment: e.target.checked,
+                          category: e.target.checked ? 'Khums' : parsed.category
+                        })
+                      }
+                      className="rounded border-purple-700 bg-slate-900 text-purple-500"
+                    />
+                    <Scale className="h-3.5 w-3.5 text-purple-400" />
+                    <span>Count as Khums Payment (updates Remaining Due)</span>
+                  </label>
+                )}
               </div>
             ) : (
               <div className="space-y-2 pt-1 border-t border-slate-800/60">
@@ -1122,22 +1175,24 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                   )}
                 </div>
 
-                <label className="flex items-center space-x-2 text-[11px] text-purple-200 bg-purple-950/30 border border-purple-800/50 rounded-lg px-2.5 py-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(parsed.isKhumsPayment) || parsed.category.toLowerCase() === 'khums'}
-                    onChange={e =>
-                      setParsed({
-                        ...parsed,
-                        isKhumsPayment: e.target.checked,
-                        category: e.target.checked ? 'Khums' : parsed.category
-                      })
-                    }
-                    className="rounded border-purple-700 bg-slate-900 text-purple-500"
-                  />
-                  <Scale className="h-3.5 w-3.5 text-purple-400" />
-                  <span>Count as Khums Payment (updates Remaining Due)</span>
-                </label>
+                {(parsed.direction === 'EXPENSE' || parsed.direction === 'CREDIT_CARD_SWIPE') && (
+                  <label className="flex items-center space-x-2 text-[11px] text-purple-200 bg-purple-950/30 border border-purple-800/50 rounded-lg px-2.5 py-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(parsed.isKhumsPayment) || parsed.category.toLowerCase() === 'khums'}
+                      onChange={e =>
+                        setParsed({
+                          ...parsed,
+                          isKhumsPayment: e.target.checked,
+                          category: e.target.checked ? 'Khums' : parsed.category
+                        })
+                      }
+                      className="rounded border-purple-700 bg-slate-900 text-purple-500"
+                    />
+                    <Scale className="h-3.5 w-3.5 text-purple-400" />
+                    <span>Count as Khums Payment (updates Remaining Due)</span>
+                  </label>
+                )}
               </div>
             )}
 
