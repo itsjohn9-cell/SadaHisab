@@ -79,3 +79,10 @@ html, body {
   overflow-y: auto;
 }
 
+/* Hide floating + button when soft keyboard reduces viewport height */
+@media (max-height: 500px) {
+  .sada-fab {
+    display: none !important;
+  }
+}
+

@@ -44,9 +44,12 @@ public class MainActivity extends BridgeActivity {
                 Insets bars = windowInsets.getInsets(
                     WindowInsetsCompat.Type.systemBars()
                         | WindowInsetsCompat.Type.displayCutout()
-                        | WindowInsetsCompat.Type.ime()
                 );
-                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                // adjustResize already shrinks the window above the soft keyboard; only reserve
+                // bottom inset for navigation buttons when keyboard is closed to avoid double shrink.
+                boolean imeVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime());
+                int bottomPad = imeVisible ? 0 : bars.bottom;
+                v.setPadding(bars.left, bars.top, bars.right, bottomPad);
                 return WindowInsetsCompat.CONSUMED;
             });
             ViewCompat.requestApplyInsets(contentView);

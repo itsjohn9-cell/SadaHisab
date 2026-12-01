@@ -385,7 +385,7 @@ export const App: React.FC = () => {
       {/* Floating + Action Button */}
       <button
         onClick={() => openPlusMenu('MENU')}
-        className="fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))] right-[calc(1rem+env(safe-area-inset-right,0px))] sm:right-6 z-40 p-3.5 sm:p-4 bg-gradient-to-tr from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white rounded-full shadow-2xl shadow-emerald-600/40 hover:scale-105 active:scale-95 transition-all border-2 border-emerald-400/40"
+        className="sada-fab fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))] right-[calc(1rem+env(safe-area-inset-right,0px))] sm:right-6 z-40 p-3.5 sm:p-4 bg-gradient-to-tr from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white rounded-full shadow-2xl shadow-emerald-600/40 hover:scale-105 active:scale-95 transition-all border-2 border-emerald-400/40"
         title="Quick Add Account, Amount, Expense, Bill, or Khums Payment"
       >
         <Plus className="w-6 h-6" />
