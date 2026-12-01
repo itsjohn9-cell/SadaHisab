@@ -41,6 +41,7 @@ export const ZERO_CC_PENDING_KEY = 'zero_cc_pending_2026_12_01_v1';
 export const AED_CARDS_TYPE_PATCH_KEY = 'aed_cards_type_patch_2026_12_01_v1';
 export const CC_BALANCES_SYNC_DEC_2026_KEY = 'cc_balances_sync_2026_12_02_v2';
 export const AUDIT_DEC_2026_V3_KEY = 'audit_dec_2026_v4';
+export const REMOVE_ADCB_365_SAMPLE_KEY = 'remove_adcb_365_87_sample_2026_12_02_v1';
 
 export interface AppSetting {
   key: string;
@@ -695,6 +696,30 @@ export async function initializeDatabase() {
 
     await recalculateAllAccountBalances();
     await db.app_settings.put({ key: AUDIT_DEC_2026_V3_KEY, value: nowIso });
+  }
+
+  const adcb365Cleaned = await db.app_settings.get(REMOVE_ADCB_365_SAMPLE_KEY);
+  if (!adcb365Cleaned) {
+    const txs = await db.transactions.toArray();
+    let deletedAny = false;
+    for (const tx of txs) {
+      const isSampleOrSim365 =
+        tx.sourceAccountId === 'adcb-aed' &&
+        Math.abs(Number(tx.amount || 0) - 365.87) < 0.01 &&
+        tx.currency === 'AED' &&
+        (tx.id === 'sample-tx-3' ||
+          Boolean(tx.isSampleData) ||
+          (tx.merchantOrRecipient || '').includes('DEWA Dubai Electricity & Water') ||
+          (tx.merchantOrRecipient || '').includes('ADDC Abu Dhabi Distribution'));
+      if (isSampleOrSim365) {
+        await db.transactions.delete(tx.id);
+        deletedAny = true;
+      }
+    }
+    if (deletedAny) {
+      await recalculateAllAccountBalances();
+    }
+    await db.app_settings.put({ key: REMOVE_ADCB_365_SAMPLE_KEY, value: new Date().toISOString() });
   }
 
   // Initialize blocked OTP counter & settings
