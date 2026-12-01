@@ -222,7 +222,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
     "name": "E Islamic- AED",
     "type": "CREDIT_CARD",
     "currency": "AED",
-    "initialBalance": -8182.16,
+    "initialBalance": -8292.16,
     "currentBalance": -8292.16,
     "isCustodial": false,
     "isKhumsExempt": true,

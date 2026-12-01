@@ -39,7 +39,7 @@ export const CARD_REGISTRY_SEED_KEY = 'card_registry_seed_2026_12_01_v1';
 export const BANK_REGISTRY_SEED_KEY = 'bank_registry_seed_2026_12_01_v1';
 export const ZERO_CC_PENDING_KEY = 'zero_cc_pending_2026_12_01_v1';
 export const AED_CARDS_TYPE_PATCH_KEY = 'aed_cards_type_patch_2026_12_01_v1';
-export const CC_BALANCES_SYNC_DEC_2026_KEY = 'cc_balances_sync_2026_12_02_v1';
+export const CC_BALANCES_SYNC_DEC_2026_KEY = 'cc_balances_sync_2026_12_02_v2';
 
 export interface AppSetting {
   key: string;
@@ -579,54 +579,57 @@ export async function initializeDatabase() {
   const ccDec2026Synced = await db.app_settings.get(CC_BALANCES_SYNC_DEC_2026_KEY);
   if (!ccDec2026Synced) {
     const nowIso = new Date().toISOString();
+
+    // Remove synthetic duplicate if v1 created it
+    await db.transactions.delete('tx-switch-110-2026-12-02');
+
+    // Confirm existing 110 AED transaction on Switch Cashback (if pending/needs-review)
+    const allTxs = await db.transactions.toArray();
+    for (const tx of allTxs) {
+      if (
+        Number(tx.amount) === 110 &&
+        tx.currency === 'AED' &&
+        (tx.sourceAccountId === 'e-islamic-aed' || (tx.merchantOrRecipient || '').toLowerCase().includes('switch')) &&
+        tx.status !== 'CONFIRMED'
+      ) {
+        await db.transactions.update(tx.id, { status: 'CONFIRMED', sourceAccountId: 'e-islamic-aed' });
+      }
+    }
+
+    const updatedTxs = await db.transactions.toArray();
+    const computeTxDelta = (accountId: string) => {
+      let delta = 0;
+      for (const tx of updatedTxs) {
+        if (tx.sourceAccountId === accountId && ['EXPENSE', 'CREDIT_CARD_PAYMENT', 'RECONCILIATION_ADJUSTMENT', 'TRANSFER', 'CREDIT_CARD_SWIPE'].includes(tx.type)) {
+          delta -= Number(tx.amount || 0);
+        }
+        if (tx.destinationAccountId === accountId && ['TRANSFER', 'INCOME', 'CREDIT_CARD_PAYMENT', 'RECONCILIATION_ADJUSTMENT'].includes(tx.type)) {
+          delta += Number(tx.destinationAmount ?? tx.amount ?? 0);
+        }
+      }
+      return delta;
+    };
+
+    const targetMap = new Map<string, number>([
+      ['e-islamic-aed', -8292.16],
+      ['e-islamic-cashback-aed', 6.0],
+      ['e-islamic-amazon-aed', 76.83],
+      ['mashriq-card-aed', -0.62]
+    ]);
+
     const allAccounts = await db.accounts.toArray();
     for (const acc of allAccounts) {
-      if (acc.type === 'CREDIT_CARD') {
+      if (targetMap.has(acc.id) || acc.type === 'CREDIT_CARD') {
+        const target = targetMap.get(acc.id) ?? 0;
+        const txDelta = computeTxDelta(acc.id);
         await db.accounts.update(acc.id, {
-          initialBalance: 0,
-          currentBalance: 0,
+          initialBalance: Math.round((target - txDelta) * 100) / 100,
+          currentBalance: target,
           updatedAt: nowIso
         });
       }
     }
-    const targetPatches: Array<{ id: string; balance: number }> = [
-      { id: 'e-islamic-aed', balance: -8182.16 },
-      { id: 'e-islamic-cashback-aed', balance: 6.0 },
-      { id: 'e-islamic-amazon-aed', balance: 76.83 },
-      { id: 'mashriq-card-aed', balance: -0.62 }
-    ];
-    for (const patch of targetPatches) {
-      const existing = await db.accounts.get(patch.id);
-      if (existing) {
-        await db.accounts.update(patch.id, {
-          initialBalance: patch.balance,
-          currentBalance: patch.balance,
-          updatedAt: nowIso
-        });
-      }
-    }
-    const switchTxId = 'tx-switch-110-2026-12-02';
-    const existingSwitchTx = await db.transactions.get(switchTxId);
-    if (!existingSwitchTx) {
-      const converted = await convertToPKR(110, 'AED');
-      await db.transactions.add({
-        id: switchTxId,
-        date: '2026-12-02',
-        billingMonth: '2026-12',
-        type: 'EXPENSE',
-        amount: 110,
-        currency: 'AED',
-        convertedAmountPKR: converted.amountPKR,
-        fxRateUsed: converted.fxRate,
-        category: 'Misc',
-        merchantOrRecipient: 'Switch Cashback Card Expense',
-        sourceAccountId: 'e-islamic-aed',
-        paymentChannel: 'Credit Card',
-        description: 'Switch Cashback 110 AED expense (pending updated to -8,292.16 AED)',
-        status: 'CONFIRMED',
-        sourceChannel: 'MANUAL'
-      });
-    }
+
     await recalculateAllAccountBalances();
     await db.app_settings.put({ key: CC_BALANCES_SYNC_DEC_2026_KEY, value: nowIso });
   }
