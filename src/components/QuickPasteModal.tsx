@@ -68,6 +68,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
   const [isEditing, setIsEditing] = useState(false);
   const [rememberCardLast4, setRememberCardLast4] = useState(true);
   const [customCardName, setCustomCardName] = useState('');
+  const [saveEntryType, setSaveEntryType] = useState<'CARD' | 'BANK' | 'OTHER'>('CARD');
   const [isCardRegistryOpen, setIsCardRegistryOpen] = useState(false);
   const [clipboardHint, setClipboardHint] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -91,6 +92,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
         setParsed(res);
         setRememberCardLast4(Boolean(res.cardLast4 && !res.cardLast4Matched));
         setCustomCardName('');
+        setSaveEntryType(res.detectedSuffixKind || 'CARD');
         setIsEditing(!res.isOTPBlocked && (res.amount <= 0 || Boolean(res.cardLast4 && !res.cardLast4Matched)));
       } catch (err) {
         console.warn('[QuickPaste] Parse failed, opening manual draft:', err);
@@ -173,7 +175,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
 
     try {
       if (parsed.cardLast4 && parsed.inferredAccountId && rememberCardLast4) {
-        await saveAccountCardLast4(parsed.inferredAccountId, parsed.cardLast4, customCardName);
+        await saveAccountCardLast4(parsed.inferredAccountId, parsed.cardLast4, customCardName, saveEntryType);
       }
       if (parsed.availableLimit !== undefined) {
         await recordCardAvailableLimit({
@@ -495,7 +497,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                         </span>
                       ) : (
                         <span className="text-amber-300 font-semibold">
-                          New card *{parsed.cardLast4} detected — not in Card Registry yet
+                          New {parsed.detectedSuffixKind === 'BANK' ? 'bank account' : 'card/account'} *{parsed.cardLast4} detected — not in Registry yet
                         </span>
                       )}
                       <button
@@ -504,7 +506,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                         className="text-cyan-400 hover:text-cyan-300 font-semibold flex items-center space-x-1"
                       >
                         <CreditCard className="h-3 w-3" />
-                        <span>Manage Cards</span>
+                        <span>Registry</span>
                       </button>
                     </div>
                     <label className="flex items-center space-x-2 text-[11px] text-cyan-300 cursor-pointer">
@@ -515,21 +517,54 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                         className="rounded border-slate-700 bg-slate-900 text-emerald-500"
                       />
                       <span>
-                        Remember card <strong>*{parsed.cardLast4}</strong> for{' '}
+                        Remember <strong>*{parsed.cardLast4}</strong> for{' '}
                         <strong>
                           {accounts.find(a => a.id === parsed.inferredAccountId)?.name ||
                             parsed.inferredAccountId}
                         </strong>
                       </span>
                     </label>
-                    {rememberCardLast4 && parsed.isNewCardDetected && (
-                      <input
-                        type="text"
-                        value={customCardName}
-                        onChange={e => setCustomCardName(e.target.value)}
-                        placeholder="Optional card name (e.g. ENBD Noon One Visa)"
-                        className="w-full px-2.5 py-1 bg-slate-950 border border-slate-700 rounded-lg text-[11px] text-white"
-                      />
+                    {rememberCardLast4 && (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center gap-1.5 text-[10px]">
+                          <span className="text-slate-400">Save as:</span>
+                          {(
+                            [
+                              { id: 'CARD', label: 'Card' },
+                              { id: 'BANK', label: 'Bank Account' },
+                              { id: 'OTHER', label: 'Others' }
+                            ] as const
+                          ).map(opt => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setSaveEntryType(opt.id)}
+                              className={`px-2 py-0.5 rounded font-semibold transition ${
+                                saveEntryType === opt.id
+                                  ? 'bg-cyan-600 text-white'
+                                  : 'bg-slate-950 text-slate-400 border border-slate-700 hover:text-white'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                        {parsed.isNewCardDetected && (
+                          <input
+                            type="text"
+                            value={customCardName}
+                            onChange={e => setCustomCardName(e.target.value)}
+                            placeholder={
+                              saveEntryType === 'BANK'
+                                ? 'Bank account name (e.g. Al Habib Savings PKR)'
+                                : saveEntryType === 'OTHER'
+                                ? 'Custom label / wallet name'
+                                : 'Card name (e.g. ENBD Noon One Visa)'
+                            }
+                            className="w-full px-2.5 py-1 bg-slate-950 border border-slate-700 rounded-lg text-[11px] text-white"
+                          />
+                        )}
+                      </div>
                     )}
                   </div>
                 )}
@@ -594,8 +629,8 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                   >
                     <span>
                       {parsed.cardLast4Matched
-                        ? `Card *${parsed.cardLast4} → ${parsed.matchedCardName || 'Matched'}`
-                        : `New card *${parsed.cardLast4} detected — tap Edit to assign or Manage Cards`}
+                        ? `${parsed.detectedSuffixKind === 'BANK' ? 'Account' : parsed.detectedSuffixKind === 'OTHER' ? 'Ref' : 'Card'} *${parsed.cardLast4} → ${parsed.matchedCardName || 'Matched'}`
+                        : `New ${parsed.detectedSuffixKind === 'BANK' ? 'bank account' : 'card/account'} *${parsed.cardLast4} detected — tap Edit to assign or open Registry`}
                     </span>
                     <button
                       type="button"

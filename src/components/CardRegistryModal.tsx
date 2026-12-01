@@ -29,10 +29,12 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
   const [cards, setCards] = useState<CardMapping[]>([]);
   const [search, setSearch] = useState(initialFilterLast4 || '');
   const [currencyFilter, setCurrencyFilter] = useState<'ALL' | 'AED' | 'PKR'>('ALL');
+  const [typeFilter, setTypeFilter] = useState<'ALL' | 'CARD' | 'BANK' | 'OTHER'>('ALL');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [isAdding, setIsAdding] = useState(false);
 
   // Form state
+  const [entryType, setEntryType] = useState<'CARD' | 'BANK' | 'OTHER'>('CARD');
   const [last4, setLast4] = useState('');
   const [cardName, setCardName] = useState('');
   const [bankName, setBankName] = useState('');
@@ -70,6 +72,8 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
     const q = search.trim().toLowerCase();
     return cards.filter(c => {
       if (currencyFilter !== 'ALL' && c.currency !== currencyFilter) return false;
+      const resolvedType = c.entryType || 'CARD';
+      if (typeFilter !== 'ALL' && resolvedType !== typeFilter) return false;
       if (!q) return true;
       const accName = accountMap.get(c.accountId)?.name.toLowerCase() || '';
       return (
@@ -80,7 +84,7 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
         accName.includes(q)
       );
     });
-  }, [cards, search, currencyFilter, accountMap]);
+  }, [cards, search, currencyFilter, typeFilter, accountMap]);
 
   if (!isOpen) return null;
 
@@ -88,6 +92,7 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
     setIsAdding(true);
     setEditingId(null);
     setErrorMsg(null);
+    setEntryType('CARD');
     setLast4(initialFilterLast4 || '');
     setCardName('');
     setBankName('');
@@ -105,6 +110,7 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
     setIsAdding(false);
     setEditingId(card.id);
     setErrorMsg(null);
+    setEntryType(card.entryType || 'CARD');
     setLast4(card.last4);
     setCardName(card.cardName);
     setBankName(card.bankName || '');
@@ -144,11 +150,12 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
     await upsertCardMapping({
       id: editingId || undefined,
       last4: cleanLast4,
+      entryType,
       cardName: cardName.trim(),
       bankName: bankName.trim() || undefined,
       holderLabel: holderLabel.trim() || 'Primary',
-      cardKind,
-      network,
+      cardKind: entryType === 'CARD' ? cardKind : undefined,
+      network: entryType === 'CARD' ? network : undefined,
       currency,
       accountId,
       availableLimit: typeof parsedLimit === 'number' && Number.isFinite(parsedLimit) && parsedLimit >= 0 ? parsedLimit : undefined,
@@ -176,13 +183,13 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
             </div>
             <div>
               <h3 className="text-base sm:text-lg font-bold text-white flex items-center space-x-2">
-                <span>Card Last-4 Registry</span>
+                <span>Cards &amp; Accounts Registry</span>
                 <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-cyan-300 font-semibold">
-                  {cards.length} cards
+                  {cards.length}
                 </span>
               </h3>
               <p className="text-[11px] text-slate-400">
-                Auto-matches SMS alerts by last 4 digits to the right account &amp; card holder.
+                Auto-matches SMS alerts by last 4 digits (Cards, Bank Accounts, or Others) to your ledger.
               </p>
             </div>
           </div>
@@ -207,7 +214,28 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
               className="w-full pl-9 pr-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
             />
           </div>
-          <div className="flex items-center space-x-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'ALL', label: 'All' },
+                { id: 'CARD', label: 'Cards' },
+                { id: 'BANK', label: 'Banks' },
+                { id: 'OTHER', label: 'Others' }
+              ] as const
+            ).map(tf => (
+              <button
+                key={tf.id}
+                type="button"
+                onClick={() => setTypeFilter(tf.id)}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+                  typeFilter === tf.id
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                }`}
+              >
+                {tf.label}
+              </button>
+            ))}
             {(['ALL', 'AED', 'PKR'] as const).map(cur => (
               <button
                 key={cur}
@@ -228,7 +256,7 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
               className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold flex items-center space-x-1 transition"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>Add Card</span>
+              <span>Add Entry</span>
             </button>
           </div>
         </div>
@@ -259,6 +287,29 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
                 </div>
               )}
 
+              <div className="grid grid-cols-3 gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-700 text-xs font-semibold">
+                {(
+                  [
+                    { id: 'CARD', label: 'Card (Credit/Debit)' },
+                    { id: 'BANK', label: 'Bank Account' },
+                    { id: 'OTHER', label: 'Others / Wallet' }
+                  ] as const
+                ).map(opt => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setEntryType(opt.id)}
+                    className={`py-1.5 rounded-lg transition ${
+                      entryType === opt.id
+                        ? 'bg-cyan-600 text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                 <div>
                   <label className="text-slate-400 block mb-1">Last 4 Digits *</label>
@@ -268,17 +319,19 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
                     maxLength={4}
                     value={last4}
                     onChange={e => setLast4(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                    placeholder="4805"
+                    placeholder={entryType === 'BANK' ? '2488' : '4805'}
                     className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white font-mono"
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="text-slate-400 block mb-1">Proper Card Name *</label>
+                  <label className="text-slate-400 block mb-1">
+                    {entryType === 'BANK' ? 'Bank Account Name *' : entryType === 'OTHER' ? 'Label / Name *' : 'Proper Card Name *'}
+                  </label>
                   <input
                     type="text"
                     value={cardName}
                     onChange={e => setCardName(e.target.value)}
-                    placeholder="Emirates NBD Noon One Visa"
+                    placeholder={entryType === 'BANK' ? 'Al Habib Savings PKR' : 'Emirates NBD Noon One Visa'}
                     className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white"
                   />
                 </div>
@@ -415,8 +468,13 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
                         )}
                       </div>
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[11px] text-slate-400">
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-200 font-semibold">
+                          {card.entryType === 'BANK' ? 'BANK' : card.entryType === 'OTHER' ? 'OTHER' : 'CARD'}
+                        </span>
                         <span className="text-emerald-400 font-semibold">{card.currency}</span>
-                        <span>{card.cardKind === 'DEBIT' ? 'Debit' : 'Credit'}</span>
+                        {(!card.entryType || card.entryType === 'CARD') && (
+                          <span>{card.cardKind === 'DEBIT' ? 'Debit' : 'Credit'}</span>
+                        )}
                         {card.network && <span>{card.network}</span>}
                         <span className="flex items-center space-x-1 text-slate-300">
                           <ShieldCheck className="h-3 w-3 text-emerald-400" />

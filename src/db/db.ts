@@ -35,6 +35,7 @@ export const SHEET_BASELINE_MIGRATION_KEY = 'sheet_baseline_2026_11_30_v1';
 export const HARIS_LOAN_PATCH_KEY = 'sheet_patch_haris_loan_2026_12_01_v1';
 export const KHUMS_ROUNDUP_PATCH_KEY = 'khums_roundup_2026_12_01_v3';
 export const CARD_REGISTRY_SEED_KEY = 'card_registry_seed_2026_12_01_v1';
+export const BANK_REGISTRY_SEED_KEY = 'bank_registry_seed_2026_12_01_v1';
 export const ZERO_CC_PENDING_KEY = 'zero_cc_pending_2026_12_01_v1';
 
 export interface AppSetting {
@@ -168,6 +169,7 @@ export async function resetToSheetBaseline(preserveCustomBills = true): Promise<
       await db.app_settings.put({ key: HARIS_LOAN_PATCH_KEY, value: new Date().toISOString() });
       await db.app_settings.put({ key: KHUMS_ROUNDUP_PATCH_KEY, value: new Date().toISOString() });
       await db.app_settings.put({ key: CARD_REGISTRY_SEED_KEY, value: new Date().toISOString() });
+      await db.app_settings.put({ key: BANK_REGISTRY_SEED_KEY, value: new Date().toISOString() });
     }
   );
 }
@@ -228,23 +230,31 @@ export async function createNewAccount(params: {
 export async function saveAccountCardLast4(
   accountId: string,
   last4: string,
-  cardName?: string
+  cardName?: string,
+  entryType?: CardMapping['entryType']
 ): Promise<string | undefined> {
   const clean = last4.replace(/\D/g, '').slice(-4);
   if (clean.length !== 4 || !accountId) return undefined;
   const now = new Date().toISOString();
   const account = await db.accounts.get(accountId);
-  if (account && !account.cardLast4) {
+  if (account && !account.cardLast4 && (!entryType || entryType === 'CARD')) {
     await db.accounts.update(accountId, { cardLast4: clean, updatedAt: now });
   }
   const existing = await db.card_mappings.where('last4').equals(clean).first();
+  const resolvedType: CardMapping['entryType'] =
+    entryType || existing?.entryType || (account?.type === 'CREDIT_CARD' ? 'CARD' : 'BANK');
+  const idPrefix = resolvedType === 'BANK' ? 'bank' : resolvedType === 'OTHER' ? 'other' : 'card';
   await db.card_mappings.put({
-    id: existing?.id || `card-${clean}`,
+    id: existing?.id || `${idPrefix}-${clean}`,
     last4: clean,
-    cardName: cardName?.trim() || existing?.cardName || account?.name || `Card *${clean}`,
+    entryType: resolvedType,
+    cardName: cardName?.trim() || existing?.cardName || account?.name || `${resolvedType} *${clean}`,
     bankName: existing?.bankName,
-    network: existing?.network,
-    cardKind: existing?.cardKind || (account?.type === 'CREDIT_CARD' ? 'CREDIT' : 'DEBIT'),
+    network: resolvedType === 'CARD' ? existing?.network : undefined,
+    cardKind:
+      resolvedType === 'CARD'
+        ? existing?.cardKind || (account?.type === 'CREDIT_CARD' ? 'CREDIT' : 'DEBIT')
+        : undefined,
     holderLabel: existing?.holderLabel || 'Primary',
     currency: existing?.currency || account?.currency || 'AED',
     accountId,
@@ -476,6 +486,18 @@ export async function initializeDatabase() {
       }
     }
     await db.app_settings.put({ key: CARD_REGISTRY_SEED_KEY, value: new Date().toISOString() });
+  }
+
+  // Seed Bank Account suffixes (e.g. *2488 Al Habib Savings PKR) incrementally
+  const bankRegistrySeeded = await db.app_settings.get(BANK_REGISTRY_SEED_KEY);
+  if (!bankRegistrySeeded) {
+    for (const item of DEFAULT_CARD_MAPPINGS.filter(c => c.entryType === 'BANK')) {
+      const exists = await db.card_mappings.where('last4').equals(item.last4).first();
+      if (!exists) {
+        await db.card_mappings.put(item);
+      }
+    }
+    await db.app_settings.put({ key: BANK_REGISTRY_SEED_KEY, value: new Date().toISOString() });
   }
 
   // Zero all Credit Card pending amounts on initial rollout if requested

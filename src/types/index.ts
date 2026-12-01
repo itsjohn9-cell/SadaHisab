@@ -381,6 +381,7 @@ export interface PotentialDuplicateMatch {
 export interface CardMapping {
   id: string;
   last4: string;
+  entryType?: 'CARD' | 'BANK' | 'OTHER';
   cardName: string;
   bankName?: string;
   network?: 'VISA' | 'MASTERCARD' | 'PAYPAK' | 'OTHER';
@@ -413,6 +414,7 @@ export interface ParsedSMSResult {
   cardLast4Matched?: boolean;
   matchedCardName?: string;
   isNewCardDetected?: boolean;
+  detectedSuffixKind?: 'CARD' | 'BANK' | 'OTHER';
   availableLimit?: number;
   availableLimitCurrency?: Currency;
   isKhumsPayment?: boolean;

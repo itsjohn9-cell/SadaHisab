@@ -1681,10 +1681,23 @@ export const DEFAULT_CARD_MAPPINGS: CardMapping[] = [
   {
     id: 'card-2534',
     last4: '2534',
+    entryType: 'CARD',
     cardName: 'Bank AL Habib Visa Debit Card',
     bankName: 'Bank AL Habib',
     network: 'VISA',
     cardKind: 'DEBIT',
+    holderLabel: 'Primary',
+    currency: 'PKR',
+    accountId: 'al-habib-pkr',
+    updatedAt: '2026-12-01T00:00:00.000Z'
+  },
+  // Bank Account Suffixes
+  {
+    id: 'bank-2488',
+    last4: '2488',
+    entryType: 'BANK',
+    cardName: 'Al Habib Savings PKR',
+    bankName: 'Bank AL Habib',
     holderLabel: 'Primary',
     currency: 'PKR',
     accountId: 'al-habib-pkr',

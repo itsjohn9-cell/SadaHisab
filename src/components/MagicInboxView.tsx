@@ -80,6 +80,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
   const [transientOTPCards, setTransientOTPCards] = useState<ParsedSMSResult[]>([]);
   const [editingIds, setEditingIds] = useState<Record<string, boolean>>({});
   const [rememberCardIds, setRememberCardIds] = useState<Record<string, boolean>>({});
+  const [rememberEntryTypeIds, setRememberEntryTypeIds] = useState<Record<string, 'CARD' | 'BANK' | 'OTHER'>>({});
   const [blockedCount, setBlockedCount] = useState<number>(0);
   const [isParsing, setIsParsing] = useState(false);
   const [showAndroidModal, setShowAndroidModal] = useState(false);
@@ -376,7 +377,8 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
       rememberCardIds[item.id] !== false &&
       (!item.cardLast4Matched || rememberCardIds[item.id] === true)
     ) {
-      await saveAccountCardLast4(item.inferredAccountId, item.cardLast4);
+      const entryType = rememberEntryTypeIds[item.id] || item.detectedSuffixKind || 'CARD';
+      await saveAccountCardLast4(item.inferredAccountId, item.cardLast4, undefined, entryType);
     }
     if (item.availableLimit !== undefined) {
       await recordCardAvailableLimit({
@@ -486,7 +488,8 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
         rememberCardIds[item.id] !== false &&
         (!item.cardLast4Matched || rememberCardIds[item.id] === true)
       ) {
-        await saveAccountCardLast4(item.inferredAccountId, item.cardLast4);
+        const entryType = rememberEntryTypeIds[item.id] || item.detectedSuffixKind || 'CARD';
+        await saveAccountCardLast4(item.inferredAccountId, item.cardLast4, undefined, entryType);
       }
       if (item.availableLimit !== undefined) {
         await recordCardAvailableLimit({
@@ -1004,8 +1007,8 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                           >
                             <span>
                               {item.cardLast4Matched
-                                ? `Matched: ${item.matchedCardName || `Card *${item.cardLast4}`} (*${item.cardLast4})`
-                                : `New card *${item.cardLast4} detected — not in Card Registry yet`}
+                                ? `Matched: ${item.matchedCardName || `Entry *${item.cardLast4}`} (*${item.cardLast4})`
+                                : `New ${item.detectedSuffixKind === 'BANK' ? 'bank account' : 'card/account'} *${item.cardLast4} detected — not in Registry yet`}
                             </span>
                             <button
                               type="button"
@@ -1015,7 +1018,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                               }}
                               className="text-cyan-300 hover:text-cyan-200 font-semibold ml-2 shrink-0"
                             >
-                              Cards
+                              Registry
                             </button>
                           </div>
                           <label className="flex items-center space-x-2 text-[11px] text-emerald-300 bg-emerald-950/30 border border-emerald-800/50 rounded-lg px-2.5 py-1.5 cursor-pointer">
@@ -1028,10 +1031,40 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                               className="rounded border-slate-700 bg-slate-900 text-emerald-500"
                             />
                             <span>
-                              Remember card <strong>*{item.cardLast4}</strong> for{' '}
+                              Remember <strong>*{item.cardLast4}</strong> for{' '}
                               <strong>{accountName}</strong>
                             </span>
                           </label>
+                          {rememberCardIds[item.id] !== false && (
+                            <div className="flex items-center gap-1.5 text-[10px]">
+                              <span className="text-slate-400">Save as:</span>
+                              {(
+                                [
+                                  { id: 'CARD', label: 'Card' },
+                                  { id: 'BANK', label: 'Bank Account' },
+                                  { id: 'OTHER', label: 'Others' }
+                                ] as const
+                              ).map(opt => {
+                                const current = rememberEntryTypeIds[item.id] || item.detectedSuffixKind || 'CARD';
+                                return (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() =>
+                                      setRememberEntryTypeIds(prev => ({ ...prev, [item.id]: opt.id }))
+                                    }
+                                    className={`px-2 py-0.5 rounded font-semibold transition ${
+                                      current === opt.id
+                                        ? 'bg-cyan-600 text-white'
+                                        : 'bg-slate-900 text-slate-400 border border-slate-700 hover:text-white'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       )}
 
@@ -1110,8 +1143,8 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                         >
                           <span>
                             {item.cardLast4Matched
-                              ? `Card *${item.cardLast4} → ${item.matchedCardName || 'Matched'}`
-                              : `New card *${item.cardLast4} detected — tap Edit to assign or open Card Registry`}
+                              ? `${item.detectedSuffixKind === 'BANK' ? 'Account' : item.detectedSuffixKind === 'OTHER' ? 'Ref' : 'Card'} *${item.cardLast4} → ${item.matchedCardName || 'Matched'}`
+                              : `New ${item.detectedSuffixKind === 'BANK' ? 'bank account' : 'card/account'} *${item.cardLast4} detected — tap Edit to assign or open Registry`}
                           </span>
                           <button
                             type="button"

@@ -94,17 +94,43 @@ function mapCurrencyToken(tokenLower: string): Currency {
   return 'PKR';
 }
 
-export function extractCardLast4(text: string): string | undefined {
-  const patterns = [
+export function extractIdentifierLast4(text: string): {
+  last4?: string;
+  kind?: 'CARD' | 'BANK' | 'OTHER';
+} {
+  const cardPatterns = [
     /\b(?:card|cr\.?\s*card|debit\s+card|visa|mastercard)\b[^0-9\n]{0,24}(?:ending(?:\s+(?:with|in))?|no\.?|#|\*+|x+)?\s*(\d{4})\b/i,
-    /\bending(?:\s+(?:with|in))?\s*[:#*\-x]*\s*(\d{4})\b/i,
-    /(?:\*{2,4}|x{2,4})\s*(\d{4})\b/i
+    /\bending(?:\s+(?:with|in))?\s*[:#*\-x]*\s*(\d{4})\b/i
   ];
-  for (const pat of patterns) {
+  for (const pat of cardPatterns) {
     const m = text.match(pat);
-    if (m && m[1]) return m[1];
+    if (m && m[1]) return { last4: m[1], kind: 'CARD' };
   }
-  return undefined;
+
+  const bankPatterns = [
+    /\b(?:account|acct|a\/c|iban)\b\s*(?:no\.?|number|ending(?:\s+(?:with|in))?|[:#*\-])*\s*(?:[0-9*x\-]{0,24})(\d{4})\b/i,
+    /\biban\b\s*[:#]?\s*[A-Z]{2}\d{2}[A-Z0-9*x\-]{4,24}(\d{4})\b/i
+  ];
+  for (const pat of bankPatterns) {
+    const m = text.match(pat);
+    if (m && m[1]) return { last4: m[1], kind: 'BANK' };
+  }
+
+  const maskedMatch = text.match(/(?:\*{2,4}|x{2,4})\s*(\d{4})\b/i);
+  if (maskedMatch && maskedMatch[1]) {
+    const lower = text.toLowerCase();
+    const kind =
+      lower.includes('account') || lower.includes('a/c') || lower.includes('iban')
+        ? 'BANK'
+        : 'CARD';
+    return { last4: maskedMatch[1], kind };
+  }
+
+  return {};
+}
+
+export function extractCardLast4(text: string): string | undefined {
+  return extractIdentifierLast4(text).last4;
 }
 
 function resolveValidAccountId(
@@ -486,8 +512,10 @@ export async function parseSMSMessage(
     }
   }
 
-  // Extract card last 4 digits (e.g. "ending 4805" or "****4805")
-  const cardLast4 = extractCardLast4(trimmed);
+  // Extract card or bank account last 4 digits (e.g. "Card ending 4805", "Account **2488", "****4805")
+  const extractedSuffix = extractIdentifierLast4(trimmed);
+  const cardLast4 = extractedSuffix.last4;
+  let detectedSuffixKind: 'CARD' | 'BANK' | 'OTHER' | undefined = extractedSuffix.kind;
   let cardLast4Matched = false;
   let matchedCardName: string | undefined;
 
@@ -497,14 +525,16 @@ export async function parseSMSMessage(
       if (mapping) {
         inferredAccountId = mapping.accountId;
         cardLast4Matched = true;
+        detectedSuffixKind = mapping.entryType || detectedSuffixKind || 'CARD';
         matchedCardName = mapping.holderLabel && mapping.holderLabel !== 'Primary'
           ? `${mapping.cardName} (${mapping.holderLabel})`
           : mapping.cardName;
-        if (mapping.cardKind === 'CREDIT' && direction === 'EXPENSE') {
+        if (mapping.entryType !== 'BANK' && mapping.cardKind === 'CREDIT' && direction === 'EXPENSE') {
           direction = 'CREDIT_CARD_SWIPE';
         }
         confidence = 'HIGH';
-        ruleApplied = `CARD_LAST4_MATCH: *${cardLast4} (${matchedCardName})`;
+        const prefixTag = mapping.entryType === 'BANK' ? 'BANK_LAST4_MATCH' : 'CARD_LAST4_MATCH';
+        ruleApplied = `${prefixTag}: *${cardLast4} (${matchedCardName})`;
       }
     } catch {
       // Fallback to in-memory account matching if IndexedDB is unavailable
@@ -550,6 +580,7 @@ export async function parseSMSMessage(
     cardLast4Matched,
     matchedCardName,
     isNewCardDetected,
+    detectedSuffixKind,
     availableLimit,
     availableLimitCurrency: availableLimitCurrency || currency,
     isKhumsPayment,
