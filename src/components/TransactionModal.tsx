@@ -32,7 +32,7 @@ import {
   resetCategorySettings
 } from '../services/categoryService';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
-import { X, Phone, CreditCard, Scale, Paperclip, Trash2, ListChecks, Settings2, Plus, RotateCcw, ArrowLeftRight, Split } from 'lucide-react';
+import { X, Phone, CreditCard, Scale, Paperclip, Trash2, ListChecks, Settings2, Plus, RotateCcw, ArrowLeftRight, Split, Camera } from 'lucide-react';
 
 interface TransactionModalProps {
   isOpen: boolean;
@@ -1150,16 +1150,29 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   <Paperclip className="h-3.5 w-3.5 text-cyan-400" />
                   <span>Invoices, Receipts &amp; Files ({attachments.length})</span>
                 </span>
-                <label className="cursor-pointer px-2.5 py-1 bg-cyan-950/80 hover:bg-cyan-900/80 text-cyan-200 border border-cyan-800/60 rounded-lg text-[11px] font-semibold transition">
-                  <span>{isUploadingFile ? 'Saving...' : '+ Attach Photo / PDF / File'}</span>
-                  <input
-                    type="file"
-                    multiple
-                    accept="image/*,application/pdf,.txt,.csv,.doc,.docx,.xls,.xlsx"
-                    onChange={handleAttachFiles}
-                    className="hidden"
-                  />
-                </label>
+                <div className="flex items-center gap-1.5">
+                  <label className="cursor-pointer px-2.5 py-1 bg-emerald-950/80 hover:bg-emerald-900/80 text-emerald-200 border border-emerald-800/60 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition">
+                    <Camera className="h-3 w-3" />
+                    <span>Camera</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      onChange={handleAttachFiles}
+                      className="hidden"
+                    />
+                  </label>
+                  <label className="cursor-pointer px-2.5 py-1 bg-cyan-950/80 hover:bg-cyan-900/80 text-cyan-200 border border-cyan-800/60 rounded-lg text-[11px] font-semibold transition">
+                    <span>{isUploadingFile ? 'Saving...' : '+ File / PDF'}</span>
+                    <input
+                      type="file"
+                      multiple
+                      accept="image/*,application/pdf,.txt,.csv,.doc,.docx,.xls,.xlsx"
+                      onChange={handleAttachFiles}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
               </div>
 
               {attachments.length > 0 && (

@@ -12,7 +12,8 @@ import {
   Landmark,
   PlusCircle,
   Paperclip,
-  Trash2
+  Trash2,
+  Camera
 } from 'lucide-react';
 import { Account, AccountCountry, AccountType, Currency, FXRate, RosterItem, TransactionAttachment } from '../types';
 import { adjustAccountBalance, createNewAccount, db, deleteReceiptBlob, saveAccountCardLast4, saveReceiptAttachment } from '../db/db';
@@ -671,25 +672,47 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
                     <Paperclip className="h-3.5 w-3.5 text-cyan-400" />
                     <span>Bill Snapshot / PDF ({balAttachments.length})</span>
                   </span>
-                  <label className="cursor-pointer px-2.5 py-1 bg-cyan-950 hover:bg-cyan-900 text-cyan-200 border border-cyan-800/60 rounded-lg text-[11px] font-semibold">
-                    + Attach PDF / Photo
-                    <input
-                      type="file"
-                      multiple
-                      accept="image/*,application/pdf,.txt,.csv,.doc,.docx,.xls,.xlsx"
-                      className="hidden"
-                      onChange={async e => {
-                        const files = e.target.files;
-                        if (!files || files.length === 0) return;
-                        const added: TransactionAttachment[] = [];
-                        for (let i = 0; i < files.length; i++) {
-                          added.push(await saveReceiptAttachment(files[i]));
-                        }
-                        setBalAttachments(prev => [...prev, ...added]);
-                        e.target.value = '';
-                      }}
-                    />
-                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <label className="cursor-pointer px-2 py-1 bg-emerald-950 hover:bg-emerald-900 text-emerald-200 border border-emerald-800/60 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1">
+                      <Camera className="h-3 w-3" />
+                      <span>Camera</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        className="hidden"
+                        onChange={async e => {
+                          const files = e.target.files;
+                          if (!files || files.length === 0) return;
+                          const added: TransactionAttachment[] = [];
+                          for (let i = 0; i < files.length; i++) {
+                            added.push(await saveReceiptAttachment(files[i]));
+                          }
+                          setBalAttachments(prev => [...prev, ...added]);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    <label className="cursor-pointer px-2.5 py-1 bg-cyan-950 hover:bg-cyan-900 text-cyan-200 border border-cyan-800/60 rounded-lg text-[11px] font-semibold">
+                      + PDF / File
+                      <input
+                        type="file"
+                        multiple
+                        accept="image/*,application/pdf,.txt,.csv,.doc,.docx,.xls,.xlsx"
+                        className="hidden"
+                        onChange={async e => {
+                          const files = e.target.files;
+                          if (!files || files.length === 0) return;
+                          const added: TransactionAttachment[] = [];
+                          for (let i = 0; i < files.length; i++) {
+                            added.push(await saveReceiptAttachment(files[i]));
+                          }
+                          setBalAttachments(prev => [...prev, ...added]);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
                 </div>
                 {balAttachments.length > 0 && (
                   <div className="space-y-1">

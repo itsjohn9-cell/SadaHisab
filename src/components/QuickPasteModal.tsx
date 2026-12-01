@@ -38,7 +38,8 @@ import {
   CreditCard,
   Scale,
   Paperclip,
-  Trash2
+  Trash2,
+  Camera
 } from 'lucide-react';
 import { CardRegistryModal } from './CardRegistryModal';
 
@@ -707,27 +708,51 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                       <Paperclip className="h-3 w-3 text-cyan-400" />
                       <span>Attachments ({parsed.attachments?.length || 0})</span>
                     </span>
-                    <label className="cursor-pointer px-2 py-0.5 bg-cyan-950 hover:bg-cyan-900 text-cyan-200 border border-cyan-800/60 rounded text-[10px] font-semibold">
-                      + Attach File / Photo
-                      <input
-                        type="file"
-                        multiple
-                        accept="image/*,application/pdf,.txt,.csv,.doc,.docx,.xls,.xlsx"
-                        className="hidden"
-                        onChange={async e => {
-                          const files = e.target.files;
-                          if (!files || files.length === 0) return;
-                          const added: TransactionAttachment[] = [];
-                          for (let i = 0; i < files.length; i++) {
-                            added.push(await saveReceiptAttachment(files[i]));
-                          }
-                          setParsed(prev =>
-                            prev ? { ...prev, attachments: [...(prev.attachments || []), ...added] } : prev
-                          );
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <label className="cursor-pointer px-2 py-0.5 bg-emerald-950 hover:bg-emerald-900 text-emerald-200 border border-emerald-800/60 rounded text-[10px] font-semibold inline-flex items-center gap-1">
+                        <Camera className="h-3 w-3" />
+                        <span>Camera</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          className="hidden"
+                          onChange={async e => {
+                            const files = e.target.files;
+                            if (!files || files.length === 0) return;
+                            const added: TransactionAttachment[] = [];
+                            for (let i = 0; i < files.length; i++) {
+                              added.push(await saveReceiptAttachment(files[i]));
+                            }
+                            setParsed(prev =>
+                              prev ? { ...prev, attachments: [...(prev.attachments || []), ...added] } : prev
+                            );
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      <label className="cursor-pointer px-2 py-0.5 bg-cyan-950 hover:bg-cyan-900 text-cyan-200 border border-cyan-800/60 rounded text-[10px] font-semibold">
+                        + PDF / File
+                        <input
+                          type="file"
+                          multiple
+                          accept="image/*,application/pdf,.txt,.csv,.doc,.docx,.xls,.xlsx"
+                          className="hidden"
+                          onChange={async e => {
+                            const files = e.target.files;
+                            if (!files || files.length === 0) return;
+                            const added: TransactionAttachment[] = [];
+                            for (let i = 0; i < files.length; i++) {
+                              added.push(await saveReceiptAttachment(files[i]));
+                            }
+                            setParsed(prev =>
+                              prev ? { ...prev, attachments: [...(prev.attachments || []), ...added] } : prev
+                            );
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
                   </div>
                   {parsed.attachments && parsed.attachments.length > 0 && (
                     <div className="space-y-1">
@@ -842,27 +867,51 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                       <Paperclip className="h-3 w-3 text-cyan-400" />
                       <span>Attachments ({parsed.attachments?.length || 0})</span>
                     </span>
-                    <label className="cursor-pointer px-2 py-0.5 bg-cyan-950 hover:bg-cyan-900 text-cyan-200 border border-cyan-800/60 rounded text-[10px] font-semibold">
-                      + Attach File / Photo
-                      <input
-                        type="file"
-                        multiple
-                        accept="image/*,application/pdf,.txt,.csv,.doc,.docx,.xls,.xlsx"
-                        className="hidden"
-                        onChange={async e => {
-                          const files = e.target.files;
-                          if (!files || files.length === 0) return;
-                          const added: TransactionAttachment[] = [];
-                          for (let i = 0; i < files.length; i++) {
-                            added.push(await saveReceiptAttachment(files[i]));
-                          }
-                          setParsed(prev =>
-                            prev ? { ...prev, attachments: [...(prev.attachments || []), ...added] } : prev
-                          );
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <label className="cursor-pointer px-2 py-0.5 bg-emerald-950 hover:bg-emerald-900 text-emerald-200 border border-emerald-800/60 rounded text-[10px] font-semibold inline-flex items-center gap-1">
+                        <Camera className="h-3 w-3" />
+                        <span>Camera</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          className="hidden"
+                          onChange={async e => {
+                            const files = e.target.files;
+                            if (!files || files.length === 0) return;
+                            const added: TransactionAttachment[] = [];
+                            for (let i = 0; i < files.length; i++) {
+                              added.push(await saveReceiptAttachment(files[i]));
+                            }
+                            setParsed(prev =>
+                              prev ? { ...prev, attachments: [...(prev.attachments || []), ...added] } : prev
+                            );
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      <label className="cursor-pointer px-2 py-0.5 bg-cyan-950 hover:bg-cyan-900 text-cyan-200 border border-cyan-800/60 rounded text-[10px] font-semibold">
+                        + PDF / File
+                        <input
+                          type="file"
+                          multiple
+                          accept="image/*,application/pdf,.txt,.csv,.doc,.docx,.xls,.xlsx"
+                          className="hidden"
+                          onChange={async e => {
+                            const files = e.target.files;
+                            if (!files || files.length === 0) return;
+                            const added: TransactionAttachment[] = [];
+                            for (let i = 0; i < files.length; i++) {
+                              added.push(await saveReceiptAttachment(files[i]));
+                            }
+                            setParsed(prev =>
+                              prev ? { ...prev, attachments: [...(prev.attachments || []), ...added] } : prev
+                            );
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
                   </div>
                   {parsed.attachments && parsed.attachments.length > 0 && (
                     <div className="space-y-1">
