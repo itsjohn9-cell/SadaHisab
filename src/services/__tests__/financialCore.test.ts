@@ -1,0 +1,213 @@
+import 'fake-indexeddb/auto';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { db, recalculateAllAccountBalances } from '../../db/db';
+import {
+  countAccountReferences,
+  countCategoryReferences,
+  reassignAccountAndDelete,
+  reassignCategory
+} from '../categoryService';
+import { getKhumsPayablePKR, getKhumsRemainingPKR } from '../khumsEngine';
+import { parseSMSMessage } from '../smsParser';
+import { KhumsSnapshot } from '../../types';
+
+describe('SadaHisab Financial Core', () => {
+  beforeEach(async () => {
+    await db.accounts.clear();
+    await db.transactions.clear();
+    await db.roster_items.clear();
+    await db.merchant_rules.clear();
+    await db.sponsorships.clear();
+    await db.card_mappings.clear();
+  });
+
+  it('recalculates balances accurately for cross-currency transfers and CC payments', async () => {
+    await db.accounts.bulkAdd([
+      {
+        id: 'acc-aed',
+        name: 'Mashriq AED',
+        type: 'BANK',
+        currency: 'AED',
+        initialBalance: 1000,
+        currentBalance: 1000,
+        isCustodial: false,
+        isKhumsExempt: false,
+        country: 'AE'
+      },
+      {
+        id: 'acc-pkr',
+        name: 'Al Habib PKR',
+        type: 'BANK',
+        currency: 'PKR',
+        initialBalance: 10000,
+        currentBalance: 10000,
+        isCustodial: false,
+        isKhumsExempt: false,
+        country: 'PK'
+      },
+      {
+        id: 'cc-aed',
+        name: 'ADCB Card',
+        type: 'CREDIT_CARD',
+        currency: 'AED',
+        initialBalance: 0,
+        currentBalance: 0,
+        isCustodial: false,
+        isKhumsExempt: true,
+        country: 'AE'
+      }
+    ]);
+
+    await db.transactions.bulkAdd([
+      {
+        id: 'tx-1',
+        date: '2026-12-01',
+        type: 'TRANSFER',
+        amount: 200,
+        currency: 'AED',
+        convertedAmountPKR: 15000,
+        fxRateUsed: 75,
+        category: 'Transfer',
+        sourceAccountId: 'acc-aed',
+        destinationAccountId: 'acc-pkr',
+        destinationAmount: 15100, // Custom manual FX amount
+        status: 'CONFIRMED'
+      },
+      {
+        id: 'tx-2',
+        date: '2026-12-01',
+        type: 'CREDIT_CARD_SWIPE',
+        amount: 150,
+        currency: 'AED',
+        convertedAmountPKR: 11250,
+        fxRateUsed: 75,
+        category: 'Grocery',
+        sourceAccountId: 'cc-aed',
+        status: 'CONFIRMED'
+      },
+      {
+        id: 'tx-3',
+        date: '2026-12-01',
+        type: 'CREDIT_CARD_PAYMENT',
+        amount: 100,
+        currency: 'AED',
+        convertedAmountPKR: 7500,
+        fxRateUsed: 75,
+        category: 'Bank & Fees',
+        sourceAccountId: 'acc-aed',
+        destinationAccountId: 'cc-aed',
+        destinationAmount: 100,
+        status: 'CONFIRMED'
+      }
+    ]);
+
+    await recalculateAllAccountBalances();
+
+    const aed = await db.accounts.get('acc-aed');
+    const pkr = await db.accounts.get('acc-pkr');
+    const cc = await db.accounts.get('cc-aed');
+
+    expect(aed?.currentBalance).toBe(700); // 1000 - 200 - 100
+    expect(pkr?.currentBalance).toBe(25100); // 10000 + 15100
+    expect(cc?.currentBalance).toBe(-50); // 0 - 150 + 100
+  });
+
+  it('enforces reference counting and reassigns categories & accounts before delete', async () => {
+    await db.accounts.bulkAdd([
+      {
+        id: 'old-bank',
+        name: 'Old Bank',
+        type: 'BANK',
+        currency: 'PKR',
+        initialBalance: 5000,
+        currentBalance: 5000,
+        isCustodial: false,
+        isKhumsExempt: false,
+        country: 'PK'
+      },
+      {
+        id: 'new-bank',
+        name: 'New Bank',
+        type: 'BANK',
+        currency: 'PKR',
+        initialBalance: 1000,
+        currentBalance: 1000,
+        isCustodial: false,
+        isKhumsExempt: false,
+        country: 'PK'
+      }
+    ]);
+
+    await db.transactions.add({
+      id: 'tx-cat-1',
+      date: '2026-12-01',
+      type: 'EXPENSE',
+      amount: 500,
+      currency: 'PKR',
+      convertedAmountPKR: 500,
+      fxRateUsed: 1,
+      category: 'Eat-Out',
+      sourceAccountId: 'old-bank',
+      status: 'CONFIRMED'
+    });
+
+    const catRefs = await countCategoryReferences('Eat-Out', 'EXPENSE');
+    expect(catRefs.total).toBe(1);
+
+    await reassignCategory('Eat-Out', 'Food & Dining', 'EXPENSE');
+    const updatedTx = await db.transactions.get('tx-cat-1');
+    expect(updatedTx?.category).toBe('Food & Dining');
+
+    const accRefs = await countAccountReferences('old-bank');
+    expect(accRefs.total).toBe(1);
+
+    await reassignAccountAndDelete('old-bank', 'new-bank');
+    expect(await db.accounts.get('old-bank')).toBeUndefined();
+    const movedTx = await db.transactions.get('tx-cat-1');
+    expect(movedTx?.sourceAccountId).toBe('new-bank');
+    const newBank = await db.accounts.get('new-bank');
+    expect(newBank?.currentBalance).toBe(500); // 1000 - 500
+  });
+
+  it('computes Khums payable and remaining accurately', () => {
+    const snap: KhumsSnapshot = {
+      year: 2026,
+      cutoffDate: '2026-11-30',
+      totalSavingsPKR: 1000000,
+      priorYearKhumsedCapitalPKR: 500000,
+      unusedConsumables20PctPKR: 0,
+      newUnusedItems25PctPKR: 0,
+      loansGivenReceivablesPKR: 0,
+      wifeAndCustodialSubtractPKR: 0,
+      pendingLiabilitiesCCSubtractPKR: 0,
+      netKhumsableAmountPKR: 500000,
+      khumsCalculated20PctPKR: 100000,
+      extraVoluntaryPKR: 0,
+      khumsPayablePKR: 100000,
+      khumsPaidPKR: 25000,
+      isLocked: false
+    };
+    expect(getKhumsPayablePKR(snap)).toBe(100000); // 20% of 500,000 surplus
+    expect(getKhumsRemainingPKR(snap)).toBe(75000);
+  });
+
+  it('parses bank account last-4, available credit limit, and Khums SMS alerts', async () => {
+    await db.card_mappings.add({
+      id: 'card-2488',
+      last4: '2488',
+      entryType: 'BANK',
+      cardName: 'Al Habib Savings PKR',
+      currency: 'PKR',
+      accountId: 'al-habib-pkr',
+      updatedAt: '2026-12-01T00:00:00.000Z'
+    });
+
+    const res = await parseSMSMessage(
+      'PKR 50,000 debited from Account 0024-xxxx-2488 for Khums payment on 01/12/2026'
+    );
+    expect(res.amount).toBe(50000);
+    expect(res.currency).toBe('PKR');
+    expect(res.cardLast4).toBe('2488');
+    expect(res.isKhumsPayment).toBe(true);
+  });
+});

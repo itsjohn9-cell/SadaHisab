@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import * as XLSX from 'xlsx';
 import {
   Account,
   Transaction,
@@ -306,6 +305,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     };
   }, [transactions, sourcesPeriod]);
 
+  const budgetAlerts = useMemo(() => {
+    const currentYM = new Date().toISOString().slice(0, 7);
+    const spentByCat = new Map<string, number>();
+    for (const tx of transactions) {
+      if (!tx.date?.startsWith(currentYM)) continue;
+      if (tx.type !== 'EXPENSE' && tx.type !== 'CREDIT_CARD_SWIPE') continue;
+      const cat = (tx.category || 'Uncategorized').trim();
+      spentByCat.set(cat, (spentByCat.get(cat) || 0) + Number(tx.convertedAmountPKR || 0));
+    }
+    const alerts: { category: string; spentPKR: number; budgetPKR: number; pct: number }[] = [];
+    for (const [category, budgetPKR] of Object.entries(categoryBudgets)) {
+      if (!budgetPKR || budgetPKR <= 0) continue;
+      const spentPKR = spentByCat.get(category) || 0;
+      const pct = Math.round((spentPKR / budgetPKR) * 100);
+      if (pct >= 80) alerts.push({ category, spentPKR, budgetPKR, pct });
+    }
+    return alerts.sort((a, b) => b.pct - a.pct);
+  }, [transactions, categoryBudgets]);
+
   const handleCopyNumbersSummary = async () => {
     const lines = [
       `Sada Hisab Snapshot (${new Date().toISOString().slice(0, 10)})`,
@@ -358,7 +376,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     URL.revokeObjectURL(url);
   };
 
-  const handleExportAccountsExcel = () => {
+  const handleExportAccountsExcel = async () => {
+    const XLSX = await import('xlsx');
     const accountRows = accounts.map(a => ({
       Account: a.name,
       Type: a.type,
@@ -478,6 +497,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {overviewTab === 'OVERVIEW' && (
         <>
+          {budgetAlerts.length > 0 && (
+            <div
+              onClick={() => {
+                setSourcesPeriod('MONTH');
+                setOverviewTab('SOURCES');
+              }}
+              className="bg-amber-950/40 border border-amber-700/60 hover:border-amber-500/70 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 cursor-pointer transition"
+            >
+              <div className="flex items-center gap-2 text-xs text-amber-200">
+                <AlertCircle className="h-4 w-4 text-amber-400 shrink-0" />
+                <span>
+                  <strong className="text-amber-300">Monthly Budget Alert:</strong>{' '}
+                  {budgetAlerts
+                    .slice(0, 3)
+                    .map(a => `${a.category} (${a.pct}%)`)
+                    .join(', ')}
+                  {budgetAlerts.length > 3 ? ` +${budgetAlerts.length - 3} more` : ''}
+                </span>
+              </div>
+              <span className="text-[11px] font-bold text-amber-300 underline shrink-0">
+                View Budgets
+              </span>
+            </div>
+          )}
+
           {/* Pending Khums Reminder Banner (stays until Remaining reaches 0) */}
       {metrics.pendingKhumsSnapshot && metrics.khumsRemainingPKR > 0 && (
         <div className="bg-gradient-to-r from-purple-950/70 via-slate-900 to-slate-900 border border-purple-600/50 rounded-2xl p-4 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">

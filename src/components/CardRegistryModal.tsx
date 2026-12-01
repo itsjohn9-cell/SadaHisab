@@ -45,6 +45,8 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
   const [accountId, setAccountId] = useState('');
   const [availableLimitInput, setAvailableLimitInput] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [pendingDeleteCard, setPendingDeleteCard] = useState<CardMapping | null>(null);
+  const [reassignCardId, setReassignCardId] = useState<string>('');
 
   const loadCards = async () => {
     const list = await db.card_mappings.toArray();
@@ -217,8 +219,29 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
     cancelForm();
   };
 
-  const handleDelete = async (id: string) => {
-    await deleteCardMapping(id);
+  const handleDelete = (id: string) => {
+    const target = cards.find(c => c.id === id);
+    if (!target) return;
+    const other = cards.find(c => c.id !== id);
+    setReassignCardId(other?.id || '');
+    setPendingDeleteCard(target);
+  };
+
+  const confirmDeleteCard = async () => {
+    if (!pendingDeleteCard) return;
+    if (reassignCardId && typeof pendingDeleteCard.availableLimit === 'number') {
+      const destCard = cards.find(c => c.id === reassignCardId);
+      if (destCard && typeof destCard.availableLimit !== 'number') {
+        await upsertCardMapping({
+          ...destCard,
+          availableLimit: pendingDeleteCard.availableLimit,
+          availableLimitCurrency: pendingDeleteCard.availableLimitCurrency || pendingDeleteCard.currency,
+          limitUpdatedAt: pendingDeleteCard.limitUpdatedAt
+        });
+      }
+    }
+    await deleteCardMapping(pendingDeleteCard.id);
+    setPendingDeleteCard(null);
     await loadCards();
   };
 
@@ -616,6 +639,49 @@ export const CardRegistryModal: React.FC<CardRegistryModalProps> = ({
             </div>
           )}
         </div>
+
+        {pendingDeleteCard && (
+          <div className="fixed inset-0 z-[60] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-4 space-y-3 shadow-2xl">
+              <h4 className="text-sm font-bold text-white">
+                Remove *{pendingDeleteCard.last4} ({pendingDeleteCard.cardName})?
+              </h4>
+              <p className="text-xs text-slate-400">
+                Optionally transfer any captured limit or select a replacement card before removing this suffix:
+              </p>
+              <select
+                value={reassignCardId}
+                onChange={e => setReassignCardId(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white"
+              >
+                <option value="">No replacement (remove only)</option>
+                {cards
+                  .filter(c => c.id !== pendingDeleteCard.id)
+                  .map(c => (
+                    <option key={c.id} value={c.id}>
+                      *{c.last4} — {c.cardName} ({c.currency})
+                    </option>
+                  ))}
+              </select>
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setPendingDeleteCard(null)}
+                  className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmDeleteCard}
+                  className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs text-white font-bold"
+                >
+                  Confirm Remove
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

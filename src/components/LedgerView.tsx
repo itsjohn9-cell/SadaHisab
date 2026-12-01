@@ -1,5 +1,4 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import * as XLSX from 'xlsx';
 import {
   Transaction,
   Account,
@@ -295,7 +294,8 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     URL.revokeObjectURL(url);
   };
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
+    const XLSX = await import('xlsx');
     const rows = buildExportRows();
     if (rows.length === 0) return;
     const ws = XLSX.utils.json_to_sheet(rows);
