@@ -12,6 +12,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { DisplayCurrency } from '../types';
+import { SadaLogo } from './SadaLogo';
 
 export type NavTabType =
   | 'dashboard'
@@ -121,6 +122,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   ];
 
   return (
+    <>
     <header className="sticky top-0 z-40 w-full max-w-full overflow-x-clip bg-slate-900/95 backdrop-blur-md border-b border-slate-800 safe-top">
       <div className="max-w-7xl mx-auto pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] sm:px-6 lg:px-8">
         <div className="flex items-center justify-between min-h-[3.5rem] sm:h-16 py-1.5 gap-1.5 min-w-0">
@@ -129,19 +131,15 @@ export const Navbar: React.FC<NavbarProps> = ({
             className="flex items-center space-x-2 cursor-pointer min-w-0 flex-1 lg:flex-initial"
             onClick={() => setActiveTab('dashboard')}
           >
-            <div className="h-8 w-8 sm:h-9 sm:w-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-400 p-0.5 shadow-md flex items-center justify-center shrink-0">
-              <div className="h-full w-full bg-slate-950 rounded-[10px] flex items-center justify-center">
-                <Scale className="h-4 w-4 text-emerald-400" />
-              </div>
-            </div>
+            <SadaLogo size={36} className="shrink-0 shadow-lg shadow-emerald-500/20 rounded-xl" />
             <div className="min-w-0">
               <div className="flex items-center space-x-1.5 min-w-0">
-                <span className="font-bold text-sm sm:text-base text-white tracking-tight truncate">Sada Hisab</span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded font-mono font-semibold bg-emerald-950 text-emerald-400 border border-emerald-800 hidden sm:inline shrink-0">
-                  سادہ حساب
+                <span className="font-extrabold text-sm sm:text-base text-white tracking-tight truncate">Sada Hisab</span>
+                <span className="text-[9px] px-1.5 py-0.5 rounded-full font-mono font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
+                  v2
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400 hidden md:block">Simple Totals, Bills &amp; Khums</p>
+              <p className="text-[11px] text-slate-400 hidden md:block">Smart Multi-Currency Ledger</p>
             </div>
           </div>
 
@@ -268,30 +266,41 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
           </div>
         </div>
-
-        {/* Mobile Symmetrical 5-Column Sub-Nav (fits screen width cleanly with no horizontal shift) */}
-        <div className="grid grid-cols-5 lg:hidden gap-1 py-1.5 border-t border-slate-800/60 text-[10px]">
-          {navItems.map(item => (
-            <button
-              key={item.id}
-              onClick={() => setActiveTab(item.id)}
-              className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-lg font-semibold transition min-w-0 relative ${
-                item.active ? 'bg-slate-800 text-emerald-400' : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <div className="relative">
-                {item.icon}
-                {item.badge !== undefined && (
-                  <span className="absolute -top-1.5 -right-2.5 px-1 text-[8px] leading-tight rounded-full bg-amber-500 text-slate-950 font-extrabold">
-                    {item.badge}
-                  </span>
-                )}
-              </div>
-              <span className="truncate w-full text-center mt-0.5">{item.label === 'Backup & Sync' ? 'Backup' : item.label === 'Bills & Ledger' ? 'Bills' : item.label}</span>
-            </button>
-          ))}
-        </div>
       </div>
     </header>
+
+    {/* v2.0 Fixed Mobile Bottom Banking Dock */}
+    <nav
+      data-mobile-nav="true"
+      className="fixed bottom-0 inset-x-0 z-40 lg:hidden bg-slate-950/95 backdrop-blur-xl border-t border-slate-800/80 pb-[max(0.35rem,env(safe-area-inset-bottom,0px))] pt-1 px-2"
+    >
+      <div className="grid grid-cols-5 gap-1 text-[10px]">
+        {navItems.map(item => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setActiveTab(item.id)}
+            className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-xl font-semibold transition min-w-0 relative ${
+              item.active
+                ? 'bg-emerald-500/15 text-emerald-400'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <div className="relative">
+              {item.icon}
+              {item.badge !== undefined && (
+                <span className="absolute -top-1.5 -right-2.5 px-1 text-[8px] leading-tight rounded-full bg-amber-500 text-slate-950 font-extrabold">
+                  {item.badge}
+                </span>
+              )}
+            </div>
+            <span className="truncate w-full text-center mt-0.5">
+              {item.label === 'Backup & Sync' ? 'Backup' : item.label === 'Bills & Ledger' ? 'Bills' : item.label}
+            </span>
+          </button>
+        ))}
+      </div>
+    </nav>
+    </>
   );
 };

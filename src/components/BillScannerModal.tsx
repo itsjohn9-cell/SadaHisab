@@ -303,8 +303,8 @@ export const BillScannerModal: React.FC<BillScannerModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="sada-modal-overlay">
-      <div className="sada-modal-card bg-slate-900 border border-slate-800 rounded-3xl max-w-2xl p-5 sm:p-6 shadow-2xl space-y-5">
+    <div className="sada-sheet-overlay">
+      <div className="sada-sheet-card bg-slate-900 border border-slate-800 max-w-2xl p-5 sm:p-6 shadow-2xl space-y-5">
         
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">

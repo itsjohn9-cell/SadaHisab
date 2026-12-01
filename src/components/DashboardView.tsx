@@ -77,6 +77,7 @@ interface DashboardViewProps {
   isPrivacyMasked: boolean;
   onTogglePrivacyMask: () => void;
   onRefreshData?: () => void;
+  onOpenSmartCapture?: () => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -94,8 +95,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onViewAllTransactions,
   isPrivacyMasked,
   onTogglePrivacyMask,
-  onRefreshData
+  onRefreshData,
+  onOpenSmartCapture
 }) => {
+  const [heroMode, setHeroMode] = useState<'LIQUID' | 'TOTAL'>('LIQUID');
   const [accountGroupFilter, setAccountGroupFilter] = useState<
     'ALL' | 'PK' | 'AE' | 'INTL' | 'CREDIT_CARD' | 'STORE_WALLET' | 'TRANSIT' | 'POINTS' | 'LOAN' | 'INVESTMENT' | 'CUSTODIAL' | 'OTHER'
   >('ALL');
@@ -726,6 +729,106 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       )}
 
+      {/* v2.0 ADCB-Grade Hero Balance Card + 4-Column Quick Action Dock */}
+      <div className="rounded-3xl bg-gradient-to-br from-emerald-950/90 via-slate-900 to-cyan-950/80 border border-emerald-500/30 p-5 sm:p-6 shadow-2xl space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="inline-flex items-center bg-slate-950/80 p-0.5 rounded-xl border border-slate-800 text-[11px] font-bold mb-2">
+              <button
+                type="button"
+                onClick={() => setHeroMode('LIQUID')}
+                className={`px-3 py-1 rounded-lg transition ${
+                  heroMode === 'LIQUID' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Liquid Cash
+              </button>
+              <button
+                type="button"
+                onClick={() => setHeroMode('TOTAL')}
+                className={`px-3 py-1 rounded-lg transition ${
+                  heroMode === 'TOTAL' ? 'bg-cyan-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Net Total
+              </button>
+            </div>
+            <div className="text-3xl sm:text-4xl font-black text-white font-mono tracking-tight">
+              {formatCurrencyMasked(
+                toDisplay(heroMode === 'LIQUID' ? metrics.spendableCashPKR : metrics.totalNetWorthPKR),
+                primaryCurrency,
+                isPrivacyMasked
+              )}
+            </div>
+            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-mono">
+              <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                +{formatCurrencyMasked(toDisplay(metrics.monthlyIncomePKR), primaryCurrency, isPrivacyMasked)} in
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                -{formatCurrencyMasked(toDisplay(metrics.monthlySpentPKR), primaryCurrency, isPrivacyMasked)} out
+              </span>
+              <span className="text-slate-400">this month</span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onTogglePrivacyMask}
+            className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-950/70 hover:bg-slate-800 border border-slate-700/70 text-xs font-semibold text-slate-200 transition"
+          >
+            {isPrivacyMasked ? <Eye className="h-3.5 w-3.5 text-amber-400" /> : <EyeOff className="h-3.5 w-3.5 text-slate-400" />}
+            <span>{isPrivacyMasked ? 'Reveal' : 'Hide'}</span>
+          </button>
+        </div>
+
+        {/* 4-Column Banking Action Dock */}
+        <div className="grid grid-cols-4 gap-2 pt-2 border-t border-white/10">
+          <button
+            type="button"
+            onClick={onOpenPlusMenu}
+            className="flex flex-col items-center justify-center py-2.5 px-1 rounded-2xl bg-slate-950/60 hover:bg-slate-900 border border-slate-800/80 transition group"
+          >
+            <div className="h-9 w-9 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center group-hover:scale-105 transition">
+              <Plus className="h-4 w-4" />
+            </div>
+            <span className="text-[11px] font-semibold text-slate-200 mt-1.5">Log / Add</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => (onOpenSmartCapture ? onOpenSmartCapture() : onOpenPlusMenu())}
+            className="flex flex-col items-center justify-center py-2.5 px-1 rounded-2xl bg-slate-950/60 hover:bg-slate-900 border border-slate-800/80 transition group"
+          >
+            <div className="h-9 w-9 rounded-xl bg-cyan-500/20 text-cyan-300 flex items-center justify-center group-hover:scale-105 transition">
+              <Sparkles className="h-4 w-4" />
+            </div>
+            <span className="text-[11px] font-semibold text-slate-200 mt-1.5">Smart Scan</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setOverviewTab('ACCOUNTS')}
+            className="flex flex-col items-center justify-center py-2.5 px-1 rounded-2xl bg-slate-950/60 hover:bg-slate-900 border border-slate-800/80 transition group"
+          >
+            <div className="h-9 w-9 rounded-xl bg-indigo-500/20 text-indigo-300 flex items-center justify-center group-hover:scale-105 transition">
+              <Landmark className="h-4 w-4" />
+            </div>
+            <span className="text-[11px] font-semibold text-slate-200 mt-1.5">Accounts</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenPayKhums}
+            className="flex flex-col items-center justify-center py-2.5 px-1 rounded-2xl bg-slate-950/60 hover:bg-slate-900 border border-slate-800/80 transition group"
+          >
+            <div className="h-9 w-9 rounded-xl bg-purple-500/20 text-purple-300 flex items-center justify-center group-hover:scale-105 transition">
+              <ArrowLeftRight className="h-4 w-4" />
+            </div>
+            <span className="text-[11px] font-semibold text-slate-200 mt-1.5">Khums</span>
+          </button>
+        </div>
+      </div>
+
       {/* v2.0 ADCB-Style Swipeable Accounts & Cards Carousel */}
       {accounts.length > 0 && (
         <div className="space-y-2">
@@ -781,6 +884,73 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       >
                         + Edit
                       </span>
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+        </div>
+      )}
+
+      {/* v2.0 Grouped Recent Activity Feed */}
+      {transactions.length > 0 && (
+        <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h4 className="text-sm font-bold text-white">Recent Activity</h4>
+            {onViewAllTransactions && (
+              <button
+                type="button"
+                onClick={onViewAllTransactions}
+                className="text-xs font-semibold text-emerald-400 hover:text-emerald-300"
+              >
+                View All ({transactions.length}) &rarr;
+              </button>
+            )}
+          </div>
+          <div className="divide-y divide-slate-800/70">
+            {[...transactions]
+              .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
+              .slice(0, 6)
+              .map(tx => {
+                const todayStr = new Date().toISOString().split('T')[0];
+                const yest = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+                const dayLabel = tx.date === todayStr ? 'Today' : tx.date === yest ? 'Yesterday' : tx.date;
+                const isIn = tx.type === 'INCOME';
+                const isTransfer = tx.type === 'TRANSFER' || tx.type === 'CREDIT_CARD_PAYMENT';
+                return (
+                  <div
+                    key={tx.id}
+                    onClick={() => onViewAllTransactions?.()}
+                    className="py-2.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-slate-800/30 rounded-lg px-2 -mx-2 transition"
+                  >
+                    <div className="flex items-center space-x-3 min-w-0">
+                      <div
+                        className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                          isIn
+                            ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                            : isTransfer
+                            ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30'
+                            : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                        }`}
+                      >
+                        {isTransfer ? <ArrowLeftRight className="h-4 w-4" /> : <Wallet className="h-4 w-4" />}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate">
+                          {tx.merchantOrRecipient || tx.category}
+                        </div>
+                        <div className="text-[10px] text-slate-400 truncate">
+                          {dayLabel} &bull; {tx.category}
+                        </div>
+                      </div>
+                    </div>
+                    <div
+                      className={`text-xs font-extrabold font-mono shrink-0 ${
+                        isIn ? 'text-emerald-400' : isTransfer ? 'text-cyan-300' : 'text-slate-100'
+                      }`}
+                    >
+                      {isIn ? '+' : isTransfer ? '' : '-'}
+                      {formatCurrencyMasked(tx.amount, tx.currency, isPrivacyMasked)}
                     </div>
                   </div>
                 );
@@ -1857,8 +2027,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           .filter(t => t.sourceAccountId === auditAcc.id || t.destinationAccountId === auditAcc.id)
           .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
         return (
-          <div className="sada-modal-overlay">
-            <div className="sada-modal-card bg-slate-900 border border-slate-800 rounded-2xl max-w-xl p-5 shadow-2xl space-y-4">
+          <div className="sada-sheet-overlay" onClick={() => setAuditAccountId(null)}>
+            <div className="sada-sheet-card bg-slate-900 border border-slate-800 max-w-xl p-5 shadow-2xl space-y-4" onClick={e => e.stopPropagation()}>
               <div className="flex items-center justify-between border-b border-slate-800 pb-3">
                 <div>
                   <h3 className="text-sm font-bold text-white">Balance Audit: {auditAcc.name}</h3>

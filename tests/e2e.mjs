@@ -63,7 +63,7 @@ async function main() {
 
     // 4. Mobile 5-tab Navigation (Home, Bills, Khums, Backup, More)
     for (const label of ['Bills', 'Khums', 'Backup', 'More', 'Home']) {
-      await page.locator(`header .grid button:has-text("${label}")`).first().click();
+      await page.locator(`[data-mobile-nav="true"] button:has-text("${label}")`).first().click();
       await page.waitForTimeout(250);
     }
 
@@ -76,7 +76,7 @@ async function main() {
     await page.locator('button:has-text("Save to Ledger")').click();
     await page.waitForTimeout(300);
 
-    await page.locator('header .grid button:has-text("Bills")').first().click();
+    await page.locator('[data-mobile-nav="true"] button:has-text("Bills")').first().click();
     await page.locator('text=DEWA Edited E2E').first().waitFor({ timeout: 3000 });
 
     // 6. + Menu -> Smart Text (1 or More) -> Multi-entry parse & bulk save

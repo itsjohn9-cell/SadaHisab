@@ -350,8 +350,8 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="sada-modal-overlay">
-      <div className="sada-modal-card bg-slate-900 border border-slate-800 rounded-2xl max-w-lg p-5 sm:p-6 shadow-2xl space-y-4">
+    <div className="sada-sheet-overlay">
+      <div className="sada-sheet-card bg-slate-900 border border-slate-800 max-w-lg p-5 sm:p-6 shadow-2xl space-y-4">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
           <div className="flex items-center space-x-2">

@@ -1,6 +1,6 @@
-v2.0.0:
-- New-user Onboarding Wizard (Currency, Starter Accounts, Optional Modules, Attach/Create Google Sheet) while keeping all existing user data 100% intact.
-- ADCB-style Swipeable Accounts & Cards Carousel + Account Balance Audit modal.
-- Dedicated Wallets, Transit, Points & Cashback categories + Master Categories table + Category Breakdown.
-- 2-Way Google Sheet Sync (Tx ID edits, safe deletions, offline outbox & status badge).
-- Improved OCR (Take Photo + editable output) & Smart Text multi-entry save.
+v2.0.1 (v2.0 UI Overhaul):
+- New custom geometric SVG fintech logo & glassmorphic mobile bottom banking dock.
+- ADCB-grade Hero Balance Card (Liquid vs Net Total toggle + monthly in/out pills) & 4-Column Quick Action Dock.
+- Swipeable Active Cards & Accounts Carousel + Grouped Recent Activity Feed.
+- Unified Smart Capture Hub (Photo/PDF OCR, Smart Text multi-entry, Voice, Auto SMS Inbox) + Mobile Bottom-Sheet Drawers.
+- New-user Onboarding Wizard & Attach/Create Google Sheet while keeping existing data 100% intact.
