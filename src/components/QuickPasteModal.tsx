@@ -28,8 +28,10 @@ import {
   ClipboardPaste,
   Edit3,
   Inbox,
-  Sparkles
+  Sparkles,
+  CreditCard
 } from 'lucide-react';
+import { CardRegistryModal } from './CardRegistryModal';
 
 interface QuickPasteModalProps {
   isOpen: boolean;
@@ -62,6 +64,8 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
   const [isProcessing, setIsProcessing] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [rememberCardLast4, setRememberCardLast4] = useState(true);
+  const [customCardName, setCustomCardName] = useState('');
+  const [isCardRegistryOpen, setIsCardRegistryOpen] = useState(false);
   const [clipboardHint, setClipboardHint] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lastParsedTextRef = useRef<string>('');
@@ -83,6 +87,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
         const res = await parseSMSMessage(val, accounts);
         setParsed(res);
         setRememberCardLast4(Boolean(res.cardLast4 && !res.cardLast4Matched));
+        setCustomCardName('');
         setIsEditing(!res.isOTPBlocked && (res.amount <= 0 || Boolean(res.cardLast4 && !res.cardLast4Matched)));
       } catch (err) {
         console.warn('[QuickPaste] Parse failed, opening manual draft:', err);
@@ -190,7 +195,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
 
       await db.transactions.add(tx);
       if (parsed.cardLast4 && parsed.inferredAccountId && rememberCardLast4) {
-        await saveAccountCardLast4(parsed.inferredAccountId, parsed.cardLast4);
+        await saveAccountCardLast4(parsed.inferredAccountId, parsed.cardLast4, customCardName);
       }
       await recalculateAllAccountBalances();
       onSuccess(`Posted ${formatCurrency(parsed.amount, parsed.currency)} to Ledger!`);
@@ -444,53 +449,90 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                 </div>
 
                 {parsed.cardLast4 && parsed.inferredAccountId && (
-                  <label className="flex items-center space-x-2 text-[11px] text-emerald-300 bg-emerald-950/30 border border-emerald-800/50 rounded-lg px-2.5 py-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={rememberCardLast4}
-                      onChange={e => setRememberCardLast4(e.target.checked)}
-                      className="rounded border-slate-700 bg-slate-900 text-emerald-500"
-                    />
-                    <span>
-                      Remember card <strong>*{parsed.cardLast4}</strong> for{' '}
-                      <strong>
-                        {accounts.find(a => a.id === parsed.inferredAccountId)?.name ||
-                          parsed.inferredAccountId}
-                      </strong>
-                    </span>
-                  </label>
-                )}
-
-                {parsed.cardLast4 && (
-                  <label className="flex items-center space-x-2 text-[11px] text-cyan-300 bg-cyan-950/30 border border-cyan-800/50 rounded-lg px-2.5 py-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={rememberCardLast4}
-                      onChange={e => setRememberCardLast4(e.target.checked)}
-                      className="rounded border-slate-600"
-                    />
-                    <span>
-                      Remember card <strong>*{parsed.cardLast4}</strong> for{' '}
-                      <strong>
-                        {accounts.find(a => a.id === parsed.inferredAccountId)?.name || 'this card'}
-                      </strong>
-                    </span>
-                  </label>
+                  <div className="space-y-2 bg-slate-900/90 border border-slate-700/80 rounded-lg p-2.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      {parsed.cardLast4Matched ? (
+                        <span className="text-emerald-300 font-semibold">
+                          Matched: {parsed.matchedCardName || `Card *${parsed.cardLast4}`} (*{parsed.cardLast4})
+                        </span>
+                      ) : (
+                        <span className="text-amber-300 font-semibold">
+                          New card *{parsed.cardLast4} detected — not in Card Registry yet
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setIsCardRegistryOpen(true)}
+                        className="text-cyan-400 hover:text-cyan-300 font-semibold flex items-center space-x-1"
+                      >
+                        <CreditCard className="h-3 w-3" />
+                        <span>Manage Cards</span>
+                      </button>
+                    </div>
+                    <label className="flex items-center space-x-2 text-[11px] text-cyan-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={rememberCardLast4}
+                        onChange={e => setRememberCardLast4(e.target.checked)}
+                        className="rounded border-slate-700 bg-slate-900 text-emerald-500"
+                      />
+                      <span>
+                        Remember card <strong>*{parsed.cardLast4}</strong> for{' '}
+                        <strong>
+                          {accounts.find(a => a.id === parsed.inferredAccountId)?.name ||
+                            parsed.inferredAccountId}
+                        </strong>
+                      </span>
+                    </label>
+                    {rememberCardLast4 && parsed.isNewCardDetected && (
+                      <input
+                        type="text"
+                        value={customCardName}
+                        onChange={e => setCustomCardName(e.target.value)}
+                        placeholder="Optional card name (e.g. ENBD Noon One Visa)"
+                        className="w-full px-2.5 py-1 bg-slate-950 border border-slate-700 rounded-lg text-[11px] text-white"
+                      />
+                    )}
+                  </div>
                 )}
               </div>
             ) : (
-              <div className="grid grid-cols-2 gap-2 text-xs pt-1 border-t border-slate-800/60">
-                <div>
-                  <span className="text-slate-500">Account:</span>
-                  <div className="text-slate-300 truncate">
-                    {accounts.find(a => a.id === parsed.inferredAccountId)?.name ||
-                      parsed.inferredAccountId}
+              <div className="space-y-2 pt-1 border-t border-slate-800/60">
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div>
+                    <span className="text-slate-500">Account:</span>
+                    <div className="text-slate-300 truncate">
+                      {accounts.find(a => a.id === parsed.inferredAccountId)?.name ||
+                        parsed.inferredAccountId}
+                    </div>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Category:</span>
+                    <div className="text-emerald-400 truncate">{parsed.category}</div>
                   </div>
                 </div>
-                <div>
-                  <span className="text-slate-500">Category:</span>
-                  <div className="text-emerald-400 truncate">{parsed.category}</div>
-                </div>
+                {parsed.cardLast4 && (
+                  <div
+                    className={`flex items-center justify-between text-[11px] px-2.5 py-1.5 rounded-lg border ${
+                      parsed.cardLast4Matched
+                        ? 'bg-emerald-950/30 border-emerald-800/50 text-emerald-300'
+                        : 'bg-amber-950/40 border-amber-700/60 text-amber-300'
+                    }`}
+                  >
+                    <span>
+                      {parsed.cardLast4Matched
+                        ? `Card *${parsed.cardLast4} → ${parsed.matchedCardName || 'Matched'}`
+                        : `New card *${parsed.cardLast4} detected — tap Edit to assign or Manage Cards`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setIsCardRegistryOpen(true)}
+                      className="text-cyan-300 hover:text-cyan-200 font-semibold ml-2 shrink-0"
+                    >
+                      Cards
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -560,6 +602,18 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
           </div>
         </div>
       </div>
+
+      <CardRegistryModal
+        isOpen={isCardRegistryOpen}
+        onClose={() => {
+          setIsCardRegistryOpen(false);
+          if (lastParsedTextRef.current) {
+            void handleParse(lastParsedTextRef.current);
+          }
+        }}
+        accounts={accounts}
+        initialFilterLast4={parsed?.cardLast4}
+      />
     </div>
   );
 };

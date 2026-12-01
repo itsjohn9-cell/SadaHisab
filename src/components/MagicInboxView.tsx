@@ -43,9 +43,11 @@ import {
   Info,
   Edit3,
   ClipboardPaste,
-  AlertTriangle
+  AlertTriangle,
+  CreditCard
 } from 'lucide-react';
 import { AndroidBridgeModal } from './AndroidBridgeModal';
+import { CardRegistryModal } from './CardRegistryModal';
 import { platformBridge } from '../services/platformBridge';
 
 interface MagicInboxViewProps {
@@ -78,6 +80,8 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
   const [blockedCount, setBlockedCount] = useState<number>(0);
   const [isParsing, setIsParsing] = useState(false);
   const [showAndroidModal, setShowAndroidModal] = useState(false);
+  const [isCardRegistryOpen, setIsCardRegistryOpen] = useState(false);
+  const [cardFilterLast4, setCardFilterLast4] = useState<string | undefined>(undefined);
   const [hasNotifPermission, setHasNotifPermission] = useState<boolean>(() =>
     platformBridge.hasNotificationAccess()
   );
@@ -547,6 +551,18 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
 
             <button
               type="button"
+              onClick={() => {
+                setCardFilterLast4(undefined);
+                setIsCardRegistryOpen(true);
+              }}
+              className="flex items-center space-x-1.5 px-3 py-2 bg-cyan-950/70 hover:bg-cyan-900/70 text-cyan-200 border border-cyan-700/60 rounded-xl text-xs font-semibold transition"
+            >
+              <CreditCard className="h-4 w-4 text-cyan-400" />
+              <span>Card Registry</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowAndroidModal(true)}
               className="flex items-center space-x-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-semibold transition"
             >
@@ -926,20 +942,45 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                       </div>
 
                       {item.cardLast4 && item.inferredAccountId && (
-                        <label className="flex items-center space-x-2 text-[11px] text-emerald-300 bg-emerald-950/30 border border-emerald-800/50 rounded-lg px-2.5 py-1.5 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={rememberCardIds[item.id] !== false}
-                            onChange={e =>
-                              setRememberCardIds(prev => ({ ...prev, [item.id]: e.target.checked }))
-                            }
-                            className="rounded border-slate-700 bg-slate-900 text-emerald-500"
-                          />
-                          <span>
-                            Remember card <strong>*{item.cardLast4}</strong> for{' '}
-                            <strong>{accountName}</strong>
-                          </span>
-                        </label>
+                        <div className="space-y-1.5">
+                          <div
+                            className={`flex items-center justify-between text-[11px] px-2.5 py-1 rounded-lg border ${
+                              item.cardLast4Matched
+                                ? 'bg-emerald-950/30 border-emerald-800/50 text-emerald-300'
+                                : 'bg-amber-950/40 border-amber-700/60 text-amber-300'
+                            }`}
+                          >
+                            <span>
+                              {item.cardLast4Matched
+                                ? `Matched: ${item.matchedCardName || `Card *${item.cardLast4}`} (*${item.cardLast4})`
+                                : `New card *${item.cardLast4} detected — not in Card Registry yet`}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCardFilterLast4(item.cardLast4);
+                                setIsCardRegistryOpen(true);
+                              }}
+                              className="text-cyan-300 hover:text-cyan-200 font-semibold ml-2 shrink-0"
+                            >
+                              Cards
+                            </button>
+                          </div>
+                          <label className="flex items-center space-x-2 text-[11px] text-emerald-300 bg-emerald-950/30 border border-emerald-800/50 rounded-lg px-2.5 py-1.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={rememberCardIds[item.id] !== false}
+                              onChange={e =>
+                                setRememberCardIds(prev => ({ ...prev, [item.id]: e.target.checked }))
+                              }
+                              className="rounded border-slate-700 bg-slate-900 text-emerald-500"
+                            />
+                            <span>
+                              Remember card <strong>*{item.cardLast4}</strong> for{' '}
+                              <strong>{accountName}</strong>
+                            </span>
+                          </label>
+                        </div>
                       )}
 
                       <div className="text-[10px] text-slate-500 font-mono bg-slate-900/70 p-2 rounded border border-slate-800 break-words">
@@ -947,11 +988,12 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                       </div>
                     </div>
                   ) : (
-                    <div className="bg-slate-950/70 border border-slate-800/80 rounded-xl p-3 grid grid-cols-2 gap-2 text-xs">
-                      <div>
-                        <span className="text-slate-500">Account:</span>
-                        <div className="text-slate-200 font-semibold truncate mt-0.5">{accountName}</div>
-                      </div>
+                    <div className="bg-slate-950/70 border border-slate-800/80 rounded-xl p-3 space-y-2 text-xs">
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <span className="text-slate-500">Account:</span>
+                          <div className="text-slate-200 font-semibold truncate mt-0.5">{accountName}</div>
+                        </div>
 
                       <div>
                         <span className="text-slate-500">Category / Sub:</span>
@@ -971,6 +1013,32 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                         <span className="text-slate-500">Parser Rule:</span>
                         <div className="text-cyan-300 font-mono truncate mt-0.5">{item.ruleApplied}</div>
                       </div>
+                      </div>
+                      {item.cardLast4 && (
+                        <div
+                          className={`flex items-center justify-between text-[11px] px-2.5 py-1.5 rounded-lg border ${
+                            item.cardLast4Matched
+                              ? 'bg-emerald-950/30 border-emerald-800/50 text-emerald-300'
+                              : 'bg-amber-950/40 border-amber-700/60 text-amber-300'
+                          }`}
+                        >
+                          <span>
+                            {item.cardLast4Matched
+                              ? `Card *${item.cardLast4} → ${item.matchedCardName || 'Matched'}`
+                              : `New card *${item.cardLast4} detected — tap Edit to assign or open Card Registry`}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCardFilterLast4(item.cardLast4);
+                              setIsCardRegistryOpen(true);
+                            }}
+                            className="text-cyan-300 hover:text-cyan-200 font-semibold ml-2 shrink-0"
+                          >
+                            Cards
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -1062,6 +1130,14 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
 
       {/* Android Bridge Modal */}
       <AndroidBridgeModal isOpen={showAndroidModal} onClose={() => setShowAndroidModal(false)} />
+
+      {/* Card Last-4 Registry Modal */}
+      <CardRegistryModal
+        isOpen={isCardRegistryOpen}
+        onClose={() => setIsCardRegistryOpen(false)}
+        accounts={accounts}
+        initialFilterLast4={cardFilterLast4}
+      />
     </div>
   );
 };

@@ -474,18 +474,42 @@ export async function parseSMSMessage(
   // Extract card last 4 digits (e.g. "ending 4805" or "****4805")
   const cardLast4 = extractCardLast4(trimmed);
   let cardLast4Matched = false;
+  let matchedCardName: string | undefined;
 
-  if (cardLast4 && availableAccounts && availableAccounts.length > 0) {
-    const matchedAcc = availableAccounts.find(
-      a => a.cardLast4 && a.cardLast4.replace(/\D/g, '').slice(-4) === cardLast4
-    );
-    if (matchedAcc) {
-      inferredAccountId = matchedAcc.id;
-      cardLast4Matched = true;
-      confidence = 'HIGH';
-      ruleApplied = `CARD_LAST4_MATCH: *${cardLast4}`;
+  if (cardLast4) {
+    try {
+      const mapping = await db.card_mappings.where('last4').equals(cardLast4).first();
+      if (mapping) {
+        inferredAccountId = mapping.accountId;
+        cardLast4Matched = true;
+        matchedCardName = mapping.holderLabel && mapping.holderLabel !== 'Primary'
+          ? `${mapping.cardName} (${mapping.holderLabel})`
+          : mapping.cardName;
+        if (mapping.cardKind === 'CREDIT' && direction === 'EXPENSE') {
+          direction = 'CREDIT_CARD_SWIPE';
+        }
+        confidence = 'HIGH';
+        ruleApplied = `CARD_LAST4_MATCH: *${cardLast4} (${matchedCardName})`;
+      }
+    } catch {
+      // Fallback to in-memory account matching if IndexedDB is unavailable
+    }
+
+    if (!cardLast4Matched && availableAccounts && availableAccounts.length > 0) {
+      const matchedAcc = availableAccounts.find(
+        a => a.cardLast4 && a.cardLast4.replace(/\D/g, '').slice(-4) === cardLast4
+      );
+      if (matchedAcc) {
+        inferredAccountId = matchedAcc.id;
+        cardLast4Matched = true;
+        matchedCardName = matchedAcc.name;
+        confidence = 'HIGH';
+        ruleApplied = `CARD_LAST4_MATCH: *${cardLast4}`;
+      }
     }
   }
+
+  const isNewCardDetected = Boolean(cardLast4 && !cardLast4Matched);
 
   // Ensure inferredAccountId points to a real existing account when accounts are provided
   inferredAccountId = resolveValidAccountId(inferredAccountId, currency, availableAccounts);
@@ -505,6 +529,8 @@ export async function parseSMSMessage(
     inferredAccountId,
     cardLast4,
     cardLast4Matched,
+    matchedCardName,
+    isNewCardDetected,
     merchantOrRecipient: merchant,
     category,
     subCategory,

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ClipboardPaste,
   ScanLine,
@@ -13,8 +13,12 @@ import {
   AlertCircle,
   Power,
   ChevronRight,
-  BellRing
+  BellRing,
+  CreditCard
 } from 'lucide-react';
+import { Account } from '../types';
+import { db } from '../db/db';
+import { CardRegistryModal } from './CardRegistryModal';
 import {
   FeatureRegistryState,
   OPTIONAL_FEATURES,
@@ -61,6 +65,15 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({
   const isNativeAndroid = platformBridge.isNative() && platformBridge.getPlatformName() === 'android';
   const hasNotifAccess = platformBridge.hasNotificationAccess();
 
+  const [isCardRegistryOpen, setIsCardRegistryOpen] = useState(false);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [cardCount, setCardCount] = useState<number>(0);
+
+  useEffect(() => {
+    db.accounts.toArray().then(setAccounts);
+    db.card_mappings.count().then(setCardCount);
+  }, [isCardRegistryOpen]);
+
   return (
     <div className="space-y-6">
       <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -71,6 +84,14 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsCardRegistryOpen(true)}
+            className="px-3.5 py-2 bg-cyan-950/70 hover:bg-cyan-900/70 text-cyan-200 border border-cyan-700/60 rounded-xl text-xs font-bold transition flex items-center space-x-1.5"
+          >
+            <CreditCard className="h-4 w-4 text-cyan-400" />
+            <span>Card Registry ({cardCount})</span>
+          </button>
           <button
             type="button"
             onClick={() => onLaunchFeature('magic_inbox', 'magic-inbox')}
@@ -216,6 +237,11 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({
           })}
         </div>
       </div>
+      <CardRegistryModal
+        isOpen={isCardRegistryOpen}
+        onClose={() => setIsCardRegistryOpen(false)}
+        accounts={accounts}
+      />
     </div>
   );
 };

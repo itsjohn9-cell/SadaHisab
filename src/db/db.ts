@@ -13,7 +13,8 @@ import {
   KematiRecord,
   TimeMachineSnapshot,
   CustomParserRule,
-  CustomAssetClass
+  CustomAssetClass,
+  CardMapping
 } from '../types';
 import { 
   DEFAULT_ACCOUNTS, 
@@ -24,7 +25,8 @@ import {
   DEFAULT_ROSTER_ITEMS,
   DEFAULT_LOANS,
   DEFAULT_COORDINATOR_GROUPS,
-  DEFAULT_KEMATI
+  DEFAULT_KEMATI,
+  DEFAULT_CARD_MAPPINGS
 } from './defaultData';
 import { convertBetweenCurrencies, convertToPKR } from '../services/fxService';
 import { syncKhumsRolloverIfNeeded } from '../services/khumsEngine';
@@ -32,6 +34,7 @@ import { syncKhumsRolloverIfNeeded } from '../services/khumsEngine';
 export const SHEET_BASELINE_MIGRATION_KEY = 'sheet_baseline_2026_11_30_v1';
 export const HARIS_LOAN_PATCH_KEY = 'sheet_patch_haris_loan_2026_12_01_v1';
 export const KHUMS_ROUNDUP_PATCH_KEY = 'khums_roundup_2026_12_01_v3';
+export const CARD_REGISTRY_SEED_KEY = 'card_registry_seed_2026_12_01_v1';
 
 export interface AppSetting {
   key: string;
@@ -61,10 +64,11 @@ export class SadaHisabDatabase extends Dexie {
   time_machine_snapshots!: Table<TimeMachineSnapshot, string>;
   custom_parser_rules!: Table<CustomParserRule, string>;
   custom_assets!: Table<CustomAssetClass, string>;
+  card_mappings!: Table<CardMapping, string>;
 
   constructor() {
     super('SadaHisabDB');
-    this.version(5).stores({
+    this.version(6).stores({
       accounts: 'id, name, type, currency, isCustodial, isKhumsExempt, country, isSampleData',
       transactions: 'id, date, type, currency, category, status, isSampleData, sourceAccountId, destinationAccountId, rosterBatchMonth, dedupeHash, billingMonth, subBeneficiary, parentTransferId',
       fx_rates: 'currency, baseCurrency',
@@ -79,7 +83,8 @@ export class SadaHisabDatabase extends Dexie {
       kemati_records: 'id, name, isPayoutReceived, includeInKhums',
       time_machine_snapshots: 'id, timestamp, triggerType',
       custom_parser_rules: 'id, ruleName, sourceKeyword, isActive',
-      custom_assets: 'id, name, category, khumsInclusionRule'
+      custom_assets: 'id, name, category, khumsInclusionRule',
+      card_mappings: 'id, last4, accountId, currency'
     });
   }
 }
@@ -105,7 +110,8 @@ export async function resetToSheetBaseline(preserveCustomBills = true): Promise<
       db.sponsorships,
       db.merchant_rules,
       db.coordinator_groups,
-      db.app_settings
+      db.app_settings,
+      db.card_mappings
     ],
     async () => {
       await db.transactions.clear();
@@ -153,10 +159,14 @@ export async function resetToSheetBaseline(preserveCustomBills = true): Promise<
       if ((await db.coordinator_groups.count()) === 0) {
         await db.coordinator_groups.bulkAdd(DEFAULT_COORDINATOR_GROUPS);
       }
+      if ((await db.card_mappings.count()) === 0) {
+        await db.card_mappings.bulkPut(DEFAULT_CARD_MAPPINGS);
+      }
 
       await db.app_settings.put({ key: SHEET_BASELINE_MIGRATION_KEY, value: new Date().toISOString() });
       await db.app_settings.put({ key: HARIS_LOAN_PATCH_KEY, value: new Date().toISOString() });
       await db.app_settings.put({ key: KHUMS_ROUNDUP_PATCH_KEY, value: new Date().toISOString() });
+      await db.app_settings.put({ key: CARD_REGISTRY_SEED_KEY, value: new Date().toISOString() });
     }
   );
 }
@@ -214,18 +224,55 @@ export async function createNewAccount(params: {
   return account;
 }
 
-export async function saveAccountCardLast4(accountId: string, last4: string): Promise<string | undefined> {
+export async function saveAccountCardLast4(
+  accountId: string,
+  last4: string,
+  cardName?: string
+): Promise<string | undefined> {
   const clean = last4.replace(/\D/g, '').slice(-4);
   if (clean.length !== 4 || !accountId) return undefined;
   const now = new Date().toISOString();
-  const all = await db.accounts.toArray();
-  for (const acc of all) {
-    if (acc.id !== accountId && acc.cardLast4 === clean) {
-      await db.accounts.update(acc.id, { cardLast4: undefined, updatedAt: now });
-    }
+  const account = await db.accounts.get(accountId);
+  if (account && !account.cardLast4) {
+    await db.accounts.update(accountId, { cardLast4: clean, updatedAt: now });
   }
-  await db.accounts.update(accountId, { cardLast4: clean, updatedAt: now });
+  const existing = await db.card_mappings.where('last4').equals(clean).first();
+  await db.card_mappings.put({
+    id: existing?.id || `card-${clean}`,
+    last4: clean,
+    cardName: cardName?.trim() || existing?.cardName || account?.name || `Card *${clean}`,
+    bankName: existing?.bankName,
+    network: existing?.network,
+    cardKind: existing?.cardKind || (account?.type === 'CREDIT_CARD' ? 'CREDIT' : 'DEBIT'),
+    holderLabel: existing?.holderLabel || 'Primary',
+    currency: existing?.currency || account?.currency || 'AED',
+    accountId,
+    updatedAt: now
+  });
   return clean;
+}
+
+export async function upsertCardMapping(
+  mapping: Omit<CardMapping, 'id' | 'updatedAt'> & { id?: string }
+): Promise<CardMapping> {
+  const clean = mapping.last4.replace(/\D/g, '').slice(-4);
+  const now = new Date().toISOString();
+  const existing = await db.card_mappings.where('last4').equals(clean).first();
+  const record: CardMapping = {
+    ...mapping,
+    id: mapping.id || existing?.id || `card-${clean}`,
+    last4: clean,
+    cardName: mapping.cardName.trim() || `Card *${clean}`,
+    holderLabel: mapping.holderLabel?.trim() || undefined,
+    bankName: mapping.bankName?.trim() || undefined,
+    updatedAt: now
+  };
+  await db.card_mappings.put(record);
+  return record;
+}
+
+export async function deleteCardMapping(id: string): Promise<void> {
+  await db.card_mappings.delete(id);
 }
 
 // Add or subtract an amount in any currency to an existing account (logs an audit transaction)
@@ -380,6 +427,18 @@ export async function initializeDatabase() {
       }
       await db.app_settings.put({ key: KHUMS_ROUNDUP_PATCH_KEY, value: new Date().toISOString() });
     }
+  }
+
+  // Seed 16 AED & PKR card last-4 mappings incrementally without touching balances
+  const cardRegistrySeeded = await db.app_settings.get(CARD_REGISTRY_SEED_KEY);
+  if (!cardRegistrySeeded) {
+    for (const card of DEFAULT_CARD_MAPPINGS) {
+      const exists = await db.card_mappings.where('last4').equals(card.last4).first();
+      if (!exists) {
+        await db.card_mappings.put(card);
+      }
+    }
+    await db.app_settings.put({ key: CARD_REGISTRY_SEED_KEY, value: new Date().toISOString() });
   }
 
   // Initialize blocked OTP counter & settings

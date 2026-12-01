@@ -373,6 +373,19 @@ export interface PotentialDuplicateMatch {
   amountDiffPercent?: number;
 }
 
+export interface CardMapping {
+  id: string;
+  last4: string;
+  cardName: string;
+  bankName?: string;
+  network?: 'VISA' | 'MASTERCARD' | 'PAYPAK' | 'OTHER';
+  cardKind?: 'CREDIT' | 'DEBIT';
+  holderLabel?: string;
+  currency: Currency;
+  accountId: string;
+  updatedAt: string;
+}
+
 export interface ParsedSMSResult {
   rawText: string;
   isOTPBlocked: boolean;
@@ -390,6 +403,8 @@ export interface ParsedSMSResult {
   referenceNumber?: string;
   cardLast4?: string;
   cardLast4Matched?: boolean;
+  matchedCardName?: string;
+  isNewCardDetected?: boolean;
   confidence: 'HIGH' | 'MEDIUM' | 'LOW';
   fuelDetails?: {
     liters?: number;

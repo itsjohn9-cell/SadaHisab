@@ -7,7 +7,8 @@ import {
   RosterItem, 
   LoanRecord,
   CoordinatorGroup,
-  KematiRecord
+  KematiRecord,
+  CardMapping
 } from '../types';
 
 export const DEFAULT_EXPENSE_CATEGORIES: string[] = [
@@ -1490,5 +1491,203 @@ export const DEFAULT_SPONSORSHIPS: Sponsorship[] = [
     active: true,
     notes: 'Monthly ration & medical allowance for 3 orphans',
     lastPaidDate: '2026-11-01'
+  }
+];
+
+// Pre-seeded Card Last-4 Registry (AED & PKR Credit / Debit Cards)
+export const DEFAULT_CARD_MAPPINGS: CardMapping[] = [
+  // AED Cards (13)
+  {
+    id: 'card-1602',
+    last4: '1602',
+    cardName: 'ADCB LuLu Mastercard',
+    bankName: 'ADCB',
+    network: 'MASTERCARD',
+    cardKind: 'CREDIT',
+    holderLabel: 'Primary',
+    currency: 'AED',
+    accountId: 'adcb-lulu-credit-card-aed',
+    updatedAt: '2026-12-01T00:00:00.000Z'
+  },
+  {
+    id: 'card-9727',
+    last4: '9727',
+    cardName: 'ADCB TouchPoints Mastercard',
+    bankName: 'ADCB',
+    network: 'MASTERCARD',
+    cardKind: 'CREDIT',
+    holderLabel: 'Primary',
+    currency: 'AED',
+    accountId: 'adcb-touch-point-credit-card-aed',
+    updatedAt: '2026-12-01T00:00:00.000Z'
+  },
+  {
+    id: 'card-5058',
+    last4: '5058',
+    cardName: 'ADCB Privilege Club Debit Mastercard',
+    bankName: 'ADCB',
+    network: 'MASTERCARD',
+    cardKind: 'DEBIT',
+    holderLabel: 'Primary',
+    currency: 'AED',
+    accountId: 'adcb-aed',
+    updatedAt: '2026-12-01T00:00:00.000Z'
+  },
+  {
+    id: 'card-4805',
+    last4: '4805',
+    cardName: 'Emirates NBD Noon One Visa',
+    bankName: 'Emirates NBD',
+    network: 'VISA',
+    cardKind: 'CREDIT',
+    holderLabel: 'Primary',
+    currency: 'AED',
+    accountId: 'endb-main-aed',
+    updatedAt: '2026-12-01T00:00:00.000Z'
+  },
+  {
+    id: 'card-8583',
+    last4: '8583',
+    cardName: 'Emirates NBD Noon One Visa',
+    bankName: 'Emirates NBD',
+    network: 'VISA',
+    cardKind: 'CREDIT',
+    holderLabel: 'Secondary - Mama',
+    currency: 'AED',
+    accountId: 'endb-main-aed',
+    updatedAt: '2026-12-01T00:00:00.000Z'
+  },
+  {
+    id: 'card-0468',
+    last4: '0468',
+    cardName: 'Emirates NBD Noon One Visa',
+    bankName: 'Emirates NBD',
+    network: 'VISA',
+    cardKind: 'CREDIT',
+    holderLabel: 'Secondary - Wife',
+    currency: 'AED',
+    accountId: 'endb-main-aed',
+    updatedAt: '2026-12-01T00:00:00.000Z'
+  },
+  {
+    id: 'card-7313',
+    last4: '7313',
+    cardName: 'Emirates NBD Noon One Visa',
+    bankName: 'Emirates NBD',
+    network: 'VISA',
+    cardKind: 'CREDIT',
+    holderLabel: 'Secondary - Dad',
+    currency: 'AED',
+    accountId: 'endb-main-aed',
+    updatedAt: '2026-12-01T00:00:00.000Z'
+  },
+  {
+    id: 'card-3151',
+    last4: '3151',
+    cardName: 'Emirates NBD Share Visa',
+    bankName: 'Emirates NBD',
+    network: 'VISA',
+    cardKind: 'CREDIT',
+    holderLabel: 'Primary',
+    currency: 'AED',
+    accountId: 'endb-main-aed',
+    updatedAt: '2026-12-01T00:00:00.000Z'
+  },
+  {
+    id: 'card-2748',
+    last4: '2748',
+    cardName: 'Emirates Islamic Switch Cashback Visa',
+    bankName: 'Emirates Islamic',
+    network: 'VISA',
+    cardKind: 'CREDIT',
+    holderLabel: 'Primary',
+    currency: 'AED',
+    accountId: 'e-islamic-aed',
+    updatedAt: '2026-12-01T00:00:00.000Z'
+  },
+  {
+    id: 'card-1196',
+    last4: '1196',
+    cardName: 'Emirates Islamic Amazon Mastercard',
+    bankName: 'Emirates Islamic',
+    network: 'MASTERCARD',
+    cardKind: 'CREDIT',
+    holderLabel: 'Primary',
+    currency: 'AED',
+    accountId: 'e-islamic-amazon-aed',
+    updatedAt: '2026-12-01T00:00:00.000Z'
+  },
+  {
+    id: 'card-8668',
+    last4: '8668',
+    cardName: 'Mashreq Cashback Visa',
+    bankName: 'Mashreq',
+    network: 'VISA',
+    cardKind: 'CREDIT',
+    holderLabel: 'Primary',
+    currency: 'AED',
+    accountId: 'mashriq-card-aed',
+    updatedAt: '2026-12-01T00:00:00.000Z'
+  },
+  {
+    id: 'card-3891',
+    last4: '3891',
+    cardName: 'Mashreq Neo Visa Debit Card',
+    bankName: 'Mashreq Neo',
+    network: 'VISA',
+    cardKind: 'DEBIT',
+    holderLabel: 'Primary',
+    currency: 'AED',
+    accountId: 'mashriq-aed',
+    updatedAt: '2026-12-01T00:00:00.000Z'
+  },
+  {
+    id: 'card-8736',
+    last4: '8736',
+    cardName: 'Al Hilal Mastercard Cashback',
+    bankName: 'Al Hilal Bank',
+    network: 'MASTERCARD',
+    cardKind: 'CREDIT',
+    holderLabel: 'Primary',
+    currency: 'AED',
+    accountId: 'al-hilal-aed',
+    updatedAt: '2026-12-01T00:00:00.000Z'
+  },
+  // PKR Cards (3)
+  {
+    id: 'card-9108',
+    last4: '9108',
+    cardName: 'Standard Chartered Mastercard Platinum',
+    bankName: 'Standard Chartered',
+    network: 'MASTERCARD',
+    cardKind: 'CREDIT',
+    holderLabel: 'Primary',
+    currency: 'PKR',
+    accountId: 'credit-card-scb-pkr',
+    updatedAt: '2026-12-01T00:00:00.000Z'
+  },
+  {
+    id: 'card-4327',
+    last4: '4327',
+    cardName: 'Mashreq Neo PayPak Debit Card',
+    bankName: 'Mashreq Neo',
+    network: 'PAYPAK',
+    cardKind: 'DEBIT',
+    holderLabel: 'Primary',
+    currency: 'PKR',
+    accountId: 'mashriq-rs-pkr',
+    updatedAt: '2026-12-01T00:00:00.000Z'
+  },
+  {
+    id: 'card-2534',
+    last4: '2534',
+    cardName: 'Bank AL Habib Visa Debit Card',
+    bankName: 'Bank AL Habib',
+    network: 'VISA',
+    cardKind: 'DEBIT',
+    holderLabel: 'Primary',
+    currency: 'PKR',
+    accountId: 'al-habib-pkr',
+    updatedAt: '2026-12-01T00:00:00.000Z'
   }
 ];
