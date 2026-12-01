@@ -229,8 +229,8 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] overflow-y-auto">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 shadow-2xl space-y-4 my-auto">
+    <div className="sada-modal-overlay">
+      <div className="sada-modal-card bg-slate-900 border border-slate-800 rounded-2xl max-w-lg p-5 sm:p-6 shadow-2xl space-y-4">
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
           <div className="flex items-center space-x-2 min-w-0">
             {mode !== 'MENU' && (
@@ -503,7 +503,6 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
                   type="number"
                   step="any"
                   required
-                  autoFocus
                   placeholder="e.g. 500"
                   value={amount}
                   onChange={e => setAmount(e.target.value)}
@@ -779,7 +778,6 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
               <input
                 type="text"
                 required
-                autoFocus
                 placeholder="e.g. Home Fiber Internet, School Fee, Charity"
                 value={billName}
                 onChange={e => setBillName(e.target.value)}

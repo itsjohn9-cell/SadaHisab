@@ -35,6 +35,7 @@ import {
   Info
 } from 'lucide-react';
 import { AndroidBridgeModal } from './AndroidBridgeModal';
+import { platformBridge } from '../services/platformBridge';
 
 interface MagicInboxViewProps {
   accounts: Account[];
@@ -52,18 +53,44 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
   const [blockedCount, setBlockedCount] = useState<number>(0);
   const [isParsing, setIsParsing] = useState(false);
   const [showAndroidModal, setShowAndroidModal] = useState(false);
+  const [hasNotifPermission, setHasNotifPermission] = useState<boolean>(() =>
+    platformBridge.hasNotificationAccess()
+  );
+  const isNativeAndroid = platformBridge.isNative() && platformBridge.getPlatformName() === 'android';
   const [successToast, setSuccessToast] = useState<string | null>(null);
   const [coordinatorGroups, setCoordinatorGroups] = useState<CoordinatorGroup[]>([]);
 
-  // Load blocked OTP counter and coordinator groups from DB
   const loadBlockedCount = async () => {
     const count = await getBlockedOTPCounter();
     setBlockedCount(count);
   };
 
+  const checkQueuedNativeNotifications = () => {
+    setHasNotifPermission(platformBridge.hasNotificationAccess());
+    const pending = platformBridge.consumePendingBankNotifications();
+    if (pending.length > 0) {
+      const merged = pending.map(p => p.text).join('\n');
+      setInputText(prev => (prev.trim() ? `${prev.trim()}\n${merged}` : merged));
+      handleParseText(merged);
+      setSuccessToast(`Auto-loaded ${pending.length} captured banking notification(s)!`);
+      setTimeout(() => setSuccessToast(null), 4000);
+    }
+  };
+
   useEffect(() => {
     loadBlockedCount();
     db.coordinator_groups.toArray().then(groups => setCoordinatorGroups(groups));
+    checkQueuedNativeNotifications();
+    const unsub = platformBridge.subscribeNativeNotifications(text => {
+      setInputText(prev => (prev.trim() ? `${prev.trim()}\n${text}` : text));
+      handleParseText(text);
+    });
+    const onFocus = () => setHasNotifPermission(platformBridge.hasNotificationAccess());
+    window.addEventListener('focus', onFocus);
+    return () => {
+      unsub();
+      window.removeEventListener('focus', onFocus);
+    };
   }, []);
 
   // Check if a parsed SMS item matches a known Coordinator Group
@@ -299,8 +326,8 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
             </div>
           </div>
 
-          {/* Security Counter & Android Companion Trigger */}
-          <div className="flex items-center space-x-3 self-start lg:self-center">
+          {/* Security Counter & Android Auto-Read / Companion Triggers */}
+          <div className="flex flex-wrap items-center gap-2 self-start lg:self-center">
             <div className="bg-slate-950/90 border border-slate-800 rounded-xl px-3 py-1.5 text-right">
               <span className="text-[10px] text-slate-400 uppercase font-semibold">Protected OTPs</span>
               <div className="text-sm font-extrabold text-emerald-400 font-mono">
@@ -308,12 +335,33 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
               </div>
             </div>
 
+            {isNativeAndroid && (
+              <button
+                type="button"
+                onClick={() =>
+                  hasNotifPermission
+                    ? checkQueuedNativeNotifications()
+                    : platformBridge.openNotificationAccessSettings()
+                }
+                className={`flex items-center space-x-1.5 px-3 py-2 border rounded-xl text-xs font-bold transition ${
+                  hasNotifPermission
+                    ? 'bg-emerald-950/70 border-emerald-700/60 text-emerald-300 hover:bg-emerald-900/70'
+                    : 'bg-amber-600 hover:bg-amber-500 border-amber-500 text-white'
+                }`}
+              >
+                <Smartphone className="h-4 w-4" />
+                <span>
+                  {hasNotifPermission ? 'Auto-Read Active (Sync Queue)' : 'Enable Auto-Read SMS/Alerts'}
+                </span>
+              </button>
+            )}
+
             <button
               onClick={() => setShowAndroidModal(true)}
               className="flex items-center space-x-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-semibold transition"
             >
               <Smartphone className="h-4 w-4 text-emerald-400" />
-              <span>Android Bridge</span>
+              <span>Automation Setup</span>
             </button>
           </div>
         </div>

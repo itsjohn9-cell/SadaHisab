@@ -107,8 +107,8 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 my-8 animate-in fade-in zoom-in-95">
+    <div className="sada-modal-overlay">
+      <div className="sada-modal-card bg-slate-900 border border-slate-800 rounded-2xl max-w-lg p-5 sm:p-6 shadow-2xl space-y-4">
         
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
@@ -130,7 +130,6 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
           </label>
           <textarea
             rows={3}
-            autoFocus
             placeholder="e.g. Your ADCB Cr.Card was used for AED 365.87 at Lulu on 04/11/2026..."
             value={text}
             onChange={(e) => {

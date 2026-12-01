@@ -96,8 +96,8 @@ export const PrivacyRevealModal: React.FC<PrivacyRevealModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 select-none animate-in fade-in">
-      <div className={`max-w-xs w-full bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl space-y-5 text-center relative ${
+    <div className="sada-modal-overlay select-none">
+      <div className={`sada-modal-card max-w-xs bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl space-y-5 text-center relative ${
         isShaking ? 'animate-bounce' : ''
       }`}>
         {/* Close Button */}

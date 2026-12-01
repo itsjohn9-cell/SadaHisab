@@ -896,8 +896,8 @@ export const LoansLedgerView: React.FC = () => {
 
       {/* Record Repayment Modal */}
       {repayingLoan && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+        <div className="sada-modal-overlay">
+          <div className="sada-modal-card bg-white rounded-2xl max-w-md p-6 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                 <HandCoins className="w-5 h-5 text-emerald-600" />
@@ -974,8 +974,8 @@ export const LoansLedgerView: React.FC = () => {
 
       {/* Add New Loan Modal */}
       {isNewLoanOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
+        <div className="sada-modal-overlay">
+          <div className="sada-modal-card bg-white rounded-2xl max-w-lg p-6 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                 <Plus className="w-5 h-5 text-amber-500" />

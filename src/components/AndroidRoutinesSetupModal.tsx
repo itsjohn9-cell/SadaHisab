@@ -50,8 +50,8 @@ export const AndroidRoutinesSetupModal: React.FC<AndroidRoutinesSetupModalProps>
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-5 my-8 animate-in fade-in zoom-in-95">
+    <div className="sada-modal-overlay">
+      <div className="sada-modal-card bg-slate-900 border border-slate-800 rounded-3xl max-w-2xl p-5 sm:p-6 shadow-2xl space-y-5">
         
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-800 pb-4">

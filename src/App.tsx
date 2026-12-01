@@ -158,6 +158,12 @@ export const App: React.FC = () => {
       }
     })();
 
+    const unsubNativeNotif = platformBridge.subscribeNativeNotifications(text => {
+      setPastedClipboardText(text);
+      setActiveTab('magic-inbox');
+      showToast('Auto-captured bank notification in Magic Inbox!');
+    });
+
     const handleShortcutAction = (e: any) => {
       const act = e.detail?.action;
       if (act === 'paste') setIsQuickPasteOpen(true);
@@ -168,6 +174,7 @@ export const App: React.FC = () => {
     window.addEventListener('sadacash-shortcut-action', handleShortcutAction);
     return () => {
       if (stopBridge) stopBridge();
+      unsubNativeNotif();
       window.removeEventListener('sadacash-shortcut-action', handleShortcutAction);
     };
   }, []);
@@ -207,6 +214,10 @@ export const App: React.FC = () => {
       console.error('Error refreshing local database:', err);
     }
   }, []);
+
+  useEffect(() => {
+    refreshAllData();
+  }, [activeTab, refreshAllData]);
 
   useEffect(() => {
     async function init() {
@@ -321,6 +332,12 @@ export const App: React.FC = () => {
           onUnlock={() => {
             setIsLocked(false);
             lastActivityRef.current = Date.now();
+            const pending = platformBridge.consumePendingBankNotifications();
+            if (pending.length > 0) {
+              setPastedClipboardText(pending.map(p => p.text).join('\n'));
+              setActiveTab('magic-inbox');
+              showToast(`Loaded ${pending.length} captured bank notification(s).`);
+            }
           }}
           onSaveSecuritySettings={async updated => {
             await saveSecuritySettings(updated);

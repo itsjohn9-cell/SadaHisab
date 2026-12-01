@@ -498,8 +498,8 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
 
       {/* Add Roster Item Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl">
+        <div className="sada-modal-overlay">
+          <div className="sada-modal-card bg-slate-900 border border-slate-800 rounded-2xl max-w-md p-6 shadow-2xl">
             <h3 className="text-base font-bold text-white mb-4 flex items-center space-x-2">
               <PlusCircle className="h-5 w-5 text-cyan-400" />
               <span>Create Recurring Roster Template</span>

@@ -426,6 +426,51 @@ class PlatformBridgeService {
       b => b.isWhitelisted && b.packageName.toLowerCase() === pkgName.toLowerCase()
     );
   }
+
+  // 9. Native Android NotificationListenerService Controls (Auto-Read Bank SMS / Alerts)
+  public hasNotificationAccess(): boolean {
+    try {
+      const bridge = (window as any)?.SadaNativeSecurity;
+      if (bridge && typeof bridge.hasNotificationListenerPermission === 'function') {
+        return Boolean(bridge.hasNotificationListenerPermission());
+      }
+    } catch {}
+    return false;
+  }
+
+  public openNotificationAccessSettings(): boolean {
+    try {
+      const bridge = (window as any)?.SadaNativeSecurity;
+      if (bridge && typeof bridge.openNotificationListenerSettings === 'function') {
+        bridge.openNotificationListenerSettings();
+        return true;
+      }
+    } catch {}
+    return false;
+  }
+
+  public consumePendingBankNotifications(): Array<{ packageName: string; text: string; timestamp: number }> {
+    try {
+      const bridge = (window as any)?.SadaNativeSecurity;
+      if (bridge && typeof bridge.consumePendingNotifications === 'function') {
+        const raw = bridge.consumePendingNotifications();
+        const parsed = JSON.parse(raw || '[]');
+        return Array.isArray(parsed) ? parsed : [];
+      }
+    } catch {}
+    return [];
+  }
+
+  public subscribeNativeNotifications(onText: (text: string) => void): () => void {
+    const handler = (e: any) => {
+      const text = e?.detail?.text;
+      if (typeof text === 'string' && text.trim()) {
+        onText(text);
+      }
+    };
+    window.addEventListener('sadacash-native-notification', handler);
+    return () => window.removeEventListener('sadacash-native-notification', handler);
+  }
 }
 
 export const platformBridge = new PlatformBridgeService();

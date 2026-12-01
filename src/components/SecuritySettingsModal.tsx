@@ -198,8 +198,8 @@ export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
   const hasExistingPin = !!securitySettings.pinHash;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] overflow-y-auto">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 shadow-2xl space-y-5 my-auto">
+    <div className="sada-modal-overlay">
+      <div className="sada-modal-card bg-slate-900 border border-slate-800 rounded-3xl max-w-md p-5 sm:p-6 shadow-2xl space-y-5">
         
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">

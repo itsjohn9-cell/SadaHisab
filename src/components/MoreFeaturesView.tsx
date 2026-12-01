@@ -12,7 +12,8 @@ import {
   Sliders,
   AlertCircle,
   Power,
-  ChevronRight
+  ChevronRight,
+  BellRing
 } from 'lucide-react';
 import {
   FeatureRegistryState,
@@ -20,6 +21,7 @@ import {
   OptionalFeatureKey,
   getUnusedEnabledFeatures
 } from '../services/featureFlags';
+import { platformBridge } from '../services/platformBridge';
 import { NavTabType } from './Navbar';
 
 interface MoreFeaturesViewProps {
@@ -41,6 +43,7 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({
 
   const featureActionMap: Record<OptionalFeatureKey, { icon: React.ReactNode; tab?: NavTabType }> = {
     sms_paste: { icon: <ClipboardPaste className="h-5 w-5 text-emerald-400" /> },
+    magic_inbox: { icon: <BellRing className="h-5 w-5 text-emerald-400" />, tab: 'magic-inbox' },
     bill_scanner: { icon: <ScanLine className="h-5 w-5 text-teal-400" /> },
     voice_logger: { icon: <Mic className="h-5 w-5 text-rose-400" /> },
     coordinators: { icon: <Users className="h-5 w-5 text-cyan-400" />, tab: 'coordinators' },
@@ -53,14 +56,41 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({
   };
 
   const enabledFeatures = OPTIONAL_FEATURES.filter(f => featureState[f.key]?.enabled);
+  const isNativeAndroid = platformBridge.isNative() && platformBridge.getPlatformName() === 'android';
+  const hasNotifAccess = platformBridge.hasNotificationAccess();
 
   return (
     <div className="space-y-6">
-      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5">
-        <h3 className="text-lg font-bold text-white">More Tools & Feature Settings</h3>
-        <p className="text-xs text-slate-400 mt-1">
-          Advanced tools are tucked away here so Home stays simple. Turn off anything you don&apos;t use.
-        </p>
+      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h3 className="text-lg font-bold text-white">More Tools &amp; Auto-Read Settings</h3>
+          <p className="text-xs text-slate-400 mt-1">
+            Turn off any tool you don&apos;t use, or enable Android Notification Listener to auto-capture bank alerts &amp; SMS (OTPs blocked).
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => onLaunchFeature('magic_inbox', 'magic-inbox')}
+            className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition flex items-center space-x-1.5"
+          >
+            <BellRing className="h-4 w-4" />
+            <span>Open Auto-SMS &amp; Inbox</span>
+          </button>
+          {isNativeAndroid && (
+            <button
+              type="button"
+              onClick={() => platformBridge.openNotificationAccessSettings()}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition ${
+                hasNotifAccess
+                  ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/60'
+                  : 'bg-amber-600 hover:bg-amber-500 text-white border-amber-500'
+              }`}
+            >
+              {hasNotifAccess ? 'Notification Auto-Read: ON' : 'Grant Notification Access'}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* 30-Day Unused Feature Nudge */}

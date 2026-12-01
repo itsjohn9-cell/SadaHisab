@@ -249,8 +249,8 @@ export const SponsorshipView: React.FC<SponsorshipViewProps> = ({
 
       {/* Add Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4">
+        <div className="sada-modal-overlay">
+          <div className="sada-modal-card bg-slate-900 border border-slate-800 rounded-2xl p-6 max-w-md shadow-2xl space-y-4">
             <h3 className="text-lg font-bold text-white">Add Recurring Sponsorship</h3>
             <form onSubmit={handleAddSponsorship} className="space-y-3">
               <div>

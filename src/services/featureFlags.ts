@@ -1,5 +1,6 @@
 export type OptionalFeatureKey =
   | 'sms_paste'
+  | 'magic_inbox'
   | 'bill_scanner'
   | 'voice_logger'
   | 'coordinators'
@@ -33,6 +34,12 @@ export const OPTIONAL_FEATURES: FeatureMeta[] = [
     key: 'sms_paste',
     label: 'SMS / Receipt Paste',
     description: 'Paste bank SMS or receipt text to auto-fill transactions (blocks OTPs).',
+    defaultEnabled: true
+  },
+  {
+    key: 'magic_inbox',
+    label: 'Auto Bank SMS & Notification Inbox',
+    description: 'Auto-read Android banking notifications & bulk SMS alerts (OTP firewall active).',
     defaultEnabled: true
   },
   {
