@@ -9,10 +9,13 @@ import {
   Lock,
   Eye,
   EyeOff,
-  RefreshCw
+  RefreshCw,
+  Sun,
+  Moon
 } from 'lucide-react';
 import { DisplayCurrency } from '../types';
 import { SadaLogo } from './SadaLogo';
+import { AppThemeMode, getAppTheme, toggleAppTheme } from '../services/themeService';
 
 export type NavTabType =
   | 'dashboard'
@@ -66,6 +69,22 @@ export const Navbar: React.FC<NavbarProps> = ({
   sheetOutboxCount = 0,
   onSyncSheetNow
 }) => {
+  const [themeMode, setThemeMode] = React.useState<AppThemeMode>(() => getAppTheme());
+
+  React.useEffect(() => {
+    const onThemeChange = (e: Event) => {
+      const detail = (e as CustomEvent<AppThemeMode>).detail;
+      if (detail) setThemeMode(detail);
+    };
+    window.addEventListener('sada-theme-change', onThemeChange);
+    return () => window.removeEventListener('sada-theme-change', onThemeChange);
+  }, []);
+
+  const handleToggleTheme = () => {
+    const next = toggleAppTheme();
+    setThemeMode(next);
+  };
+
   const isMoreSubTab = [
     'more',
     'magic-inbox',
@@ -123,7 +142,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <>
-    <header className="sticky top-0 z-40 w-full max-w-full overflow-x-clip bg-slate-900/95 backdrop-blur-md border-b border-slate-800 safe-top">
+    <header className="sticky top-0 z-40 w-full max-w-full overflow-x-clip bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 safe-top transition-colors">
       <div className="max-w-7xl mx-auto pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] sm:px-6 lg:px-8">
         <div className="flex items-center justify-between min-h-[3.5rem] sm:h-16 py-1.5 gap-1.5 min-w-0">
           {/* Brand */}
@@ -134,25 +153,25 @@ export const Navbar: React.FC<NavbarProps> = ({
             <SadaLogo size={36} className="shrink-0 shadow-lg shadow-emerald-500/20 rounded-xl" />
             <div className="min-w-0">
               <div className="flex items-center space-x-1.5 min-w-0">
-                <span className="font-extrabold text-sm sm:text-base text-white tracking-tight truncate">Sada Hisab</span>
-                <span className="text-[9px] px-1.5 py-0.5 rounded-full font-mono font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
-                  v2
+                <span className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white tracking-tight truncate">Sada Hisab</span>
+                <span className="text-[9px] px-1.5 py-0.5 rounded-full font-mono font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 shrink-0">
+                  v2.1
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400 hidden md:block">Smart Multi-Currency Ledger</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 hidden md:block">Smart Multi-Currency Ledger</p>
             </div>
           </div>
 
           {/* Clean 5-Tab Desktop Nav */}
-          <nav className="hidden lg:flex items-center space-x-1 bg-slate-950/70 p-1 rounded-xl border border-slate-800">
+          <nav className="hidden lg:flex items-center space-x-1 bg-slate-100 dark:bg-slate-950/70 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
             {navItems.map(item => (
               <button
                 key={item.id}
                 onClick={() => setActiveTab(item.id)}
                 className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                   item.active
-                    ? 'bg-slate-800 text-emerald-400 shadow-sm border border-slate-700'
-                    : 'text-slate-300 hover:text-white hover:bg-slate-800/50'
+                    ? 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-400 shadow-sm border border-slate-200 dark:border-slate-700'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-800/50'
                 }`}
               >
                 {item.icon}
@@ -248,8 +267,18 @@ export const Navbar: React.FC<NavbarProps> = ({
 
             <button
               type="button"
+              onClick={handleToggleTheme}
+              className="p-1.5 sm:p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition"
+              title={themeMode === 'dark' ? 'Switch to Banking Light Mode' : 'Switch to Executive Dark Mode'}
+              aria-label="Toggle Light or Dark Theme"
+            >
+              {themeMode === 'dark' ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-slate-700" />}
+            </button>
+
+            <button
+              type="button"
               onClick={onOpenSecurityModal}
-              className="p-1.5 sm:p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition"
+              className="p-1.5 sm:p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition"
               title="App Lock & Security"
             >
               <Lock className="h-4 w-4" />
@@ -269,10 +298,10 @@ export const Navbar: React.FC<NavbarProps> = ({
       </div>
     </header>
 
-    {/* v2.0 Fixed Mobile Bottom Banking Dock */}
+    {/* v2.1 Fixed Mobile Bottom Banking Dock */}
     <nav
       data-mobile-nav="true"
-      className="fixed bottom-0 inset-x-0 z-40 lg:hidden bg-slate-950/95 backdrop-blur-xl border-t border-slate-800/80 pb-[max(0.35rem,env(safe-area-inset-bottom,0px))] pt-1 px-2"
+      className="fixed bottom-0 inset-x-0 z-40 lg:hidden bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl border-t border-slate-200 dark:border-slate-800/80 pb-[max(0.35rem,env(safe-area-inset-bottom,0px))] pt-1 px-2 shadow-[0_-4px_20px_rgba(15,23,42,0.06)] dark:shadow-none"
     >
       <div className="grid grid-cols-5 gap-1 text-[10px]">
         {navItems.map(item => (
@@ -282,8 +311,8 @@ export const Navbar: React.FC<NavbarProps> = ({
             onClick={() => setActiveTab(item.id)}
             className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-xl font-semibold transition min-w-0 relative ${
               item.active
-                ? 'bg-emerald-500/15 text-emerald-400'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
           >
             <div className="relative">

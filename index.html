@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
@@ -15,7 +15,7 @@
     <meta name="apple-mobile-web-app-title" content="Sada Cash" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="theme-color" content="#090d16" />
+    <meta name="theme-color" content="#F6F8FB" id="meta-theme-color" />
     <meta name="description" content="Local-first Multi-Currency Cash Management, Sponsorships & Annual Khums Accounting" />
     <link rel="manifest" href="/manifest.json" />
     <script src="https://sync.35.209.1.82.nip.io/sada-sync-sdk.js" defer></script>
@@ -30,9 +30,26 @@
     <!-- Inter Font -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('sada_hisab_theme_v1') || 'light';
+          var root = document.documentElement;
+          if (t === 'dark') {
+            root.classList.add('dark');
+            root.classList.remove('light');
+            var m = document.getElementById('meta-theme-color');
+            if (m) m.setAttribute('content', '#090d16');
+          } else {
+            root.classList.remove('dark');
+            root.classList.add('light');
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-slate-950 text-slate-100 antialiased selection:bg-emerald-500 selection:text-white min-h-screen">
+  <body class="bg-[#F6F8FB] text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased selection:bg-emerald-500 selection:text-white min-h-screen transition-colors duration-200">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

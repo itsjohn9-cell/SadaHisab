@@ -16,8 +16,11 @@ import {
   BellRing,
   CreditCard,
   FolderTree,
-  Scale
+  Scale,
+  Sun,
+  Moon
 } from 'lucide-react';
+import { AppThemeMode, applyAppTheme, getAppTheme } from '../services/themeService';
 import { Account, Transaction } from '../types';
 import { db } from '../db/db';
 import { CardRegistryModal } from './CardRegistryModal';
@@ -76,6 +79,16 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [cardCount, setCardCount] = useState<number>(0);
+  const [themeMode, setThemeMode] = useState<AppThemeMode>(() => getAppTheme());
+
+  useEffect(() => {
+    const onThemeChange = (e: Event) => {
+      const detail = (e as CustomEvent<AppThemeMode>).detail;
+      if (detail) setThemeMode(detail);
+    };
+    window.addEventListener('sada-theme-change', onThemeChange);
+    return () => window.removeEventListener('sada-theme-change', onThemeChange);
+  }, []);
 
   useEffect(() => {
     db.accounts.toArray().then(setAccounts);
@@ -85,14 +98,40 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm dark:shadow-none">
         <div>
-          <h3 className="text-lg font-bold text-white">More Tools &amp; Auto-Read Settings</h3>
-          <p className="text-xs text-slate-400 mt-1">
-            Turn off any tool you don&apos;t use, or enable Android Notification Listener to auto-capture bank alerts &amp; SMS (OTPs blocked).
+          <h3 className="text-lg font-bold text-slate-900 dark:text-white">More Tools, Theme &amp; Auto-Read Settings</h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Switch between Banking Light and Executive Dark themes, disable unused tools, or manage Android auto-capture.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="inline-flex items-center bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => { applyAppTheme('light'); setThemeMode('light'); }}
+              className={`px-2.5 py-1.5 rounded-lg flex items-center space-x-1 transition ${
+                themeMode === 'light'
+                  ? 'bg-white text-emerald-700 shadow-sm border border-slate-200'
+                  : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              <Sun className="h-3.5 w-3.5" />
+              <span>Light</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { applyAppTheme('dark'); setThemeMode('dark'); }}
+              className={`px-2.5 py-1.5 rounded-lg flex items-center space-x-1 transition ${
+                themeMode === 'dark'
+                  ? 'bg-slate-800 text-amber-300 shadow-sm border border-slate-700'
+                  : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              <Moon className="h-3.5 w-3.5" />
+              <span>Dark</span>
+            </button>
+          </div>
           <button
             type="button"
             onClick={() => setIsManagementOpen(true)}
