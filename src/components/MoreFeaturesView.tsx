@@ -15,7 +15,8 @@ import {
   ChevronRight,
   BellRing,
   CreditCard,
-  FolderTree
+  FolderTree,
+  Scale
 } from 'lucide-react';
 import { Account, Transaction } from '../types';
 import { db } from '../db/db';
@@ -50,6 +51,9 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({
   const unusedOver30Days = getUnusedEnabledFeatures(featureState);
 
   const featureActionMap: Record<OptionalFeatureKey, { icon: React.ReactNode; tab?: NavTabType }> = {
+    khums: { icon: <Scale className="h-5 w-5 text-purple-400" />, tab: 'khums' },
+    sponsorships: { icon: <Users className="h-5 w-5 text-pink-400" />, tab: 'sponsorships' },
+    kemati: { icon: <ShieldCheck className="h-5 w-5 text-emerald-300" />, tab: 'dashboard' },
     sms_paste: { icon: <ClipboardPaste className="h-5 w-5 text-emerald-400" /> },
     magic_inbox: { icon: <BellRing className="h-5 w-5 text-emerald-400" />, tab: 'magic-inbox' },
     bill_scanner: { icon: <ScanLine className="h-5 w-5 text-teal-400" /> },

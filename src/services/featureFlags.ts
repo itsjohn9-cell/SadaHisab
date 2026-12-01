@@ -1,4 +1,7 @@
 export type OptionalFeatureKey =
+  | 'khums'
+  | 'sponsorships'
+  | 'kemati'
   | 'sms_paste'
   | 'magic_inbox'
   | 'bill_scanner'
@@ -31,9 +34,27 @@ const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
 export const OPTIONAL_FEATURES: FeatureMeta[] = [
   {
+    key: 'khums',
+    label: 'Khums Calculator & Tracker',
+    description: 'Annual Khums cycle snapshots, asset/liability base, and payment tracking.',
+    defaultEnabled: true
+  },
+  {
+    key: 'sponsorships',
+    label: 'Sponsorships & Monthly Welfare',
+    description: 'Recurring student & family sponsorships with coordinator auto-splitting.',
+    defaultEnabled: true
+  },
+  {
+    key: 'kemati',
+    label: 'Kemati / Committee Savings',
+    description: 'Track monthly committee payouts and locked savings.',
+    defaultEnabled: true
+  },
+  {
     key: 'sms_paste',
-    label: 'SMS / Receipt Paste',
-    description: 'Paste bank SMS or receipt text to auto-fill transactions (blocks OTPs).',
+    label: 'Smart Text / SMS Paste',
+    description: 'Type or paste 1 or multiple expenses/bank SMS to auto-fill transactions.',
     defaultEnabled: true
   },
   {
@@ -45,14 +66,14 @@ export const OPTIONAL_FEATURES: FeatureMeta[] = [
   {
     key: 'bill_scanner',
     label: 'Bill & PDF Scanner (OCR)',
-    description: 'Scan paper receipts or PDF bank statements on-device.',
-    defaultEnabled: false
+    description: 'Scan paper receipts, screenshots, or PDF bank statements on-device.',
+    defaultEnabled: true
   },
   {
     key: 'voice_logger',
     label: 'Voice Note Logger',
     description: 'Speak expenses hands-free instead of typing.',
-    defaultEnabled: false
+    defaultEnabled: true
   },
   {
     key: 'coordinators',

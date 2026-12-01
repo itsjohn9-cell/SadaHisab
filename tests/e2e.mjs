@@ -33,6 +33,13 @@ async function main() {
       await page.waitForTimeout(400);
     }
 
+    // Handle v2.0 Onboarding Wizard on brand-new browser context
+    const ownerProfileBtn = page.locator('button:has-text("Load Full Owner Ledger")');
+    if (await ownerProfileBtn.isVisible({ timeout: 1500 }).catch(() => false)) {
+      await ownerProfileBtn.click();
+      await page.waitForTimeout(600);
+    }
+
     // 1. Direct Google Sheet link on Dashboard
     await page.locator('a:has-text("Google Sheet")').first().waitFor({ timeout: 3000 });
 

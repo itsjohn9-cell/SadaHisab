@@ -86,3 +86,51 @@ html, body {
   }
 }
 
+/* v2.0 Mobile Bottom-Sheet Drawer (centered modal on desktop) */
+.sada-sheet-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background-color: rgba(2, 6, 23, 0.82);
+  backdrop-filter: blur(6px);
+  padding: 0;
+}
+.sada-sheet-card {
+  width: 100%;
+  max-height: calc(100dvh - 1rem);
+  overflow-y: auto;
+  border-top-left-radius: 1.5rem;
+  border-top-right-radius: 1.5rem;
+  padding-bottom: max(1.25rem, env(safe-area-inset-bottom, 0px));
+}
+@media (min-width: 640px) {
+  .sada-sheet-overlay {
+    align-items: center;
+    padding: 1rem;
+  }
+  .sada-sheet-card {
+    border-radius: 1.5rem;
+    max-height: calc(100dvh - 2rem);
+  }
+}
+
+/* Smooth horizontal card carousel */
+.sada-carousel {
+  display: flex;
+  gap: 0.75rem;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.sada-carousel::-webkit-scrollbar {
+  display: none;
+}
+.sada-carousel-item {
+  scroll-snap-align: start;
+  flex: 0 0 auto;
+}
+

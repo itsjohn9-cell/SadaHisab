@@ -726,6 +726,69 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       )}
 
+      {/* v2.0 ADCB-Style Swipeable Accounts & Cards Carousel */}
+      {accounts.length > 0 && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between px-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Active Cards &amp; Accounts
+            </span>
+            <button
+              type="button"
+              onClick={() => setOverviewTab('ACCOUNTS')}
+              className="text-[11px] font-semibold text-emerald-400 hover:text-emerald-300"
+            >
+              See All ({accounts.length}) &rarr;
+            </button>
+          </div>
+          <div className="sada-carousel pb-1">
+            {accounts
+              .filter(a => !a.isCustodial && (Math.abs(a.currentBalance || 0) >= 0.005 || a.type === 'CREDIT_CARD'))
+              .slice(0, 12)
+              .map(acc => {
+                const isCard = acc.type === 'CREDIT_CARD';
+                const linked = cardMappings.find(c => c.accountId === acc.id);
+                return (
+                  <div
+                    key={acc.id}
+                    onClick={() => setAuditAccountId(acc.id)}
+                    className={`sada-carousel-item w-56 rounded-2xl p-4 border cursor-pointer transition hover:scale-[1.01] ${
+                      isCard
+                        ? 'bg-gradient-to-br from-slate-900 via-rose-950/30 to-slate-950 border-rose-800/50'
+                        : 'bg-gradient-to-br from-slate-900 via-emerald-950/30 to-slate-950 border-emerald-800/40'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-950/80 text-slate-300 border border-slate-800">
+                        {isCard ? 'CARD' : acc.type.replace('_', ' ')}
+                      </span>
+                      <span className="text-[10px] font-mono font-bold text-slate-400">
+                        {linked?.last4 ? `*${linked.last4}` : acc.currency}
+                      </span>
+                    </div>
+                    <div className="mt-3 text-xs font-semibold text-slate-200 truncate">{acc.name}</div>
+                    <div className="mt-1 text-lg font-black font-mono text-white tracking-tight">
+                      {formatCurrencyMasked(acc.currentBalance || 0, acc.currency, isPrivacyMasked)}
+                    </div>
+                    <div className="mt-2 pt-2 border-t border-slate-800/60 flex items-center justify-between text-[10px] text-slate-400">
+                      <span>Tap to Audit</span>
+                      <span
+                        onClick={e => {
+                          e.stopPropagation();
+                          onQuickAccountEdit(acc.id);
+                        }}
+                        className="text-emerald-400 font-bold hover:underline"
+                      >
+                        + Edit
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+        </div>
+      )}
+
       {/* Top 4 Clean KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-lg">

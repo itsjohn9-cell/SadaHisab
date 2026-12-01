@@ -135,7 +135,8 @@ export const GoogleSheetSyncModal: React.FC<GoogleSheetSyncModalProps> = ({
         </div>
 
         {/* Navigation Sub-Tabs */}
-        <div className="flex items-center space-x-2 border-b border-slate-800 pb-2 text-xs font-semibold">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2 text-xs font-semibold">
+          <div className="flex items-center space-x-2">
           <button
             onClick={() => setActiveTab('sync')}
             className={`px-3 py-1.5 rounded-xl transition ${
@@ -166,6 +167,16 @@ export const GoogleSheetSyncModal: React.FC<GoogleSheetSyncModalProps> = ({
           >
             📑 Organized 5-Tab Schema
           </button>
+          </div>
+          <a
+            href="https://sheets.new"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-xl bg-emerald-950/70 hover:bg-emerald-900 text-emerald-300 border border-emerald-700/60 text-[11px] font-bold transition"
+          >
+            <ExternalLink className="h-3 w-3" />
+            <span>Create New Sheet</span>
+          </a>
         </div>
 
         {/* Tab 1: Live Sync */}

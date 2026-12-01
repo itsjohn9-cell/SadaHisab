@@ -42,6 +42,7 @@ export const AED_CARDS_TYPE_PATCH_KEY = 'aed_cards_type_patch_2026_12_01_v1';
 export const CC_BALANCES_SYNC_DEC_2026_KEY = 'cc_balances_sync_2026_12_02_v2';
 export const AUDIT_DEC_2026_V3_KEY = 'audit_dec_2026_v4';
 export const REMOVE_ADCB_365_SAMPLE_KEY = 'remove_adcb_365_87_sample_2026_12_02_v1';
+export const PUBLIC_ONBOARDING_COMPLETED_KEY = 'v2_onboarding_completed';
 
 export interface AppSetting {
   key: string;
@@ -445,9 +446,71 @@ export async function adjustAccountBalance(params: {
   };
 }
 
+export async function completePublicOnboarding(options: {
+  mode: 'OWNER_BASELINE' | 'UAE_STARTER' | 'PK_STARTER' | 'GLOBAL_STARTER' | 'BLANK';
+  primaryCurrency?: string;
+}): Promise<void> {
+  const nowIso = new Date().toISOString();
+  if (options.mode === 'OWNER_BASELINE') {
+    await resetToSheetBaseline(true);
+    await db.app_settings.put({ key: PUBLIC_ONBOARDING_COMPLETED_KEY, value: 'owner_profile' });
+    return;
+  }
+
+  const fxCount = await db.fx_rates.count();
+  if (fxCount === 0) await db.fx_rates.bulkAdd(DEFAULT_FX_RATES);
+  const rulesCount = await db.merchant_rules.count();
+  if (rulesCount === 0) await db.merchant_rules.bulkAdd(DEFAULT_MERCHANT_RULES);
+
+  const starterAccounts: Account[] =
+    options.mode === 'UAE_STARTER'
+      ? [
+          { id: 'starter-bank-aed', name: 'Main Bank (AED)', type: 'BANK', currency: 'AED', initialBalance: 0, currentBalance: 0, isCustodial: false, isKhumsExempt: false, country: 'AE', updatedAt: nowIso },
+          { id: 'starter-cash-aed', name: 'Cash in Wallet', type: 'CASH', currency: 'AED', initialBalance: 0, currentBalance: 0, isCustodial: false, isKhumsExempt: false, country: 'AE', updatedAt: nowIso },
+          { id: 'starter-cc-aed', name: 'Credit Card (AED)', type: 'CREDIT_CARD', currency: 'AED', initialBalance: 0, currentBalance: 0, isCustodial: false, isKhumsExempt: true, country: 'AE', updatedAt: nowIso }
+        ]
+      : options.mode === 'PK_STARTER'
+      ? [
+          { id: 'starter-bank-pkr', name: 'Main Bank (PKR)', type: 'BANK', currency: 'PKR', initialBalance: 0, currentBalance: 0, isCustodial: false, isKhumsExempt: false, country: 'PK', updatedAt: nowIso },
+          { id: 'starter-wallet-pkr', name: 'Easypaisa / NayaPay', type: 'DIGITAL_WALLET', currency: 'PKR', initialBalance: 0, currentBalance: 0, isCustodial: false, isKhumsExempt: false, country: 'PK', updatedAt: nowIso },
+          { id: 'starter-cash-pkr', name: 'Cash in Wallet', type: 'CASH', currency: 'PKR', initialBalance: 0, currentBalance: 0, isCustodial: false, isKhumsExempt: false, country: 'PK', updatedAt: nowIso }
+        ]
+      : options.mode === 'GLOBAL_STARTER'
+      ? [
+          { id: 'starter-bank-usd', name: 'Main Bank (USD)', type: 'BANK', currency: options.primaryCurrency || 'USD', initialBalance: 0, currentBalance: 0, isCustodial: false, isKhumsExempt: false, country: 'INTL', updatedAt: nowIso },
+          { id: 'starter-cash-usd', name: 'Cash in Wallet', type: 'CASH', currency: options.primaryCurrency || 'USD', initialBalance: 0, currentBalance: 0, isCustodial: false, isKhumsExempt: false, country: 'INTL', updatedAt: nowIso }
+        ]
+      : [];
+
+  if (starterAccounts.length > 0) {
+    await db.accounts.bulkPut(starterAccounts);
+  }
+
+  await db.app_settings.bulkPut([
+    { key: SHEET_BASELINE_MIGRATION_KEY, value: nowIso },
+    { key: PUBLIC_ONBOARDING_COMPLETED_KEY, value: options.mode.toLowerCase() }
+  ]);
+}
+
 // Seed initial default accounts, FX rates, historical snapshots, merchant rules, roster items and loans
-export async function initializeDatabase() {
+export async function initializeDatabase(): Promise<{ needsOnboarding: boolean }> {
   const migrationDone = await db.app_settings.get(SHEET_BASELINE_MIGRATION_KEY);
+  const onboardingDone = await db.app_settings.get(PUBLIC_ONBOARDING_COMPLETED_KEY);
+  const accountCount = await db.accounts.count();
+
+  // Brand-new public user: keep DB clean of personal data & trigger Onboarding Wizard
+  if (!migrationDone && !onboardingDone && accountCount === 0) {
+    const fxCount = await db.fx_rates.count();
+    if (fxCount === 0) await db.fx_rates.bulkAdd(DEFAULT_FX_RATES);
+    const rulesCount = await db.merchant_rules.count();
+    if (rulesCount === 0) await db.merchant_rules.bulkAdd(DEFAULT_MERCHANT_RULES);
+    return { needsOnboarding: true };
+  }
+
+  if (!onboardingDone && (migrationDone || accountCount > 0)) {
+    await db.app_settings.put({ key: PUBLIC_ONBOARDING_COMPLETED_KEY, value: 'existing_user' });
+  }
+
   if (!migrationDone) {
     await resetToSheetBaseline(true);
   } else {
@@ -734,6 +797,7 @@ export async function initializeDatabase() {
   }
 
   await syncKhumsRolloverIfNeeded();
+  return { needsOnboarding: false };
 }
 
 // Security: Increment Blocked OTPs Protected Counter

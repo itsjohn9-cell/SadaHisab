@@ -48,6 +48,7 @@ import { TransactionModal } from './components/TransactionModal';
 import { MagicInboxView } from './components/MagicInboxView';
 import { QuickPasteModal } from './components/QuickPasteModal';
 import { AppLockScreen } from './components/AppLockScreen';
+import { OnboardingWizardModal } from './components/OnboardingWizardModal';
 import { PrivacyRevealModal } from './components/PrivacyRevealModal';
 import { SecuritySettingsModal } from './components/SecuritySettingsModal';
 import { BackupReminderBanner } from './components/BackupReminderBanner';
@@ -138,6 +139,7 @@ export const App: React.FC = () => {
   // 2-Way Sheet Sync Badge State
   const [sheetSyncStatus, setSheetSyncStatus] = useState<'IDLE' | 'SYNCING' | 'SUCCESS' | 'ERROR'>(() => getGoogleSheetConfig().syncStatus);
   const [sheetOutboxCount, setSheetOutboxCount] = useState<number>(() => getSheetOutboxCount());
+  const [isOnboardingOpen, setIsOnboardingOpen] = useState<boolean>(false);
 
   // Discreet Privacy Mode (Always masked on launch)
   const [isPrivacyMasked, setIsPrivacyMasked] = useState<boolean>(true);
@@ -283,13 +285,16 @@ export const App: React.FC = () => {
   useEffect(() => {
     async function init() {
       setIsLoading(true);
-      await initializeDatabase();
+      const initRes = await initializeDatabase();
+      if (initRes?.needsOnboarding) {
+        setIsOnboardingOpen(true);
+      }
       await runAutoBackupIfDue();
       await refreshAllData();
       const sec = await getSecuritySettings();
       setSecuritySettings(sec);
       applyNativeScreenshotProtection(Boolean(sec.blockScreenshots));
-      setIsLocked(true);
+      setIsLocked(!initRes?.needsOnboarding);
       setIsLoading(false);
 
       const urlParams = new URLSearchParams(window.location.search);
@@ -657,6 +662,17 @@ export const App: React.FC = () => {
         onClose={() => setIsBillScannerOpen(false)}
         accounts={accounts}
         onSuccess={refreshAllData}
+      />
+
+      <OnboardingWizardModal
+        isOpen={isOnboardingOpen}
+        onComplete={async cur => {
+          setPrimaryCurrency(cur);
+          setFeatureState(getFeatureRegistryState());
+          setIsOnboardingOpen(false);
+          await refreshAllData();
+          showToast('Welcome to Sada Hisab v2.0!');
+        }}
       />
 
       <VoiceLoggerModal
