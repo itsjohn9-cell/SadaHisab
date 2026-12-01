@@ -196,12 +196,12 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   {
     "id": "endb-main-aed",
     "name": "ENDB - Main",
-    "type": "BANK",
+    "type": "CREDIT_CARD",
     "currency": "AED",
     "initialBalance": 0.0,
     "currentBalance": 0.0,
     "isCustodial": false,
-    "isKhumsExempt": false,
+    "isKhumsExempt": true,
     "country": "AE",
     "notes": "Synced from Totals Row 15"
   },
@@ -220,24 +220,24 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   {
     "id": "e-islamic-aed",
     "name": "E Islamic- AED",
-    "type": "BANK",
+    "type": "CREDIT_CARD",
     "currency": "AED",
     "initialBalance": 0.0,
     "currentBalance": 0.0,
     "isCustodial": false,
-    "isKhumsExempt": false,
+    "isKhumsExempt": true,
     "country": "AE",
     "notes": "Synced from Totals Row 17"
   },
   {
     "id": "e-islamic-amazon-aed",
     "name": "E Islamic Amazon - AED",
-    "type": "BANK",
+    "type": "CREDIT_CARD",
     "currency": "AED",
     "initialBalance": 0.0,
     "currentBalance": 0.0,
     "isCustodial": false,
-    "isKhumsExempt": false,
+    "isKhumsExempt": true,
     "country": "AE",
     "notes": "Synced from Totals Row 18"
   },
@@ -256,12 +256,12 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   {
     "id": "al-hilal-aed",
     "name": "Al Hilal",
-    "type": "BANK",
+    "type": "CREDIT_CARD",
     "currency": "AED",
     "initialBalance": 0.0,
     "currentBalance": 0.0,
     "isCustodial": false,
-    "isKhumsExempt": false,
+    "isKhumsExempt": true,
     "country": "AE",
     "notes": "Synced from Totals Row 20"
   },

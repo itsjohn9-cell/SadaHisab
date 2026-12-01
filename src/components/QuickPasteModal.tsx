@@ -21,7 +21,7 @@ import {
 } from '../db/db';
 import { applyKhumsPaymentToSnapshot } from '../services/khumsEngine';
 import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
-import { convertToPKR, getSupportedEntryCurrencies } from '../services/fxService';
+import { convertBetweenCurrencies, convertToPKR, getSupportedEntryCurrencies } from '../services/fxService';
 import { formatCurrency } from '../utils/formatters';
 import {
   ShieldAlert,
@@ -76,11 +76,39 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
   const [saveEntryType, setSaveEntryType] = useState<'CARD' | 'BANK' | 'OTHER'>('CARD');
   const [isCardRegistryOpen, setIsCardRegistryOpen] = useState(false);
   const [quickCounterpartyAccountId, setQuickCounterpartyAccountId] = useState('');
+  const [quickDestAmount, setQuickDestAmount] = useState('');
+  const [isQuickDestManual, setIsQuickDestManual] = useState(false);
   const [clipboardHint, setClipboardHint] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lastParsedTextRef = useRef<string>('');
 
   const supportedCurrencies = getSupportedEntryCurrencies();
+
+  useEffect(() => {
+    let cancelled = false;
+    async function syncQuickDest() {
+      if (!parsed || isQuickDestManual) return;
+      const isTransfer = parsed.direction === 'TRANSFER';
+      const isCCPay = parsed.direction === 'CREDIT_CARD_PAYMENT';
+      if (!isTransfer && !isCCPay) return;
+      const dstId = isCCPay ? parsed.inferredAccountId : quickCounterpartyAccountId;
+      const dstAcc = accounts.find(a => a.id === dstId);
+      if (!dstAcc || parsed.amount <= 0) {
+        if (!cancelled) setQuickDestAmount('');
+        return;
+      }
+      if (dstAcc.currency !== parsed.currency) {
+        const conv = await convertBetweenCurrencies(parsed.amount, parsed.currency, dstAcc.currency);
+        if (!cancelled) setQuickDestAmount(String(conv.convertedAmount));
+      } else {
+        if (!cancelled) setQuickDestAmount(String(parsed.amount));
+      }
+    }
+    syncQuickDest();
+    return () => {
+      cancelled = true;
+    };
+  }, [parsed, quickCounterpartyAccountId, accounts, isQuickDestManual]);
 
   const handleParse = useCallback(
     async (val: string) => {
@@ -217,6 +245,11 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
         : isTransfer
         ? quickCounterpartyAccountId || undefined
         : undefined;
+      const parsedQuickDest = parseFloat(quickDestAmount);
+      const destinationAmount =
+        (isTransfer || isCCPay) && destinationAccountId && !isNaN(parsedQuickDest) && parsedQuickDest > 0
+          ? Math.round(parsedQuickDest * 100) / 100
+          : undefined;
 
       const tx: Transaction = {
         id: `quick-sms-${Date.now()}`,
@@ -231,6 +264,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
         merchantOrRecipient: parsed.merchantOrRecipient,
         sourceAccountId,
         destinationAccountId,
+        destinationAmount,
         beneficiaryPhone: parsed.beneficiaryPhone,
         paymentChannel: parsed.paymentChannel,
         fuelDetails: parsed.fuelDetails,
@@ -526,6 +560,46 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                     </div>
                   )}
                 </div>
+
+                {(() => {
+                  const isTransfer = parsed.direction === 'TRANSFER';
+                  const isCCPay = parsed.direction === 'CREDIT_CARD_PAYMENT';
+                  if (!isTransfer && !isCCPay) return null;
+                  const srcAcc = accounts.find(a => a.id === (isCCPay ? quickCounterpartyAccountId : parsed.inferredAccountId));
+                  const dstAcc = accounts.find(a => a.id === (isCCPay ? parsed.inferredAccountId : quickCounterpartyAccountId));
+                  if (!dstAcc || ((srcAcc?.currency || parsed.currency) === dstAcc.currency && parsed.currency === dstAcc.currency)) {
+                    return null;
+                  }
+                  return (
+                    <div className="bg-cyan-950/30 border border-cyan-800/50 rounded-lg p-2.5 space-y-1">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-cyan-200 font-semibold">
+                          Credited in {dstAcc.name} ({dstAcc.currency})
+                        </span>
+                        {isQuickDestManual && (
+                          <button
+                            type="button"
+                            onClick={() => setIsQuickDestManual(false)}
+                            className="text-[10px] text-cyan-300 hover:text-white underline"
+                          >
+                            Reset Auto FX
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="number"
+                        step="any"
+                        value={quickDestAmount}
+                        onChange={e => {
+                          setQuickDestAmount(e.target.value);
+                          setIsQuickDestManual(true);
+                        }}
+                        placeholder={`Amount in ${dstAcc.currency}`}
+                        className="w-full px-2.5 py-1 bg-slate-900 border border-cyan-700/60 rounded-lg text-xs font-mono text-white"
+                      />
+                    </div>
+                  );
+                })()}
 
                 <div>
                   <label className="text-[10px] text-slate-400 block mb-1">Merchant / Payee</label>

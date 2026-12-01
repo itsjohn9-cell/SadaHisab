@@ -38,6 +38,7 @@ export const KHUMS_ROUNDUP_PATCH_KEY = 'khums_roundup_2026_12_01_v3';
 export const CARD_REGISTRY_SEED_KEY = 'card_registry_seed_2026_12_01_v1';
 export const BANK_REGISTRY_SEED_KEY = 'bank_registry_seed_2026_12_01_v1';
 export const ZERO_CC_PENDING_KEY = 'zero_cc_pending_2026_12_01_v1';
+export const AED_CARDS_TYPE_PATCH_KEY = 'aed_cards_type_patch_2026_12_01_v1';
 
 export interface AppSetting {
   key: string;
@@ -550,6 +551,22 @@ export async function initializeDatabase() {
       }
     }
     await db.app_settings.put({ key: ZERO_CC_PENDING_KEY, value: new Date().toISOString() });
+  }
+
+  const aedCardsPatched = await db.app_settings.get(AED_CARDS_TYPE_PATCH_KEY);
+  if (!aedCardsPatched) {
+    const targetIds = ['endb-main-aed', 'e-islamic-aed', 'e-islamic-amazon-aed', 'al-hilal-aed'];
+    for (const id of targetIds) {
+      const existing = await db.accounts.get(id);
+      if (existing && existing.type === 'BANK') {
+        await db.accounts.update(id, {
+          type: 'CREDIT_CARD',
+          isKhumsExempt: true,
+          updatedAt: new Date().toISOString()
+        });
+      }
+    }
+    await db.app_settings.put({ key: AED_CARDS_TYPE_PATCH_KEY, value: new Date().toISOString() });
   }
 
   // Initialize blocked OTP counter & settings

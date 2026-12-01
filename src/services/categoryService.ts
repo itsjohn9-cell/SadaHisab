@@ -9,6 +9,20 @@ import {
 export const CUSTOM_CATEGORIES_KEY = 'custom_categories_v1';
 export const LIQUID_CASH_CONFIG_KEY = 'liquid_cash_config_v1';
 export const MASTER_LISTS_KEY = 'master_lists_v1';
+export const CATEGORY_BUDGETS_KEY = 'category_budgets_v1';
+
+export async function loadCategoryBudgets(): Promise<Record<string, number>> {
+  const row = await db.app_settings.get(CATEGORY_BUDGETS_KEY);
+  if (!row || !row.value || typeof row.value !== 'object') return {};
+  return row.value as Record<string, number>;
+}
+
+export async function saveCategoryBudgets(budgets: Record<string, number>): Promise<void> {
+  await db.app_settings.put({
+    key: CATEGORY_BUDGETS_KEY,
+    value: budgets
+  });
+}
 
 export interface CategorySettings {
   expenseCategories: string[];

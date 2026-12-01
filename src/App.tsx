@@ -35,26 +35,39 @@ import { parseSsoHashOnBoot, getActivePassportSession } from './services/sada-br
 import { DashboardView } from './components/DashboardView';
 import { BillsAndLedgerView } from './components/BillsAndLedgerView';
 import { KhumsView } from './components/KhumsView';
-import { ImportExportView } from './components/ImportExportView';
 import { MoreFeaturesView } from './components/MoreFeaturesView';
 import { QuickActionHubModal, PlusMenuMode } from './components/QuickActionHubModal';
 import { HealerQueueView } from './components/HealerQueueView';
 import { TransactionModal } from './components/TransactionModal';
 import { MagicInboxView } from './components/MagicInboxView';
 import { QuickPasteModal } from './components/QuickPasteModal';
-import { ReconciliationAuditView } from './components/ReconciliationAuditView';
 import { AppLockScreen } from './components/AppLockScreen';
 import { PrivacyRevealModal } from './components/PrivacyRevealModal';
 import { SecuritySettingsModal } from './components/SecuritySettingsModal';
 import { BackupReminderBanner } from './components/BackupReminderBanner';
 import { PlannedRemindersView } from './components/PlannedRemindersView';
-import { AdvancedReportsView } from './components/AdvancedReportsView';
-import { LoansLedgerView } from './components/LoansLedgerView';
 import { BillScannerModal } from './components/BillScannerModal';
 import { VoiceLoggerModal } from './components/VoiceLoggerModal';
-import { CoordinatorManagerView } from './components/CoordinatorManagerView';
-import { NoCodeStudioView } from './components/NoCodeStudioView';
 import { GoogleSheetSyncModal } from './components/GoogleSheetSyncModal';
+
+const ImportExportView = React.lazy(() =>
+  import('./components/ImportExportView').then(m => ({ default: m.ImportExportView }))
+);
+const ReconciliationAuditView = React.lazy(() =>
+  import('./components/ReconciliationAuditView').then(m => ({ default: m.ReconciliationAuditView }))
+);
+const AdvancedReportsView = React.lazy(() =>
+  import('./components/AdvancedReportsView').then(m => ({ default: m.AdvancedReportsView }))
+);
+const LoansLedgerView = React.lazy(() =>
+  import('./components/LoansLedgerView').then(m => ({ default: m.LoansLedgerView }))
+);
+const CoordinatorManagerView = React.lazy(() =>
+  import('./components/CoordinatorManagerView').then(m => ({ default: m.CoordinatorManagerView }))
+);
+const NoCodeStudioView = React.lazy(() =>
+  import('./components/NoCodeStudioView').then(m => ({ default: m.NoCodeStudioView }))
+);
 import { platformBridge } from './services/platformBridge';
 import {
   STAGED_QUEUE_EVENT,
@@ -491,6 +504,13 @@ export const App: React.FC = () => {
           />
         )}
 
+        <React.Suspense
+          fallback={
+            <div className="py-16 text-center text-xs text-slate-400 font-mono">
+              Loading module...
+            </div>
+          }
+        >
         {activeTab === 'backup' && (
           <ImportExportView
             onRefreshData={refreshAllData}
@@ -541,6 +561,7 @@ export const App: React.FC = () => {
         {activeTab === 'studio' && (
           <NoCodeStudioView accounts={accounts} onRefreshData={refreshAllData} />
         )}
+        </React.Suspense>
       </main>
 
       <footer className="border-t border-slate-900 bg-slate-950 py-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] text-center text-xs text-slate-500">

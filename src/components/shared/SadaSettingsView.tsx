@@ -28,6 +28,7 @@ import { SADA_RELAY_URL, bridgeDb } from '../../services/sada-bridge';
 import { db } from '../../db/db';
 import { Account, Transaction } from '../../types';
 import { ManagementCenterModal, ManagementTab } from '../ManagementCenterModal';
+import { exportJSONBackup } from '../../services/excelHealer';
 
 export type SettingsTab = 'general' | 'appearance' | 'security' | 'bridge' | 'vault' | 'management';
 
@@ -569,13 +570,26 @@ export const SadaSettingsView: React.FC<SadaSettingsViewProps> = ({
                 <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      alert('Encrypted JSON Vault export triggered. Your zero-knowledge backup is downloading.');
+                    onClick={async () => {
+                      try {
+                        const json = await exportJSONBackup();
+                        const blob = new Blob([json], { type: 'application/json' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `SadaHisab-Backup-${new Date().toISOString().slice(0, 10)}.json`;
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(url);
+                      } catch (err: any) {
+                        alert(`Backup failed: ${err?.message || 'Unknown error'}`);
+                      }
                     }}
                     className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl border border-border bg-background hover:bg-muted text-xs font-medium text-foreground transition min-h-[44px]"
                   >
                     <Download className="w-4 h-4" />
-                    Export Encrypted Backup
+                    Export Full Backup (.json)
                   </button>
 
                   <button

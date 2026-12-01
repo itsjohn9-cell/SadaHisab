@@ -17,7 +17,9 @@ import {
   DEFAULT_LIQUID_CASH_CONFIG,
   LiquidCashConfig,
   loadLiquidCashConfig,
-  saveLiquidCashConfig
+  saveLiquidCashConfig,
+  loadCategoryBudgets,
+  saveCategoryBudgets
 } from '../services/categoryService';
 import { CardRegistryModal } from './CardRegistryModal';
 import { ManagementCenterModal } from './ManagementCenterModal';
@@ -104,6 +106,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [isManagementCenterOpen, setIsManagementCenterOpen] = useState(false);
   const [overviewTab, setOverviewTab] = useState<'OVERVIEW' | 'ACCOUNTS' | 'SOURCES'>('OVERVIEW');
   const [sourcesPeriod, setSourcesPeriod] = useState<'MONTH' | 'ALL'>('MONTH');
+  const [categoryBudgets, setCategoryBudgets] = useState<Record<string, number>>({});
+  const [editingBudgetCat, setEditingBudgetCat] = useState<string | null>(null);
+  const [budgetInputVal, setBudgetInputVal] = useState<string>('');
+
+  useEffect(() => {
+    loadCategoryBudgets().then(setCategoryBudgets);
+  }, []);
 
   useEffect(() => {
     db.card_mappings.toArray().then(setCardMappings);
@@ -994,13 +1003,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <th className="py-2 pr-2">Category</th>
                       <th className="py-2 px-2 text-right">Count</th>
                       <th className="py-2 px-2 text-right">Amount</th>
+                      <th className="py-2 px-2 text-right">Budget</th>
                       <th className="py-2 pl-2 text-right">Share</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/60">
                     {incomeAndExpenseTables.expenseRows.length === 0 ? (
                       <tr>
-                        <td colSpan={4} className="py-6 text-center text-slate-500">
+                        <td colSpan={5} className="py-6 text-center text-slate-500">
                           No expenses recorded in this period.
                         </td>
                       </tr>
@@ -1010,12 +1020,77 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           incomeAndExpenseTables.totalExpensePKR > 0
                             ? Math.round((r.totalPKR / incomeAndExpenseTables.totalExpensePKR) * 100)
                             : 0;
+                        const budgetPKR = categoryBudgets[r.category] || 0;
+                        const budgetUsedPct = budgetPKR > 0 ? Math.round((r.totalPKR / budgetPKR) * 100) : 0;
                         return (
                           <tr key={r.category} className="hover:bg-slate-950/60">
-                            <td className="py-2 pr-2 font-semibold text-white">{r.category}</td>
+                            <td className="py-2 pr-2 font-semibold text-white">
+                              <div>{r.category}</div>
+                              {budgetPKR > 0 && sourcesPeriod === 'MONTH' && (
+                                <div className="mt-1 w-28 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                                  <div
+                                    className={`h-full rounded-full ${
+                                      budgetUsedPct > 100
+                                        ? 'bg-rose-500'
+                                        : budgetUsedPct > 80
+                                        ? 'bg-amber-400'
+                                        : 'bg-emerald-500'
+                                    }`}
+                                    style={{ width: `${Math.min(100, budgetUsedPct)}%` }}
+                                  />
+                                </div>
+                              )}
+                            </td>
                             <td className="py-2 px-2 text-right font-mono text-slate-400">{r.count}</td>
                             <td className="py-2 px-2 text-right font-mono text-rose-300 font-bold">
                               {formatCurrencyMasked(toDisplay(r.totalPKR), primaryCurrency, isPrivacyMasked)}
+                            </td>
+                            <td className="py-2 px-2 text-right font-mono">
+                              {editingBudgetCat === r.category ? (
+                                <div className="inline-flex items-center gap-1">
+                                  <input
+                                    type="number"
+                                    value={budgetInputVal}
+                                    onChange={e => setBudgetInputVal(e.target.value)}
+                                    placeholder="PKR"
+                                    className="w-20 px-1.5 py-0.5 bg-slate-950 border border-cyan-600 rounded text-[11px] text-white"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      const val = parseFloat(budgetInputVal) || 0;
+                                      const next = { ...categoryBudgets };
+                                      if (val > 0) next[r.category] = val;
+                                      else delete next[r.category];
+                                      setCategoryBudgets(next);
+                                      await saveCategoryBudgets(next);
+                                      setEditingBudgetCat(null);
+                                    }}
+                                    className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-600 text-white font-bold"
+                                  >
+                                    OK
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingBudgetCat(r.category);
+                                    setBudgetInputVal(budgetPKR > 0 ? String(budgetPKR) : '');
+                                  }}
+                                  className={`text-[11px] underline ${
+                                    budgetUsedPct > 100
+                                      ? 'text-rose-400 font-bold'
+                                      : budgetPKR > 0
+                                      ? 'text-cyan-300'
+                                      : 'text-slate-500 hover:text-slate-300'
+                                  }`}
+                                >
+                                  {budgetPKR > 0
+                                    ? `${formatCurrencyMasked(toDisplay(budgetPKR), primaryCurrency, isPrivacyMasked)} (${budgetUsedPct}%)`
+                                    : 'Set'}
+                                </button>
+                              )}
                             </td>
                             <td className="py-2 pl-2 text-right font-mono text-slate-400">{pct}%</td>
                           </tr>
