@@ -3,6 +3,9 @@
 export type AccountType = 
   | 'BANK' 
   | 'DIGITAL_WALLET' 
+  | 'STORE_WALLET'
+  | 'TRANSIT'
+  | 'POINTS'
   | 'CASH' 
   | 'PRIZE_BOND' 
   | 'CREDIT_CARD' 

@@ -184,7 +184,17 @@ export async function generateKhumsDraftFromAccounts(year: number, forceRefresh 
 
     if (acc.isCustodial) {
       wifeAndCustodialPKR += Math.max(0, balancePKR);
-    } else if (acc.type === 'CREDIT_CARD' || balancePKR < 0) {
+    } else if (acc.type === 'CREDIT_CARD') {
+      if (balancePKR < 0) {
+        // Negative CC balance = credit/cash in your favor
+        totalSavingsPKR += Math.abs(balancePKR);
+      } else if (balancePKR > 0) {
+        // Positive CC balance = pending bill to pay
+        ccLiabilityPKR += balancePKR;
+      }
+    } else if (acc.type === 'TRANSIT' || acc.type === 'STORE_WALLET') {
+      // Transit & Store Wallets are prepaid/non-cash; excluded from Khums savings base unless explicitly moved
+    } else if (balancePKR < 0) {
       ccLiabilityPKR += Math.abs(balancePKR);
     } else {
       totalSavingsPKR += balancePKR;

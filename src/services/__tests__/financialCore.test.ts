@@ -7,7 +7,7 @@ import {
   reassignAccountAndDelete,
   reassignCategory
 } from '../categoryService';
-import { getKhumsPayablePKR, getKhumsRemainingPKR } from '../khumsEngine';
+import { getKhumsPayablePKR, getKhumsRemainingPKR, generateKhumsDraftFromAccounts } from '../khumsEngine';
 import { parseSMSMessage, parseBulkSMSMessages } from '../smsParser';
 import { convertCurrencySync, getSyncFXRate } from '../fxService';
 import { exportJSONBackup, restoreJSONBackup, runAutoBackupIfDue, getLatestAutoBackup } from '../excelHealer';
@@ -505,5 +505,82 @@ Product number
     expect(bulk[0].inferredAccountId).toBe('e-islamic-aed');
     expect(bulk[1].amount).toBe(76.83);
     expect(bulk[1].inferredAccountId).toBe('e-islamic-amazon-aed');
+  });
+
+  it('includes POINTS in Khums, excludes TRANSIT/STORE_WALLET, and applies CC minus=favor / plus=pending', async () => {
+    await db.accounts.bulkAdd([
+      {
+        id: 'bank-1',
+        name: 'ADCB',
+        type: 'BANK',
+        currency: 'PKR',
+        initialBalance: 100000,
+        currentBalance: 100000,
+        isCustodial: false,
+        isKhumsExempt: false,
+        country: 'AE'
+      },
+      {
+        id: 'points-1',
+        name: 'ADCB TouchPoints',
+        type: 'POINTS',
+        currency: 'PKR',
+        initialBalance: 5000,
+        currentBalance: 5000,
+        isCustodial: false,
+        isKhumsExempt: false,
+        country: 'AE'
+      },
+      {
+        id: 'transit-1',
+        name: 'Nol Card',
+        type: 'TRANSIT',
+        currency: 'PKR',
+        initialBalance: 2000,
+        currentBalance: 2000,
+        isCustodial: false,
+        isKhumsExempt: false,
+        country: 'AE'
+      },
+      {
+        id: 'store-1',
+        name: 'Amazon Wallet',
+        type: 'STORE_WALLET',
+        currency: 'PKR',
+        initialBalance: 3000,
+        currentBalance: 3000,
+        isCustodial: false,
+        isKhumsExempt: false,
+        country: 'AE'
+      },
+      {
+        id: 'cc-favor',
+        name: 'Switch Cashback',
+        type: 'CREDIT_CARD',
+        currency: 'PKR',
+        initialBalance: -10000,
+        currentBalance: -10000,
+        isCustodial: false,
+        isKhumsExempt: true,
+        country: 'AE'
+      },
+      {
+        id: 'cc-owe',
+        name: 'Amazon Card',
+        type: 'CREDIT_CARD',
+        currency: 'PKR',
+        initialBalance: 1000,
+        currentBalance: 1000,
+        isCustodial: false,
+        isKhumsExempt: true,
+        country: 'AE'
+      }
+    ]);
+
+    const snap = await generateKhumsDraftFromAccounts(2026);
+    // Savings = 100000 (bank) + 5000 (points) + 10000 (cc-favor) = 115000
+    // Liability = 1000 (cc-owe)
+    expect(snap.totalSavingsPKR).toBe(115000);
+    expect(snap.pendingLiabilitiesCCSubtractPKR).toBe(1000);
   });
 });

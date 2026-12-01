@@ -56,7 +56,8 @@ import {
   SlidersHorizontal,
   X,
   FolderTree,
-  ExternalLink
+  ExternalLink,
+  Sparkles
 } from 'lucide-react';
 import { NavTabType } from './Navbar';
 
@@ -94,8 +95,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onTogglePrivacyMask
 }) => {
   const [accountGroupFilter, setAccountGroupFilter] = useState<
-    'ALL' | 'PK' | 'AE' | 'INTL' | 'CREDIT_CARD' | 'LOAN' | 'INVESTMENT' | 'CUSTODIAL' | 'OTHER'
+    'ALL' | 'PK' | 'AE' | 'INTL' | 'CREDIT_CARD' | 'STORE_WALLET' | 'TRANSIT' | 'POINTS' | 'LOAN' | 'INVESTMENT' | 'CUSTODIAL' | 'OTHER'
   >('ALL');
+  const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
+    LIQUID_CASH: false,
+    CREDIT_CARDS: false,
+    STORE_WALLETS: false,
+    TRANSIT_CARDS: false,
+    POINTS_REWARDS: false,
+    INVEST_LOAN_CUSTODIAL: false
+  });
   const [showZeroAccounts, setShowZeroAccounts] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [showConverter, setShowConverter] = useState(false);
@@ -146,15 +155,47 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     let liquidAccountCount = 0;
     let custodialCashPKR = 0;
     let totalLiabilitiesPKR = 0;
+    let ccCreditFavorPKR = 0;
+    let pointsTotalPKR = 0;
+    let storeWalletsTotalPKR = 0;
+    let transitTotalPKR = 0;
 
     accounts.forEach(acc => {
       const rate = getSyncFXRate(acc.currency, fxRates);
       const balancePKR = (acc.currentBalance || 0) * rate;
+
+      if (acc.type === 'POINTS') {
+        pointsTotalPKR += balancePKR;
+        return;
+      }
+      if (acc.type === 'STORE_WALLET') {
+        storeWalletsTotalPKR += balancePKR;
+        return;
+      }
+      if (acc.type === 'TRANSIT') {
+        transitTotalPKR += balancePKR;
+        return;
+      }
+
+      if (acc.type === 'CREDIT_CARD') {
+        if (balancePKR < 0) {
+          // Negative CC balance = credit/cash in your favor (adds to Total Available, not Liquid)
+          const favor = Math.abs(balancePKR);
+          ccCreditFavorPKR += favor;
+          totalNetWorthPKR += favor;
+        } else if (balancePKR > 0) {
+          // Positive CC balance = pending bill to pay (subtracts from Totals)
+          totalLiabilitiesPKR += balancePKR;
+          totalNetWorthPKR -= balancePKR;
+        }
+        return;
+      }
+
       totalNetWorthPKR += balancePKR;
 
       if (acc.isCustodial) {
         custodialCashPKR += balancePKR;
-      } else if (acc.type === 'CREDIT_CARD' || balancePKR < 0) {
+      } else if (balancePKR < 0) {
         totalLiabilitiesPKR += Math.abs(balancePKR);
       }
 
@@ -166,7 +207,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           if (Math.abs(acc.currentBalance || 0) >= 0.005) liquidAccountCount += 1;
         } else if (
           (!acc.isCustodial || liquidConfig.includeCustodial) &&
-          acc.type !== 'CREDIT_CARD' &&
           balancePKR >= 0 &&
           liquidConfig.includedTypes.includes(acc.type)
         ) {
@@ -214,6 +254,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       liquidAccountCount,
       custodialCashPKR,
       totalLiabilitiesPKR,
+      ccCreditFavorPKR,
+      pointsTotalPKR,
+      storeWalletsTotalPKR,
+      transitTotalPKR,
       monthlySpentPKR,
       monthlyIncomePKR,
       monthlyNetSavedPKR,
@@ -239,6 +283,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       }
       if (accountGroupFilter === 'ALL') return true;
       if (accountGroupFilter === 'CREDIT_CARD') return acc.type === 'CREDIT_CARD';
+      if (accountGroupFilter === 'STORE_WALLET') return acc.type === 'STORE_WALLET';
+      if (accountGroupFilter === 'TRANSIT') return acc.type === 'TRANSIT';
+      if (accountGroupFilter === 'POINTS') return acc.type === 'POINTS';
       if (accountGroupFilter === 'CUSTODIAL') return acc.isCustodial;
       if (accountGroupFilter === 'LOAN') return acc.type === 'LOAN_RECEIVABLE';
       if (accountGroupFilter === 'INVESTMENT') return acc.type === 'INVESTMENT' || acc.type === 'PRIZE_BOND';
@@ -250,7 +297,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const creditCardSummary = useMemo(() => {
     const ccAccounts = accounts.filter(a => a.type === 'CREDIT_CARD');
     const totalPendingPKR = ccAccounts.reduce((sum, acc) => {
-      const pending = acc.currentBalance < 0 ? Math.abs(acc.currentBalance) : 0;
+      const pending = acc.currentBalance > 0 ? acc.currentBalance : 0;
       return sum + pending * getSyncFXRate(acc.currency, fxRates);
     }, 0);
     const creditCards = cardMappings.filter(c => c.cardKind === 'CREDIT');
@@ -413,7 +460,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       case 'BANK':
         return <Landmark className="h-4 w-4 text-emerald-400" />;
       case 'DIGITAL_WALLET':
+      case 'STORE_WALLET':
         return <Smartphone className="h-4 w-4 text-cyan-400" />;
+      case 'TRANSIT':
+        return <CreditCard className="h-4 w-4 text-sky-400" />;
+      case 'POINTS':
+        return <Sparkles className="h-4 w-4 text-amber-300" />;
       case 'CASH':
       case 'FOREIGN_CASH':
         return <Banknote className="h-4 w-4 text-amber-400" />;
@@ -866,7 +918,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {creditCardSummary.ccAccounts.map(acc => {
             const linkedCards = cardMappings.filter(c => c.accountId === acc.id);
-            const pendingAmt = acc.currentBalance < 0 ? Math.abs(acc.currentBalance) : 0;
+            const pendingAmt = acc.currentBalance > 0 ? acc.currentBalance : 0;
+            const favorAmt = acc.currentBalance < 0 ? Math.abs(acc.currentBalance) : 0;
             const latestLimitCard = linkedCards.find(c => typeof c.availableLimit === 'number');
             const availLimit =
               typeof acc.availableLimit === 'number'
@@ -902,9 +955,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
                 <div className="space-y-1 text-xs font-mono">
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-400">Pending:</span>
+                    <span className="text-slate-400">{favorAmt > 0 ? 'Credit in Favor:' : 'Pending to Pay:'}</span>
                     <span className={pendingAmt > 0 ? 'text-rose-300 font-bold' : 'text-emerald-400 font-bold'}>
-                      {formatCurrencyMasked(pendingAmt, acc.currency, isPrivacyMasked)}
+                      {favorAmt > 0
+                        ? `+${formatCurrencyMasked(favorAmt, acc.currency, isPrivacyMasked)}`
+                        : formatCurrencyMasked(pendingAmt, acc.currency, isPrivacyMasked)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
@@ -966,6 +1021,150 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
         )}
+        <div className="pt-2 border-t border-slate-800/80">
+          <div className="flex items-center justify-between mb-2">
+            <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider">
+              Expandable Sections (Cash, Cards, Wallets, Transit, Points)
+            </h4>
+            <button
+              type="button"
+              onClick={() => setIsManagementCenterOpen(true)}
+              className="text-[11px] font-semibold text-cyan-400 hover:text-cyan-300"
+            >
+              Add / Delete Accounts &rarr;
+            </button>
+          </div>
+          <div className="space-y-2">
+            {(
+              [
+                {
+                  key: 'LIQUID_CASH',
+                  title: 'Cash & Banks (Liquid)',
+                  subtitle: 'Available spendable cash & bank accounts',
+                  accent: 'text-emerald-400',
+                  totalPKR: metrics.spendableCashPKR,
+                  items: accounts.filter(
+                    a =>
+                      !a.isCustodial &&
+                      ['BANK', 'CASH', 'FOREIGN_CASH', 'DIGITAL_WALLET'].includes(a.type) &&
+                      (showZeroAccounts || Math.abs(a.currentBalance || 0) >= 0.005)
+                  )
+                },
+                {
+                  key: 'CREDIT_CARDS',
+                  title: 'Credit Cards',
+                  subtitle: 'Minus = credit in favor (in Total) • Plus = pending bill (subtracts)',
+                  accent: 'text-rose-300',
+                  totalPKR: metrics.ccCreditFavorPKR - creditCardSummary.totalPendingPKR,
+                  items: accounts.filter(a => a.type === 'CREDIT_CARD')
+                },
+                {
+                  key: 'STORE_WALLETS',
+                  title: 'Store Wallets (Excluded from Cash/Liquid)',
+                  subtitle: 'Amazon Wallet, Noon Wallet, Carrefour, Careem, Daraz',
+                  accent: 'text-cyan-300',
+                  totalPKR: metrics.storeWalletsTotalPKR,
+                  items: accounts.filter(a => a.type === 'STORE_WALLET')
+                },
+                {
+                  key: 'TRANSIT_CARDS',
+                  title: 'Transit & Prepaid Cards (Excluded from Cash/Liquid)',
+                  subtitle: 'Nol Cards, Sayer Sharjah Bus, Salik, Parking Balance',
+                  accent: 'text-sky-300',
+                  totalPKR: metrics.transitTotalPKR,
+                  items: accounts.filter(a => a.type === 'TRANSIT')
+                },
+                {
+                  key: 'POINTS_REWARDS',
+                  title: 'Points & Cashback (Khums Only, Excluded from Cash)',
+                  subtitle: 'ADCB TouchPoints, E Islamic Cashback, ENDB Share Cashback',
+                  accent: 'text-amber-300',
+                  totalPKR: metrics.pointsTotalPKR,
+                  items: accounts.filter(a => a.type === 'POINTS')
+                },
+                {
+                  key: 'INVEST_LOAN_CUSTODIAL',
+                  title: 'Investments, Loans & Custodial',
+                  subtitle: 'Prize Bonds, Loans Receivable, Custodial (Wife/Children)',
+                  accent: 'text-purple-300',
+                  totalPKR: accounts
+                    .filter(
+                      a =>
+                        a.isCustodial ||
+                        ['INVESTMENT', 'PRIZE_BOND', 'LOAN_RECEIVABLE', 'OTHER'].includes(a.type)
+                    )
+                    .reduce((s, a) => s + (a.currentBalance || 0) * getSyncFXRate(a.currency, fxRates), 0),
+                  items: accounts.filter(
+                    a =>
+                      a.isCustodial ||
+                      ['INVESTMENT', 'PRIZE_BOND', 'LOAN_RECEIVABLE', 'OTHER'].includes(a.type)
+                  )
+                }
+              ] as const
+            ).map(sec => {
+              const isOpenSec = Boolean(expandedSections[sec.key]);
+              return (
+                <div key={sec.key} className="rounded-xl border border-slate-800 bg-slate-950/70 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedSections(prev => ({ ...prev, [sec.key]: !prev[sec.key] }))
+                    }
+                    className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 hover:bg-slate-900/70 transition text-left"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white flex items-center space-x-2">
+                        <span>{isOpenSec ? '▼' : '▶'}</span>
+                        <span>{sec.title}</span>
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                          {sec.items.length}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-slate-400 truncate mt-0.5">{sec.subtitle}</div>
+                    </div>
+                    <div className={`text-xs font-extrabold font-mono shrink-0 ${sec.accent}`}>
+                      {formatCurrencyMasked(toDisplay(sec.totalPKR), primaryCurrency, isPrivacyMasked)}
+                    </div>
+                  </button>
+                  {isOpenSec && (
+                    <div className="p-3 border-t border-slate-800/80 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                      {sec.items.map(acc => (
+                        <div
+                          key={acc.id}
+                          className="p-2.5 rounded-lg bg-slate-900/80 border border-slate-800 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-white truncate">{acc.name}</div>
+                            <div className="text-xs font-mono text-slate-300 mt-0.5">
+                              {formatCurrencyMasked(acc.currentBalance || 0, acc.currency, isPrivacyMasked)}
+                            </div>
+                          </div>
+                          <div className="flex items-center space-x-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => onQuickAccountEdit(acc.id)}
+                              className="px-2 py-1 rounded bg-emerald-950/70 hover:bg-emerald-900 text-emerald-300 border border-emerald-800/60 text-[10px] font-semibold"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setIsManagementCenterOpen(true)}
+                              className="px-2 py-1 rounded bg-slate-800 hover:bg-rose-950/70 text-slate-300 hover:text-rose-300 border border-slate-700 text-[10px] font-semibold"
+                              title="Delete or reassign in Management Center"
+                            >
+                              Manage
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
       </div>
         </>
       )}
@@ -1255,8 +1454,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               { id: 'AE', label: 'UAE' },
               { id: 'INTL', label: 'Global (USD/GBP)' },
               { id: 'CREDIT_CARD', label: 'Credit Cards' },
+              { id: 'STORE_WALLET', label: 'Store Wallets' },
+              { id: 'TRANSIT', label: 'Transit Cards' },
+              { id: 'POINTS', label: 'Points & Cashback' },
               { id: 'LOAN', label: 'Loans Given' },
-              { id: 'INVESTMENT', label: 'Shares / Bonds / Points' },
+              { id: 'INVESTMENT', label: 'Shares / Bonds' },
               { id: 'CUSTODIAL', label: 'Custodial (Wife)' },
               { id: 'OTHER', label: 'Others' }
             ] as const

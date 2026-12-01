@@ -114,8 +114,8 @@ export const DEFAULT_ACCOUNTS: Account[] = [
     "name": "Mashriq - Rs",
     "type": "BANK",
     "currency": "PKR",
-    "initialBalance": 470875.0,
-    "currentBalance": 470875.0,
+    "initialBalance": 270875.0,
+    "currentBalance": 270875.0,
     "isCustodial": false,
     "isKhumsExempt": false,
     "country": "PK",
@@ -208,7 +208,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   {
     "id": "endb-share-cashback-aed",
     "name": "ENDB - Share Cashback",
-    "type": "INVESTMENT",
+    "type": "POINTS",
     "currency": "AED",
     "initialBalance": 8292.16,
     "currentBalance": 8292.16,
@@ -244,7 +244,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   {
     "id": "e-islamic-cashback-aed",
     "name": "E Islamic Cashback",
-    "type": "INVESTMENT",
+    "type": "POINTS",
     "currency": "AED",
     "initialBalance": 6.0,
     "currentBalance": 6.0,
@@ -546,8 +546,8 @@ export const DEFAULT_ACCOUNTS: Account[] = [
     "name": "ADCB",
     "type": "BANK",
     "currency": "AED",
-    "initialBalance": 32260.72,
-    "currentBalance": 32260.72,
+    "initialBalance": 22173.89,
+    "currentBalance": 22173.89,
     "isCustodial": false,
     "isKhumsExempt": false,
     "country": "AE",
@@ -580,7 +580,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   {
     "id": "adcb-touch-points-aed",
     "name": "ADCB.- Touch Points",
-    "type": "INVESTMENT",
+    "type": "POINTS",
     "currency": "AED",
     "initialBalance": 277.32,
     "currentBalance": 277.32,
@@ -674,7 +674,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   {
     "id": "nol-card-jhon-aed",
     "name": "Nol Card Jhon",
-    "type": "DIGITAL_WALLET",
+    "type": "TRANSIT",
     "currency": "AED",
     "initialBalance": 103.0,
     "currentBalance": 103.0,
@@ -686,7 +686,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   {
     "id": "nol-card-muq-aed",
     "name": "Nol Card Muq",
-    "type": "DIGITAL_WALLET",
+    "type": "TRANSIT",
     "currency": "AED",
     "initialBalance": 54.0,
     "currentBalance": 54.0,
@@ -698,7 +698,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   {
     "id": "sayer-sharjah-bus-aed",
     "name": "Sayer Sharjah Bus",
-    "type": "DIGITAL_WALLET",
+    "type": "TRANSIT",
     "currency": "AED",
     "initialBalance": 80.0,
     "currentBalance": 80.0,
@@ -710,7 +710,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   {
     "id": "salik-aed",
     "name": "Salik",
-    "type": "DIGITAL_WALLET",
+    "type": "TRANSIT",
     "currency": "AED",
     "initialBalance": 49.6,
     "currentBalance": 49.6,
@@ -722,7 +722,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   {
     "id": "parking-balance-aed",
     "name": "Parking Balance",
-    "type": "DIGITAL_WALLET",
+    "type": "TRANSIT",
     "currency": "AED",
     "initialBalance": 74.35,
     "currentBalance": 74.35,
@@ -734,7 +734,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   {
     "id": "careen-wallet-aed",
     "name": "Careen Wallet",
-    "type": "DIGITAL_WALLET",
+    "type": "STORE_WALLET",
     "currency": "AED",
     "initialBalance": 0.0,
     "currentBalance": 0.0,
@@ -746,7 +746,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   {
     "id": "amazon-wallet-aed",
     "name": "Amazon Wallet",
-    "type": "DIGITAL_WALLET",
+    "type": "STORE_WALLET",
     "currency": "AED",
     "initialBalance": 151.21,
     "currentBalance": 151.21,
@@ -758,7 +758,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   {
     "id": "noon-wallet-aed",
     "name": "Noon Wallet",
-    "type": "DIGITAL_WALLET",
+    "type": "STORE_WALLET",
     "currency": "AED",
     "initialBalance": 410.0,
     "currentBalance": 410.0,
@@ -770,7 +770,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   {
     "id": "carrefour-wallet-aed",
     "name": "Carrefour Wallet",
-    "type": "DIGITAL_WALLET",
+    "type": "STORE_WALLET",
     "currency": "AED",
     "initialBalance": 4.29,
     "currentBalance": 4.29,

@@ -40,6 +40,7 @@ export const BANK_REGISTRY_SEED_KEY = 'bank_registry_seed_2026_12_01_v1';
 export const ZERO_CC_PENDING_KEY = 'zero_cc_pending_2026_12_01_v1';
 export const AED_CARDS_TYPE_PATCH_KEY = 'aed_cards_type_patch_2026_12_01_v1';
 export const CC_BALANCES_SYNC_DEC_2026_KEY = 'cc_balances_sync_2026_12_02_v2';
+export const AUDIT_DEC_2026_V3_KEY = 'audit_dec_2026_v3';
 
 export interface AppSetting {
   key: string;
@@ -632,6 +633,99 @@ export async function initializeDatabase() {
 
     await recalculateAllAccountBalances();
     await db.app_settings.put({ key: CC_BALANCES_SYNC_DEC_2026_KEY, value: nowIso });
+  }
+
+  const auditV3Done = await db.app_settings.get(AUDIT_DEC_2026_V3_KEY);
+  if (!auditV3Done) {
+    const nowIso = new Date().toISOString();
+    const pointsIds = ['adcb-touch-points-aed', 'e-islamic-cashback-aed', 'endb-share-cashback-aed'];
+    const transitIds = ['nol-card-jhon-aed', 'nol-card-muq-aed', 'sayer-sharjah-bus-aed', 'salik-aed', 'parking-balance-aed'];
+    const storeWalletIds = ['amazon-wallet-aed', 'noon-wallet-aed', 'carrefour-wallet-aed', 'careen-wallet-aed', 'daraz-pkr'];
+
+    for (const id of pointsIds) {
+      const acc = await db.accounts.get(id);
+      if (acc) await db.accounts.update(id, { type: 'POINTS', isKhumsExempt: false, updatedAt: nowIso });
+    }
+    for (const id of transitIds) {
+      const acc = await db.accounts.get(id);
+      if (acc) await db.accounts.update(id, { type: 'TRANSIT', updatedAt: nowIso });
+    }
+    for (const id of storeWalletIds) {
+      const acc = await db.accounts.get(id);
+      if (acc) await db.accounts.update(id, { type: 'STORE_WALLET', updatedAt: nowIso });
+    }
+
+    // Log 200,000 PKR Khums payment from Mashriq - Rs if not already recorded
+    const existingTxs = await db.transactions.toArray();
+    const has200kKhums = existingTxs.some(
+      t =>
+        t.sourceAccountId === 'mashriq-rs-pkr' &&
+        Math.abs(Number(t.amount || 0) - 200000) < 1 &&
+        (Boolean(t.isKhumsPayment) || (t.category || '').toLowerCase() === 'khums')
+    );
+    if (!has200kKhums) {
+      await db.transactions.add({
+        id: 'tx-khums-200k-mashriq-2026-12-02',
+        date: '2026-12-02',
+        billingMonth: '2026-12',
+        type: 'EXPENSE',
+        amount: 200000,
+        currency: 'PKR',
+        convertedAmountPKR: 200000,
+        fxRateUsed: 1,
+        category: 'Khums',
+        subCategory: 'Khums Payment',
+        merchantOrRecipient: 'Khums Payment (Mashriq - Rs)',
+        sourceAccountId: 'mashriq-rs-pkr',
+        paymentChannel: 'Direct Bank Transfer',
+        description: '200,000 PKR Khums payment from Mashriq - Rs (balance updated to 270,875.00 PKR)',
+        status: 'CONFIRMED',
+        sourceChannel: 'MANUAL',
+        isKhumsPayment: true
+      });
+      const snaps = await db.khums_snapshots.toArray();
+      const latestSnap = [...snaps].sort((a, b) => b.year - a.year)[0];
+      if (latestSnap) {
+        await db.khums_snapshots.put({
+          ...latestSnap,
+          khumsPaidPKR: Math.round(((latestSnap.khumsPaidPKR || 0) + 200000) * 100) / 100
+        });
+      }
+    }
+
+    // Calibrate ADCB (22,173.89 AED) and Mashriq - Rs (270,875.00 PKR) using txDelta
+    const allTxs = await db.transactions.toArray();
+    const computeDelta = (accountId: string) => {
+      let delta = 0;
+      for (const tx of allTxs) {
+        if (tx.sourceAccountId === accountId && ['EXPENSE', 'CREDIT_CARD_PAYMENT', 'RECONCILIATION_ADJUSTMENT', 'TRANSFER', 'CREDIT_CARD_SWIPE'].includes(tx.type)) {
+          delta -= Number(tx.amount || 0);
+        }
+        if (tx.destinationAccountId === accountId && ['TRANSFER', 'INCOME', 'CREDIT_CARD_PAYMENT', 'RECONCILIATION_ADJUSTMENT'].includes(tx.type)) {
+          delta += Number(tx.destinationAmount ?? tx.amount ?? 0);
+        }
+      }
+      return delta;
+    };
+
+    const calibrateTargets: Array<{ id: string; target: number }> = [
+      { id: 'adcb-aed', target: 22173.89 },
+      { id: 'mashriq-rs-pkr', target: 270875.0 }
+    ];
+    for (const item of calibrateTargets) {
+      const acc = await db.accounts.get(item.id);
+      if (acc) {
+        const txDelta = computeDelta(item.id);
+        await db.accounts.update(item.id, {
+          initialBalance: Math.round((item.target - txDelta) * 100) / 100,
+          currentBalance: item.target,
+          updatedAt: nowIso
+        });
+      }
+    }
+
+    await recalculateAllAccountBalances();
+    await db.app_settings.put({ key: AUDIT_DEC_2026_V3_KEY, value: nowIso });
   }
 
   // Initialize blocked OTP counter & settings
