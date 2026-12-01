@@ -22,7 +22,7 @@ import {
 } from '../services/categoryService';
 import { CardRegistryModal } from './CardRegistryModal';
 import { ManagementCenterModal } from './ManagementCenterModal';
-import { getGoogleSheetConfig } from '../services/googleSheetSync';
+import { flushSheetOutbox, getGoogleSheetConfig, getSheetOutboxCount } from '../services/googleSheetSync';
 import { formatCurrency, formatCurrencyMasked } from '../utils/formatters';
 import {
   convertCurrencySync,
@@ -110,10 +110,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [categoryBudgets, setCategoryBudgets] = useState<Record<string, number>>({});
   const [editingBudgetCat, setEditingBudgetCat] = useState<string | null>(null);
   const [budgetInputVal, setBudgetInputVal] = useState<string>('');
+  const [sheetOutboxCount, setSheetOutboxCount] = useState<number>(0);
 
   useEffect(() => {
     loadCategoryBudgets().then(setCategoryBudgets);
-  }, []);
+    setSheetOutboxCount(getSheetOutboxCount());
+  }, [transactions]);
 
   useEffect(() => {
     db.card_mappings.toArray().then(setCardMappings);
@@ -459,6 +461,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {sheetOutboxCount > 0 && (
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await flushSheetOutbox();
+                setSheetOutboxCount(res.remaining);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-amber-950/70 hover:bg-amber-900/70 text-amber-200 border border-amber-700/60 rounded-xl text-[11px] font-bold transition"
+            >
+              <span>{sheetOutboxCount} pending sheet sync</span>
+            </button>
+          )}
           <a
             href={getGoogleSheetConfig().sheetUrl}
             target="_blank"

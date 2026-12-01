@@ -32,7 +32,7 @@ import {
   resetCategorySettings
 } from '../services/categoryService';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
-import { X, Phone, CreditCard, Scale, Paperclip, Trash2, ListChecks, Settings2, Plus, RotateCcw, ArrowLeftRight } from 'lucide-react';
+import { X, Phone, CreditCard, Scale, Paperclip, Trash2, ListChecks, Settings2, Plus, RotateCcw, ArrowLeftRight, Split } from 'lucide-react';
 
 interface TransactionModalProps {
   isOpen: boolean;
@@ -85,6 +85,13 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [historicalSubCategories, setHistoricalSubCategories] = useState<string[]>([]);
   const [historicalChannels, setHistoricalChannels] = useState<string[]>([]);
   const [beneficiarySuggestions, setBeneficiarySuggestions] = useState<string[]>([]);
+  const [isSplitMode, setIsSplitMode] = useState<boolean>(false);
+  const [splitRows, setSplitRows] = useState<
+    { id: string; category: string; subCategory: string; amount: number; note: string }[]
+  >([
+    { id: 'sp-1', category: 'Grocery', subCategory: '', amount: 0, note: '' },
+    { id: 'sp-2', category: 'Household & Family', subCategory: '', amount: 0, note: '' }
+  ]);
 
   const supportedCurrencies = getSupportedEntryCurrencies();
 
@@ -179,6 +186,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setCustomDestAmount('');
       setIsDestAmountManuallyEdited(false);
       setIsKhumsPayment(false);
+      setIsSplitMode(false);
     }
   }, [isOpen, editingTransaction]);
 
@@ -441,6 +449,63 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       khumsCycleYear: isKhumsPayment ? khumsCycleYear : undefined,
       createdAt: editingTransaction?.createdAt || new Date().toISOString()
     };
+
+    if (isSplitMode && !editingTransaction && (type === 'EXPENSE' || type === 'CREDIT_CARD_SWIPE' || type === 'INCOME')) {
+      const validRows = splitRows.filter(r => Number(r.amount) > 0);
+      const allocated = validRows.reduce((s, r) => s + Number(r.amount || 0), 0);
+      if (validRows.length < 2 || Math.abs(Number(amount) - allocated) > 0.01) {
+        return;
+      }
+      const splitGroupId = `split-${Date.now()}`;
+      const baseTime = Date.now();
+      for (let idx = 0; idx < validRows.length; idx++) {
+        const sr = validRows[idx];
+        const ratio = Number(sr.amount) / Number(finalAmount > 0 ? amount : 1);
+        const childAmount = Math.round(finalAmount * ratio * 100) / 100;
+        const childPKR = Math.round(convertedPKR * ratio * 100) / 100;
+        const childIsKhums = sr.category.toLowerCase() === 'khums' || isKhumsPayment;
+        const childTx: Transaction = {
+          id: `tx-${baseTime}-${idx}`,
+          date,
+          billingMonth: childIsKhums ? String(khumsCycleYear) : billingMonth || date.slice(0, 7),
+          monthsCovered: monthsCovered > 1 ? monthsCovered : undefined,
+          type,
+          amount: childAmount,
+          currency: finalCurrency,
+          convertedAmountPKR: childPKR,
+          fxRateUsed,
+          category: sr.category,
+          subCategory: sr.subCategory.trim() || undefined,
+          subBeneficiary: subBeneficiary.trim() || undefined,
+          merchantOrRecipient: merchantOrRecipient.trim() || undefined,
+          sourceAccountId: type !== 'INCOME' && sourceAccountId ? sourceAccountId : undefined,
+          destinationAccountId: type === 'INCOME' ? destinationAccountId || undefined : undefined,
+          beneficiaryPhone: beneficiaryPhone.trim() || undefined,
+          paymentChannel: paymentChannel.trim() || undefined,
+          description: `${sr.note.trim() || description.trim()}${noteSuffix} [Split]`.trim(),
+          itemizedList: idx === 0 ? itemizedList.trim() || undefined : undefined,
+          attachments: idx === 0 && attachments.length > 0 ? attachments : undefined,
+          receiptBlobId: idx === 0 ? attachments[0]?.id : undefined,
+          parentTransferId: splitGroupId,
+          status: 'CONFIRMED',
+          sourceChannel: 'MANUAL',
+          isKhumsPayment: childIsKhums || undefined,
+          khumsCycleYear: childIsKhums ? khumsCycleYear : undefined,
+          createdAt: new Date().toISOString()
+        };
+        await db.transactions.add(childTx);
+        if (childIsKhums) {
+          await applyKhumsPaymentToSnapshot(childPKR, khumsCycleYear);
+        }
+        pushTransactionToGoogleSheet(childTx, 'ADD').catch(() => {});
+      }
+      await recalculateAllAccountBalances();
+      setAmount(0);
+      setIsSplitMode(false);
+      onSuccess();
+      onClose();
+      return;
+    }
 
     if (editingTransaction) {
       await db.transactions.put(newTx);
@@ -848,6 +913,110 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   {sc}
                 </button>
               ))}
+            </div>
+          )}
+
+          {!editingTransaction && (type === 'EXPENSE' || type === 'CREDIT_CARD_SWIPE' || type === 'INCOME') && (
+            <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => setIsSplitMode(p => !p)}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-cyan-300 hover:text-cyan-200"
+                >
+                  <Split className="h-3.5 w-3.5" />
+                  <span>{isSplitMode ? 'Split Across Categories (Active)' : '+ Split Across Multiple Categories'}</span>
+                </button>
+                {isSplitMode && (() => {
+                  const allocated = splitRows.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+                  const remaining = Math.round((Number(amount || 0) - allocated) * 100) / 100;
+                  return (
+                    <span
+                      className={`text-[11px] font-mono font-bold ${
+                        Math.abs(remaining) <= 0.01 ? 'text-emerald-400' : 'text-amber-300'
+                      }`}
+                    >
+                      Remaining: {remaining} {currency}
+                    </span>
+                  );
+                })()}
+              </div>
+
+              {isSplitMode && (
+                <div className="space-y-2">
+                  {splitRows.map((row, idx) => (
+                    <div key={row.id} className="grid grid-cols-12 gap-1.5 items-center">
+                      <select
+                        value={row.category}
+                        onChange={e =>
+                          setSplitRows(prev =>
+                            prev.map(r => (r.id === row.id ? { ...r, category: e.target.value } : r))
+                          )
+                        }
+                        className="col-span-5 px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-[11px] text-white"
+                      >
+                        {activeCategoryList.map(c => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="number"
+                        step="any"
+                        placeholder="Amt"
+                        value={row.amount || ''}
+                        onChange={e => {
+                          const val = parseFloat(e.target.value) || 0;
+                          setSplitRows(prev =>
+                            prev.map(r => (r.id === row.id ? { ...r, amount: val } : r))
+                          );
+                        }}
+                        className="col-span-3 px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-[11px] font-mono text-white"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Sub / Note"
+                        value={row.note}
+                        onChange={e =>
+                          setSplitRows(prev =>
+                            prev.map(r => (r.id === row.id ? { ...r, note: e.target.value } : r))
+                          )
+                        }
+                        className="col-span-3 px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-[11px] text-white"
+                      />
+                      <button
+                        type="button"
+                        disabled={splitRows.length <= 2}
+                        onClick={() =>
+                          setSplitRows(prev => prev.filter((_, i) => i !== idx))
+                        }
+                        className="col-span-1 text-slate-400 hover:text-rose-400 disabled:opacity-30 text-xs font-bold"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSplitRows(prev => [
+                        ...prev,
+                        {
+                          id: `sp-${Date.now()}`,
+                          category: activeCategoryList[0] || 'Misc / Others',
+                          subCategory: '',
+                          amount: 0,
+                          note: ''
+                        }
+                      ])
+                    }
+                    className="text-[11px] font-semibold text-emerald-400 hover:text-emerald-300"
+                  >
+                    + Add Split Line
+                  </button>
+                </div>
+              )}
             </div>
           )}
 

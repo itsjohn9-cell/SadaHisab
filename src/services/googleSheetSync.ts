@@ -61,7 +61,7 @@ export function getAppsScriptSnippet(): string {
  * =========================================================================
  * 
  * Instructions:
- * 1. Open your Google Sheet: https://docs.google.com/spreadsheets/d/1UybhQ6dyrudvKTqgGF7yXy2Y8m6XILTNRJus5r-leUQ
+ * 1. Open your Google Sheet: https://docs.google.com/spreadsheets/d/1Bh1hquZWW1DiM-exX4cjl5o3JzJbUw4e2J_YoEpmRS4/edit
  * 2. Click Extensions > Apps Script
  * 3. Select All (Cmd+A / Ctrl+A), delete, and paste this entire script
  * 4. Click Save (Cmd+S / Ctrl+S)
@@ -258,13 +258,13 @@ function buildModernSummaryTab(ss) {
     ["Category", "Total Spent (PKR)", "Number of Entries", "% of Total Outflows", "", "", ""]
   ];
 
-  var categories = ["Bill Payment","Children","Donation","Education","Grocery","Health / Medicine","Jhone","Misc","Mobile","Rohia","School","Van","Wife"];
+  var categories = ["Grocery","Food & Dining","Bills & Utilities","Transport & Fuel","Household & Family","Education","Health & Medical","Rent & Housing","Donation & Welfare","Khums","Loans & Debt","Bank & Fees","Travel","Misc / Others"];
   for (var c = 0; c < categories.length; c++) {
     var rowNum = 26 + c;
     data.push([
       categories[c],
-      '=SUMIF(Expense!C:C, "' + categories[c] + '", Expense!I:I)',
-      '=COUNTIF(Expense!C:C, "' + categories[c] + '")',
+      '=SUMIF(Transactions!C:C, "' + categories[c] + '", Transactions!M:M)',
+      '=COUNTIF(Transactions!C:C, "' + categories[c] + '")',
       '=IF(B$6>0, B' + rowNum + '/B$6, 0)',
       "", "", ""
     ]);
@@ -655,7 +655,7 @@ function onEdit(e) {
  */
 function doGet(e) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheet = ss.getSheetByName("Expense") || ss.getSheets()[0];
+  var sheet = ss.getSheetByName("Transactions") || ss.getSheetByName("Expense") || ss.getSheets()[0];
   var data = sheet.getDataRange().getValues();
   
   return ContentService.createTextOutput(JSON.stringify({
@@ -672,7 +672,7 @@ function doPost(e) {
   try {
     var payload = JSON.parse(e.postData.contents);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
-    var sheet = ss.getSheetByName("Expense") || ss.getSheets()[0];
+    var sheet = ss.getSheetByName("Transactions") || ss.getSheetByName("Expense") || ss.getSheets()[0];
     
     if (payload.action === "ADD_TRANSACTION" && payload.row) {
       sheet.appendRow(payload.row);
@@ -1158,6 +1158,66 @@ function enqueueSheetOutbox(payload: Record<string, unknown>) {
     list.push(payload);
     localStorage.setItem(SHEET_OUTBOX_KEY, JSON.stringify(list.slice(-200)));
   } catch {}
+}
+
+export function getSheetOutboxCount(): number {
+  try {
+    const raw = localStorage.getItem(SHEET_OUTBOX_KEY);
+    if (!raw) return 0;
+    const list = JSON.parse(raw);
+    return Array.isArray(list) ? list.length : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export async function flushSheetOutbox(): Promise<{ flushed: number; remaining: number }> {
+  const config = getGoogleSheetConfig();
+  const url = config.appsScriptWebAppUrl || DEFAULT_APPS_SCRIPT_URL;
+  if (!url) return { flushed: 0, remaining: getSheetOutboxCount() };
+  let list: Record<string, unknown>[] = [];
+  try {
+    const raw = localStorage.getItem(SHEET_OUTBOX_KEY);
+    list = raw ? JSON.parse(raw) : [];
+  } catch {
+    list = [];
+  }
+  if (!Array.isArray(list) || list.length === 0) return { flushed: 0, remaining: 0 };
+
+  let flushed = 0;
+  const remaining: Record<string, unknown>[] = [];
+  for (let i = 0; i < list.length; i++) {
+    try {
+      await fetch(url, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(list[i])
+      });
+      flushed++;
+    } catch {
+      remaining.push(...list.slice(i));
+      break;
+    }
+  }
+  try {
+    if (remaining.length === 0) localStorage.removeItem(SHEET_OUTBOX_KEY);
+    else localStorage.setItem(SHEET_OUTBOX_KEY, JSON.stringify(remaining));
+  } catch {}
+  if (flushed > 0) {
+    saveGoogleSheetConfig({
+      lastSyncTimestamp: new Date().toISOString(),
+      syncStatus: 'SUCCESS',
+      lastSyncMessage: `Flushed ${flushed} queued sheet update(s)`
+    });
+  }
+  return { flushed, remaining: remaining.length };
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    flushSheetOutbox().catch(() => {});
+  });
 }
 
 export async function pushTransactionToGoogleSheet(

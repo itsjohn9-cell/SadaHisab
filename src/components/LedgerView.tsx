@@ -61,6 +61,8 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   const [accountFilter, setAccountFilter] = useState<'ALL' | string>('ALL');
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
+  const [onlyWithReceipt, setOnlyWithReceipt] = useState<boolean>(false);
+  const [minAmountPKR, setMinAmountPKR] = useState<number>(0);
 
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [previewTx, setPreviewTx] = useState<Transaction | null>(null);
@@ -142,6 +144,12 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
         }
         if (dateFrom && t.date < dateFrom) return false;
         if (dateTo && t.date > dateTo) return false;
+        if (onlyWithReceipt && !t.receiptBlobId && (!t.attachments || t.attachments.length === 0)) {
+          return false;
+        }
+        if (minAmountPKR > 0 && Number(t.convertedAmountPKR || 0) < minAmountPKR) {
+          return false;
+        }
 
         if (searchTerm.trim() !== '') {
           const query = searchTerm.toLowerCase();
@@ -182,7 +190,9 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     currencyFilter,
     accountFilter,
     dateFrom,
-    dateTo
+    dateTo,
+    onlyWithReceipt,
+    minAmountPKR
   ]);
 
   const summaryPKR = useMemo(() => {
@@ -593,6 +603,51 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
               onChange={e => setDateTo(e.target.value)}
               className="px-2.5 py-1 bg-slate-950 border border-slate-800 rounded-lg text-xs text-slate-200 font-mono"
             />
+            <button
+              type="button"
+              onClick={() => {
+                const now = new Date();
+                const weekAgo = new Date(now.getTime() - 7 * 86400000).toISOString().slice(0, 10);
+                setDateFrom(weekAgo);
+                setDateTo(now.toISOString().slice(0, 10));
+              }}
+              className="px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 hover:border-slate-600 text-[11px] text-slate-300"
+            >
+              This Week
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const ym = new Date().toISOString().slice(0, 7);
+                setDateFrom(`${ym}-01`);
+                setDateTo(`${ym}-31`);
+              }}
+              className="px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 hover:border-slate-600 text-[11px] text-slate-300"
+            >
+              This Month
+            </button>
+            <button
+              type="button"
+              onClick={() => setOnlyWithReceipt(p => !p)}
+              className={`px-2 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                onlyWithReceipt
+                  ? 'bg-cyan-950 border-cyan-600 text-cyan-200'
+                  : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600'
+              }`}
+            >
+              Has Receipt
+            </button>
+            <button
+              type="button"
+              onClick={() => setMinAmountPKR(p => (p === 5000 ? 0 : 5000))}
+              className={`px-2 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                minAmountPKR === 5000
+                  ? 'bg-amber-950 border-amber-600 text-amber-200'
+                  : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600'
+              }`}
+            >
+              &gt; 5,000 PKR
+            </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-4 font-mono">
@@ -726,7 +781,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                         )}
                       </td>
 
-                      <td className="py-3 px-4 text-right font-mono font-bold whitespace-nowrap">
+                      <td className="py-3 px-4 text-right font-mono tabular-nums font-bold whitespace-nowrap">
                         <span
                           className={
                             tx.type === 'INCOME' || tx.type === 'CREDIT_CARD_PAYMENT'
@@ -752,7 +807,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                           )}
                       </td>
 
-                      <td className="py-3 px-4 text-right font-mono text-slate-400 whitespace-nowrap">
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-400 whitespace-nowrap">
                         {tx.currency !== 'PKR' ? (
                           <div>
                             <span className="text-slate-300 font-medium">
