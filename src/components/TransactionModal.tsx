@@ -27,6 +27,7 @@ import {
   DEFAULT_CATEGORY_SETTINGS,
   CategorySettings,
   loadCategorySettings,
+  loadMasterLists,
   saveCategorySettings,
   resetCategorySettings
 } from '../services/categoryService';
@@ -82,32 +83,26 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [newCategoryName, setNewCategoryName] = useState<string>('');
   const [historicalSubCategories, setHistoricalSubCategories] = useState<string[]>([]);
   const [historicalChannels, setHistoricalChannels] = useState<string[]>([]);
+  const [beneficiarySuggestions, setBeneficiarySuggestions] = useState<string[]>([]);
 
   const supportedCurrencies = getSupportedEntryCurrencies();
 
   useEffect(() => {
     if (!isOpen) return;
     loadCategorySettings().then(setCategorySettings);
-    db.transactions.toArray().then(allTx => {
+    Promise.all([db.transactions.toArray(), loadMasterLists()]).then(([allTx, master]) => {
       const subSet = new Set<string>();
-      const chSet = new Set<string>([
-        'Bank Transfer / IBFT',
-        'Raast',
-        'Credit Card',
-        'Debit Card',
-        'Cash',
-        'Easypaisa',
-        'JazzCash',
-        'NayaPay',
-        'SadaPay',
-        'Apple Pay'
-      ]);
+      const chSet = new Set<string>(master.paymentChannels);
+      const benSet = new Set<string>(master.beneficiaries);
       for (const tx of allTx) {
         if (tx.subCategory?.trim()) subSet.add(tx.subCategory.trim());
         if (tx.paymentChannel?.trim()) chSet.add(tx.paymentChannel.trim());
+        if (tx.merchantOrRecipient?.trim()) benSet.add(tx.merchantOrRecipient.trim());
+        if (tx.subBeneficiary?.trim()) benSet.add(tx.subBeneficiary.trim());
       }
       setHistoricalSubCategories(Array.from(subSet).sort((a, b) => a.localeCompare(b)));
       setHistoricalChannels(Array.from(chSet).sort((a, b) => a.localeCompare(b)));
+      setBeneficiarySuggestions(Array.from(benSet).sort((a, b) => a.localeCompare(b)));
     });
     getDefaultKhumsPaymentYear().then(y => {
       if (!editingTransaction?.khumsCycleYear) setKhumsCycleYear(y);
@@ -885,11 +880,17 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   <label className="text-[11px] text-slate-400">Sub-Beneficiary (Student / Person)</label>
                   <input
                     type="text"
+                    list="tx-beneficiary-suggestions"
                     placeholder="e.g. Bais Ali, Wife, Home..."
                     value={subBeneficiary}
                     onChange={e => setSubBeneficiary(e.target.value)}
                     className="w-full mt-1 px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white"
                   />
+                  <datalist id="tx-beneficiary-suggestions">
+                    {beneficiarySuggestions.map(b => (
+                      <option key={b} value={b} />
+                    ))}
+                  </datalist>
                 </div>
                 <div>
                   <label className="text-[11px] text-slate-400">Billing Month</label>
@@ -919,6 +920,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             <label className="text-xs text-slate-400">Paid To / Description</label>
             <input
               type="text"
+              list="tx-beneficiary-suggestions"
               placeholder="e.g. Carrefour, Al Qaim, DEWA..."
               value={merchantOrRecipient}
               onChange={e => handleMerchantChange(e.target.value)}

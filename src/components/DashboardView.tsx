@@ -20,6 +20,7 @@ import {
   saveLiquidCashConfig
 } from '../services/categoryService';
 import { CardRegistryModal } from './CardRegistryModal';
+import { ManagementCenterModal } from './ManagementCenterModal';
 import { formatCurrency, formatCurrencyMasked } from '../utils/formatters';
 import {
   convertCurrencySync,
@@ -51,7 +52,8 @@ import {
   Download,
   FileSpreadsheet,
   SlidersHorizontal,
-  X
+  X,
+  FolderTree
 } from 'lucide-react';
 import { NavTabType } from './Navbar';
 
@@ -99,6 +101,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [liquidConfig, setLiquidConfig] = useState<LiquidCashConfig>(DEFAULT_LIQUID_CASH_CONFIG);
   const [isLiquidModalOpen, setIsLiquidModalOpen] = useState(false);
+  const [isManagementCenterOpen, setIsManagementCenterOpen] = useState(false);
 
   useEffect(() => {
     db.card_mappings.toArray().then(setCardMappings);
@@ -165,11 +168,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
     const currentYearMonth = new Date().toISOString().slice(0, 7);
     let monthlySpentPKR = 0;
+    let monthlyIncomePKR = 0;
     transactions.forEach(t => {
-      if (t.date?.startsWith(currentYearMonth) && t.type === 'EXPENSE') {
+      if (!t.date?.startsWith(currentYearMonth)) return;
+      if (t.type === 'EXPENSE' || t.type === 'CREDIT_CARD_SWIPE') {
         monthlySpentPKR += t.convertedAmountPKR || 0;
+      } else if (t.type === 'INCOME') {
+        monthlyIncomePKR += t.convertedAmountPKR || 0;
       }
     });
+    const monthlyNetSavedPKR = monthlyIncomePKR - monthlySpentPKR;
+    const monthlySavingsRatePct =
+      monthlyIncomePKR > 0 ? Math.round((monthlyNetSavedPKR / monthlyIncomePKR) * 100) : null;
 
     const monthlyBillsPKR = rosterItems
       .filter(r => r.isActive)
@@ -191,6 +201,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       custodialCashPKR,
       totalLiabilitiesPKR,
       monthlySpentPKR,
+      monthlyIncomePKR,
+      monthlyNetSavedPKR,
+      monthlySavingsRatePct,
       monthlyBillsPKR,
       pendingKhumsSnapshot,
       khumsPayablePKR,
@@ -469,17 +482,36 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           className="bg-slate-900/90 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 shadow-lg cursor-pointer transition"
         >
           <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-400">
-            <span>Monthly Bills</span>
+            <span>Monthly Bills &amp; Savings</span>
             <CalendarCheck2 className="h-4 w-4 text-amber-400" />
           </div>
           <div className="mt-2 text-2xl font-extrabold text-white font-mono">
             {formatCurrencyMasked(toDisplay(metrics.monthlyBillsPKR), primaryCurrency, isPrivacyMasked)}
           </div>
-          <div className="mt-2 text-xs text-slate-400">
-            Spent this month:{' '}
-            <span className="font-mono text-amber-300">
-              {formatCurrencyMasked(toDisplay(metrics.monthlySpentPKR), primaryCurrency, isPrivacyMasked)}
-            </span>
+          <div className="mt-2 text-xs text-slate-400 space-y-0.5">
+            <div>
+              Spent:{' '}
+              <span className="font-mono text-amber-300">
+                {formatCurrencyMasked(toDisplay(metrics.monthlySpentPKR), primaryCurrency, isPrivacyMasked)}
+              </span>
+              {metrics.monthlyIncomePKR > 0 && (
+                <>
+                  {' '}&bull; In:{' '}
+                  <span className="font-mono text-emerald-300">
+                    {formatCurrencyMasked(toDisplay(metrics.monthlyIncomePKR), primaryCurrency, isPrivacyMasked)}
+                  </span>
+                </>
+              )}
+            </div>
+            {metrics.monthlySavingsRatePct !== null && (
+              <div className="font-mono text-[11px]">
+                Net Saved:{' '}
+                <span className={metrics.monthlyNetSavedPKR >= 0 ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
+                  {metrics.monthlyNetSavedPKR >= 0 ? '+' : ''}
+                  {formatCurrencyMasked(toDisplay(metrics.monthlyNetSavedPKR), primaryCurrency, isPrivacyMasked)} ({metrics.monthlySavingsRatePct}%)
+                </span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -802,6 +834,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             >
               {showZeroAccounts ? 'Hiding $0 Off (Showing All)' : `Show 0-Balance (${accounts.length - nonZeroCount})`}
             </button>
+            <button
+              type="button"
+              onClick={() => setIsManagementCenterOpen(true)}
+              className="flex items-center space-x-1 px-3 py-1.5 bg-purple-950/70 hover:bg-purple-900/70 text-purple-200 border border-purple-700/60 rounded-xl text-xs font-bold transition"
+            >
+              <FolderTree className="h-3.5 w-3.5" />
+              <span>Manage Center</span>
+            </button>
             {onViewAllTransactions && (
               <button
                 type="button"
@@ -937,6 +977,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         isOpen={isCardRegistryOpen}
         onClose={() => setIsCardRegistryOpen(false)}
         accounts={accounts}
+      />
+
+      <ManagementCenterModal
+        isOpen={isManagementCenterOpen}
+        onClose={() => setIsManagementCenterOpen(false)}
+        accounts={accounts}
+        transactions={transactions}
+        onDataChanged={() => {
+          db.card_mappings.toArray().then(setCardMappings);
+        }}
       />
 
       {isLiquidModalOpen && (
