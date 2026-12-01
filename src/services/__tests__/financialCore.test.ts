@@ -11,7 +11,7 @@ import { getKhumsPayablePKR, getKhumsRemainingPKR } from '../khumsEngine';
 import { parseSMSMessage } from '../smsParser';
 import { convertCurrencySync, getSyncFXRate } from '../fxService';
 import { exportJSONBackup, restoreJSONBackup } from '../excelHealer';
-import { buildSheetRowForTransaction, ORGANIZED_SHEET_HEADERS } from '../googleSheetSync';
+import { buildSheetRowForTransaction, ORGANIZED_SHEET_HEADERS, processGoogleSheetRows } from '../googleSheetSync';
 import { KhumsSnapshot } from '../../types';
 
 describe('SadaHisab Financial Core', () => {
@@ -345,5 +345,63 @@ describe('SadaHisab Financial Core', () => {
     expect(ccRes.currency).toBe('AED');
     expect(ccRes.cardLast4).toBe('4805');
     expect(ccRes.availableLimit).toBe(14500);
+  });
+
+  it('updates existing transaction when edited in Google Sheet by Tx ID (2-way sync)', async () => {
+    await db.accounts.add({
+      id: 'al-habib-pkr',
+      name: 'Al Habib - Rs',
+      type: 'BANK',
+      currency: 'PKR',
+      initialBalance: 10000,
+      currentBalance: 10000,
+      isCustodial: false,
+      isKhumsExempt: false,
+      country: 'PK'
+    });
+    await db.transactions.add({
+      id: 'tx-sync-1',
+      date: '2026-12-01',
+      type: 'EXPENSE',
+      amount: 500,
+      currency: 'PKR',
+      convertedAmountPKR: 500,
+      fxRateUsed: 1,
+      category: 'Grocery',
+      merchantOrRecipient: 'Imtiaz',
+      sourceAccountId: 'al-habib-pkr',
+      status: 'CONFIRMED'
+    });
+
+    const res = await processGoogleSheetRows([
+      ORGANIZED_SHEET_HEADERS,
+      [
+        '2026-12-01',
+        'EXPENSE',
+        'Food & Dining',
+        'Restaurant',
+        'Imtiaz Cafe',
+        '',
+        'Cash',
+        'Al Habib - Rs (PKR)',
+        '',
+        750,
+        'PKR',
+        '',
+        750,
+        '2026-12',
+        'No',
+        'Updated in Sheet',
+        'tx-sync-1'
+      ]
+    ]);
+
+    expect(res.updatedCount).toBe(1);
+    const updated = await db.transactions.get('tx-sync-1');
+    expect(updated?.amount).toBe(750);
+    expect(updated?.category).toBe('Food & Dining');
+    expect(updated?.subCategory).toBe('Restaurant');
+    const acc = await db.accounts.get('al-habib-pkr');
+    expect(acc?.currentBalance).toBe(9250); // 10000 - 750
   });
 });

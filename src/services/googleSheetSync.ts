@@ -52,7 +52,13 @@ export function getGoogleSheetConfig(): GoogleSheetSyncConfig {
 export function saveGoogleSheetConfig(config: Partial<GoogleSheetSyncConfig>): GoogleSheetSyncConfig {
   const current = getGoogleSheetConfig();
   const updated = { ...current, ...config };
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    }
+  } catch {
+    // Ignore storage failures in non-browser/test environments
+  }
   return updated;
 }
 
@@ -736,9 +742,10 @@ function doPost(e) {
 /**
  * Pull latest transactions from Google Sheet using published CSV or GViz endpoint or Apps Script Web App
  */
-export async function pullFromGoogleSheet(sheetName: string = 'Expense'): Promise<{
+export async function pullFromGoogleSheet(sheetName: string = 'Transactions'): Promise<{
   success: boolean;
   importedCount: number;
+  updatedCount?: number;
   duplicateCount: number;
   message: string;
 }> {
@@ -787,6 +794,7 @@ export async function pullFromGoogleSheet(sheetName: string = 'Expense'): Promis
     return {
       success: false,
       importedCount: 0,
+      updatedCount: 0,
       duplicateCount: 0,
       message: `Google Sheet is private. Open the Google Sheet > File > Share > "Publish to web" (CSV), or paste the Apps Script Web App URL in settings.`
     };
@@ -797,11 +805,12 @@ export async function pullFromGoogleSheet(sheetName: string = 'Expense'): Promis
 }
 
 /**
- * Process parsed Google Sheet rows with intelligent dynamic header detection and insert into IndexedDB
+ * Process parsed Google Sheet rows with intelligent dynamic header detection, 2-way Tx ID updates, and insert into IndexedDB
  */
-async function processGoogleSheetRows(rows: any[][]): Promise<{
+export async function processGoogleSheetRows(rows: any[][]): Promise<{
   success: boolean;
   importedCount: number;
+  updatedCount: number;
   duplicateCount: number;
   message: string;
 }> {
@@ -811,6 +820,7 @@ async function processGoogleSheetRows(rows: any[][]): Promise<{
     return {
       success: true,
       importedCount: 0,
+      updatedCount: 0,
       duplicateCount: 0,
       message: 'Connected to Google Sheet successfully! The sheet is currently fresh or has only headers.'
     };
@@ -820,6 +830,7 @@ async function processGoogleSheetRows(rows: any[][]): Promise<{
   let headerRowIdx = -1;
   const colMap = {
     date: -1,
+    type: -1,
     billingMonth: -1,
     category: -1,
     subCategory: -1,
@@ -829,10 +840,14 @@ async function processGoogleSheetRows(rows: any[][]): Promise<{
     currency: -1,
     pkrAmount: -1,
     account: -1,
+    destAccount: -1,
+    destAmount: -1,
     channel: -1,
     phone: -1,
     multiplierNote: -1,
-    notes: -1
+    notes: -1,
+    khums: -1,
+    txId: -1
   };
 
   for (let r = 0; r < Math.min(cleanRows.length, 6); r++) {
@@ -844,19 +859,25 @@ async function processGoogleSheetRows(rows: any[][]): Promise<{
     if (dateIdx !== -1 && (amtIdx !== -1 || catIdx !== -1)) {
       headerRowIdx = r;
       colMap.date = dateIdx;
+      colMap.type = row.findIndex(c => c === 'type');
       colMap.billingMonth = row.findIndex(c => c === 'billing month' || c === 'month');
       colMap.category = catIdx;
       colMap.subCategory = row.findIndex(c => c === 'sub-category');
       colMap.subBeneficiary = row.findIndex(c => c.includes('beneficiary') || c.includes('student'));
-      colMap.merchant = row.findIndex(c => c.includes('spent at') || c.includes('merchant') || c === 'desc.' || c.includes('description'));
+      colMap.merchant = row.findIndex(c => c === 'paid to / source' || c.includes('spent at') || c.includes('merchant') || c === 'desc.' || c.includes('description'));
       colMap.amount = amtIdx !== -1 ? amtIdx : 6;
       colMap.currency = row.findIndex(c => c === 'currency');
       colMap.pkrAmount = row.findIndex(c => c.includes('pkr') || c.includes('conv'));
-      colMap.account = row.findIndex(c => c.includes('account') || c.includes('income source') || c.includes('source'));
-      colMap.channel = row.findIndex(c => c.includes('channel') || c.includes('payment'));
+      const srcIdx = row.findIndex(c => c === 'source account');
+      colMap.account = srcIdx !== -1 ? srcIdx : row.findIndex(c => c.includes('account') || c.includes('income source') || c.includes('source'));
+      colMap.destAccount = row.findIndex(c => c === 'destination account' || c === 'to account');
+      colMap.destAmount = row.findIndex(c => c === 'destination amount');
+      colMap.channel = row.findIndex(c => c === 'channel' || c.includes('channel') || c.includes('payment'));
       colMap.phone = row.findIndex(c => c.includes('phone') || c.includes('mobile'));
       colMap.multiplierNote = row.findIndex(c => c.includes('multiplier'));
       colMap.notes = row.findIndex(c => c.includes('note') || c.includes('comment') || c.includes('desc'));
+      colMap.khums = row.findIndex(c => c === 'khums');
+      colMap.txId = row.findIndex(c => c === 'tx id' || c === 'txid');
       break;
     }
   }
@@ -881,8 +902,11 @@ async function processGoogleSheetRows(rows: any[][]): Promise<{
   }
 
   const existingTx = await db.transactions.toArray();
+  const existingById = new Map<string, Transaction>();
+  for (const t of existingTx) existingById.set(t.id, t);
   const accounts = await db.accounts.toArray();
   let importedCount = 0;
+  let updatedCount = 0;
   let duplicateCount = 0;
 
   for (let i = headerRowIdx + 1; i < cleanRows.length; i++) {
@@ -917,10 +941,19 @@ async function processGoogleSheetRows(rows: any[][]): Promise<{
       if (cStr.includes('AED')) currency = 'AED';
       else if (cStr.includes('USD')) currency = 'USD';
       else if (cStr.includes('GBP')) currency = 'GBP';
+      else if (/^[A-Z]{3}$/.test(cStr)) currency = cStr;
     }
 
-    // Category & Merchant
+    const rawType = colMap.type !== -1 && row[colMap.type] ? String(row[colMap.type]).trim().toUpperCase() : 'EXPENSE';
+    const txType: TransactionType = (
+      ['EXPENSE', 'INCOME', 'TRANSFER', 'CREDIT_CARD_SWIPE', 'CREDIT_CARD_PAYMENT'].includes(rawType)
+        ? rawType
+        : 'EXPENSE'
+    ) as TransactionType;
+
+    // Category, Sub-Category & Merchant
     const category = colMap.category !== -1 && row[colMap.category] ? String(row[colMap.category]).trim() : 'Misc';
+    const subCategory = colMap.subCategory !== -1 && row[colMap.subCategory] ? String(row[colMap.subCategory]).trim() : '';
     const subBeneficiary = colMap.subBeneficiary !== -1 && row[colMap.subBeneficiary] ? String(row[colMap.subBeneficiary]).trim() : '';
     const merchant = colMap.merchant !== -1 && row[colMap.merchant] ? String(row[colMap.merchant]).trim() : (subBeneficiary || category);
     const billingMonth = colMap.billingMonth !== -1 && row[colMap.billingMonth] ? String(row[colMap.billingMonth]).trim() : date.substring(0, 7);
@@ -928,10 +961,61 @@ async function processGoogleSheetRows(rows: any[][]): Promise<{
     const phone = colMap.phone !== -1 && row[colMap.phone] ? String(row[colMap.phone]).trim() : '';
     const notes = colMap.notes !== -1 && row[colMap.notes] ? String(row[colMap.notes]).trim() : '';
     const rawAccountName = colMap.account !== -1 && row[colMap.account] ? String(row[colMap.account]).trim() : 'Al Habib - Rs';
+    const rawDestAccountName = colMap.destAccount !== -1 && row[colMap.destAccount] ? String(row[colMap.destAccount]).trim() : '';
+    const rawDestAmt = colMap.destAmount !== -1 && row[colMap.destAmount] !== '' && row[colMap.destAmount] !== undefined
+      ? parseFloat(String(row[colMap.destAmount]).replace(/[^0-9.-]/g, ''))
+      : NaN;
+    const destinationAmount = !isNaN(rawDestAmt) && rawDestAmt > 0 ? rawDestAmt : undefined;
+    const khumsFlag = colMap.khums !== -1 && String(row[colMap.khums] || '').trim().toLowerCase() === 'yes';
+    const rowTxId = colMap.txId !== -1 && row[colMap.txId] ? String(row[colMap.txId]).trim() : '';
 
     const accountId = mapAccountNameToId(rawAccountName, accounts, currency);
+    const destAccountId = rawDestAccountName ? mapAccountNameToId(rawDestAccountName, accounts, currency) : undefined;
 
-    // Deduplication check
+    if (rowTxId && existingById.has(rowTxId)) {
+      const existing = existingById.get(rowTxId)!;
+      const hasDiff =
+        existing.date !== date ||
+        existing.type !== txType ||
+        Math.abs((existing.amount || 0) - amount) > 0.005 ||
+        existing.currency !== currency ||
+        (existing.category || '') !== category ||
+        (existing.subCategory || '') !== subCategory ||
+        (existing.merchantOrRecipient || '') !== merchant ||
+        (existing.subBeneficiary || '') !== subBeneficiary ||
+        (existing.paymentChannel || '') !== paymentChannel ||
+        (existing.billingMonth || '') !== billingMonth ||
+        (existing.description || '') !== notes ||
+        Boolean(existing.isKhumsPayment) !== khumsFlag ||
+        (destinationAmount !== undefined && Math.abs((existing.destinationAmount ?? existing.amount) - destinationAmount) > 0.005);
+
+      if (hasDiff) {
+        const converted = await convertToPKR(amount, currency);
+        await db.transactions.update(existing.id, {
+          date,
+          type: txType,
+          amount,
+          currency,
+          convertedAmountPKR: converted.amountPKR,
+          fxRateUsed: converted.fxRate,
+          category,
+          subCategory: subCategory || undefined,
+          subBeneficiary: subBeneficiary || undefined,
+          merchantOrRecipient: merchant || undefined,
+          paymentChannel: paymentChannel || undefined,
+          billingMonth,
+          description: notes || undefined,
+          destinationAmount,
+          isKhumsPayment: khumsFlag || undefined
+        });
+        updatedCount++;
+      } else {
+        duplicateCount++;
+      }
+      continue;
+    }
+
+    // Deduplication check for rows without Tx ID
     const exactMatch = await checkExactDuplicate(date, amount, currency, accountId, merchant);
     if (exactMatch) {
       duplicateCount++;
@@ -947,44 +1031,51 @@ async function processGoogleSheetRows(rows: any[][]): Promise<{
     const converted = await convertToPKR(amount, currency);
 
     const tx: Transaction = {
-      id: `gsheet-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 6)}`,
+      id: rowTxId || `gsheet-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 6)}`,
       date,
       billingMonth,
-      type: 'EXPENSE',
+      type: txType,
       amount,
       currency,
       convertedAmountPKR: converted.amountPKR,
       fxRateUsed: converted.fxRate,
       category,
-      subCategory: subBeneficiary,
-      subBeneficiary,
+      subCategory: subCategory || subBeneficiary || undefined,
+      subBeneficiary: subBeneficiary || undefined,
       merchantOrRecipient: merchant,
-      sourceAccountId: accountId,
+      sourceAccountId: txType === 'INCOME' ? undefined : accountId,
+      destinationAccountId: txType === 'INCOME' ? accountId : destAccountId,
+      destinationAmount,
       sourceChannel: 'EXCEL',
       paymentChannel,
       beneficiaryPhone: phone,
       description: notes || `Synced from Google Sheet (${merchant})`,
+      isKhumsPayment: khumsFlag || undefined,
       status: 'CONFIRMED'
     };
 
     await db.transactions.add(tx);
     existingTx.push(tx);
+    existingById.set(tx.id, tx);
     importedCount++;
   }
 
-  await recalculateAllAccountBalances();
+  if (importedCount > 0 || updatedCount > 0) {
+    await recalculateAllAccountBalances();
+  }
 
   saveGoogleSheetConfig({
     lastSyncTimestamp: new Date().toISOString(),
     syncStatus: 'SUCCESS',
-    lastSyncMessage: `Imported ${importedCount} transactions (${duplicateCount} existing ignored).`
+    lastSyncMessage: `Synced Sheet: ${importedCount} imported, ${updatedCount} updated (${duplicateCount} unchanged).`
   });
 
   return {
     success: true,
     importedCount,
+    updatedCount,
     duplicateCount,
-    message: `Successfully synced with Google Sheet: ${importedCount} imported, ${duplicateCount} duplicates protected.`
+    message: `Google Sheet synced: ${importedCount} new, ${updatedCount} updated, ${duplicateCount} unchanged.`
   };
 }
 
@@ -1224,6 +1315,32 @@ if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
     flushSheetOutbox().catch(() => {});
   });
+}
+
+let lastAutoPullAt = 0;
+
+export async function autoSyncGoogleSheetInBackground(force = false): Promise<{
+  changed: boolean;
+  importedCount: number;
+  updatedCount: number;
+}> {
+  const now = Date.now();
+  if (!force && now - lastAutoPullAt < 60_000) {
+    return { changed: false, importedCount: 0, updatedCount: 0 };
+  }
+  lastAutoPullAt = now;
+  try {
+    await flushSheetOutbox();
+    const res = await pullFromGoogleSheet('Transactions');
+    const changed = (res.importedCount || 0) > 0 || (res.updatedCount || 0) > 0;
+    return {
+      changed,
+      importedCount: res.importedCount || 0,
+      updatedCount: res.updatedCount || 0
+    };
+  } catch {
+    return { changed: false, importedCount: 0, updatedCount: 0 };
+  }
 }
 
 export async function pushTransactionToGoogleSheet(

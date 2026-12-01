@@ -31,6 +31,7 @@ import {
 } from './services/featureFlags';
 import { Navbar, NavTabType } from './components/Navbar';
 import { startLiveBridgeListener, broadcastBudgetSnapshot, broadcastFXRates } from './services/liveBridgeSync';
+import { autoSyncGoogleSheetInBackground } from './services/googleSheetSync';
 import { parseSsoHashOnBoot, getActivePassportSession } from './services/sada-bridge';
 import { DashboardView } from './components/DashboardView';
 import { BillsAndLedgerView } from './components/BillsAndLedgerView';
@@ -202,11 +203,26 @@ export const App: React.FC = () => {
       else if (act === 'roster') setActiveTab('activity');
     };
     window.addEventListener('sadacash-shortcut-action', handleShortcutAction);
+
+    const runAutoSheetSync = () => {
+      autoSyncGoogleSheetInBackground().then(res => {
+        if (res.changed) {
+          refreshAllData();
+          showToast(`Synced from Google Sheet (${res.importedCount} new, ${res.updatedCount} updated).`);
+        }
+      });
+    };
+    runAutoSheetSync();
+    window.addEventListener('focus', runAutoSheetSync);
+    window.addEventListener('online', runAutoSheetSync);
+
     return () => {
       if (stopBridge) stopBridge();
       unsubNativeNotif();
       window.removeEventListener(STAGED_QUEUE_EVENT, handleQueueChanged);
       window.removeEventListener('sadacash-shortcut-action', handleShortcutAction);
+      window.removeEventListener('focus', runAutoSheetSync);
+      window.removeEventListener('online', runAutoSheetSync);
     };
   }, []);
 
