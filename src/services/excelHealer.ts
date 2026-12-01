@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx';
 import { db, recalculateAllAccountBalances } from '../db/db';
 import { 
   Transaction, 
@@ -213,6 +212,7 @@ function addMonthsToYearMonth(ym: string, monthsToAdd: number): string {
 
 // Main Excel Importer and Data Healer with Monthly Block & Clone Detection
 export async function parseAndHealExcelWorkbook(file: File): Promise<ExcelHealingSummary> {
+  const XLSX = await import('xlsx');
   const data = await file.arrayBuffer();
   const workbook = XLSX.read(data, { type: 'array', cellDates: true });
 
@@ -710,6 +710,7 @@ export async function parseAndHealExcelWorkbook(file: File): Promise<ExcelHealin
 
 // Export clean 6-sheet Excel workbook
 export async function exportToExcelWorkbook(): Promise<Blob> {
+  const XLSX = await import('xlsx');
   const wb = XLSX.utils.book_new();
 
   // 1. Expense Sheet
