@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import * as XLSX from 'xlsx';
 import {
   Account,
   Transaction,
@@ -36,7 +37,11 @@ import {
   HandCoins,
   AlertCircle,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Copy,
+  Check,
+  Download,
+  FileSpreadsheet
 } from 'lucide-react';
 import { NavTabType } from './Navbar';
 
@@ -81,6 +86,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [showConverter, setShowConverter] = useState(false);
   const [cardMappings, setCardMappings] = useState<CardMapping[]>([]);
   const [isCardRegistryOpen, setIsCardRegistryOpen] = useState(false);
+  const [copiedSummary, setCopiedSummary] = useState(false);
 
   useEffect(() => {
     db.card_mappings.toArray().then(setCardMappings);
@@ -186,6 +192,97 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     const creditCards = cardMappings.filter(c => c.cardKind === 'CREDIT');
     return { ccAccounts, totalPendingPKR, creditCards };
   }, [accounts, cardMappings, fxRates]);
+
+  const currencyTotals = useMemo(() => {
+    const map = new Map<string, { currency: string; total: number; pkrEquiv: number; accountCount: number }>();
+    for (const acc of accounts) {
+      if (acc.isCustodial) continue;
+      const bal = Number(acc.currentBalance || 0);
+      if (Math.abs(bal) < 0.005) continue;
+      const cur = acc.currency || 'PKR';
+      const rate = getSyncFXRate(cur, fxRates);
+      const existing = map.get(cur) || { currency: cur, total: 0, pkrEquiv: 0, accountCount: 0 };
+      existing.total = Math.round((existing.total + bal) * 100) / 100;
+      existing.pkrEquiv = Math.round((existing.pkrEquiv + bal * rate) * 100) / 100;
+      existing.accountCount += 1;
+      map.set(cur, existing);
+    }
+    return Array.from(map.values()).sort((a, b) => b.pkrEquiv - a.pkrEquiv);
+  }, [accounts, fxRates]);
+
+  const handleCopyNumbersSummary = async () => {
+    const lines = [
+      `Sada Hisab Snapshot (${new Date().toISOString().slice(0, 10)})`,
+      `Total Net Worth: ${formatCurrency(metrics.totalNetWorthPKR, 'PKR')}`,
+      '',
+      '=== Available by Original Currency ===',
+      ...currencyTotals.map(
+        c => `${c.currency}: ${formatCurrency(c.total, c.currency)} (≈ ${formatCurrency(c.pkrEquiv, 'PKR')}, ${c.accountCount} accts)`
+      ),
+      '',
+      '=== Non-Zero Accounts ===',
+      ...accounts
+        .filter(a => Math.abs(a.currentBalance || 0) >= 0.005)
+        .map(a => `${a.name} (${a.currency}): ${formatCurrency(a.currentBalance, a.currency)}`)
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopiedSummary(true);
+      setTimeout(() => setCopiedSummary(false), 2500);
+    } catch {
+      // ignore clipboard denial
+    }
+  };
+
+  const handleExportAccountsCSV = () => {
+    const rows = accounts.map(a => ({
+      Account: a.name,
+      Type: a.type,
+      Currency: a.currency,
+      OriginalBalance: a.currentBalance || 0,
+      PKREquivalent: Math.round((a.currentBalance || 0) * getSyncFXRate(a.currency, fxRates) * 100) / 100,
+      Custodial: a.isCustodial ? 'Yes' : 'No',
+      Notes: a.notes || ''
+    }));
+    const headers = Object.keys(rows[0] || {});
+    const esc = (v: unknown) => {
+      const s = String(v ?? '');
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const csv = [
+      headers.join(','),
+      ...rows.map(r => headers.map(h => esc((r as Record<string, unknown>)[h])).join(','))
+    ].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `SadaHisab-Balances-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportAccountsExcel = () => {
+    const accountRows = accounts.map(a => ({
+      Account: a.name,
+      Type: a.type,
+      Currency: a.currency,
+      OriginalBalance: a.currentBalance || 0,
+      PKREquivalent: Math.round((a.currentBalance || 0) * getSyncFXRate(a.currency, fxRates) * 100) / 100,
+      Custodial: a.isCustodial ? 'Yes' : 'No',
+      Notes: a.notes || ''
+    }));
+    const currencyRows = currencyTotals.map(c => ({
+      Currency: c.currency,
+      OriginalTotal: c.total,
+      PKREquivalent: c.pkrEquiv,
+      ActiveAccounts: c.accountCount
+    }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(currencyRows), 'By Currency');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(accountRows), 'All Accounts');
+    XLSX.writeFile(wb, `SadaHisab-Balances-${new Date().toISOString().slice(0, 10)}.xlsx`);
+  };
 
   const nonZeroCount = useMemo(
     () => accounts.filter(a => Math.abs(a.currentBalance || 0) >= 0.005).length,
@@ -353,6 +450,75 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="mt-2 text-xs text-slate-400">
             {metrics.khumsRemainingPKR === 0 ? 'All paid for this cycle' : 'Tap to pay or adjust calculation'}
           </div>
+        </div>
+      </div>
+
+      {/* Available by Original Currency + 1-Click Copy / Export */}
+      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h4 className="text-sm font-bold text-white flex items-center space-x-2">
+              <Banknote className="h-4 w-4 text-emerald-400" />
+              <span>Available by Original Currency ({currencyTotals.length})</span>
+            </h4>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Exact totals in each currency (tap any currency to filter accounts below, or copy/export all numbers)
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleCopyNumbersSummary()}
+              className="flex items-center space-x-1 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-semibold transition"
+            >
+              {copiedSummary ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5 text-cyan-400" />}
+              <span>{copiedSummary ? 'Copied!' : 'Copy Summary'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportAccountsCSV}
+              className="flex items-center space-x-1 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-semibold transition"
+            >
+              <Download className="h-3.5 w-3.5 text-cyan-400" />
+              <span>CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportAccountsExcel}
+              className="flex items-center space-x-1 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-semibold transition"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-400" />
+              <span>Excel</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-2.5">
+          {currencyTotals.map(item => (
+            <button
+              key={item.currency}
+              type="button"
+              onClick={() => setSearchQuery(prev => (prev === item.currency ? '' : item.currency))}
+              className={`p-3 rounded-xl border text-left transition ${
+                searchQuery === item.currency
+                  ? 'bg-emerald-950/50 border-emerald-500/70'
+                  : 'bg-slate-950/80 border-slate-800 hover:border-slate-700'
+              }`}
+            >
+              <div className="flex items-center justify-between text-[11px] font-bold">
+                <span className="text-emerald-400">{item.currency}</span>
+                <span className="text-slate-500 font-normal">{item.accountCount} accts</span>
+              </div>
+              <div className="mt-1 text-sm font-extrabold text-white font-mono truncate">
+                {formatCurrencyMasked(item.total, item.currency, isPrivacyMasked)}
+              </div>
+              {item.currency !== 'PKR' && (
+                <div className="text-[10px] text-slate-400 font-mono truncate mt-0.5">
+                  ≈ {formatCurrencyMasked(item.pkrEquiv, 'PKR', isPrivacyMasked)}
+                </div>
+              )}
+            </button>
+          ))}
         </div>
       </div>
 
