@@ -67,6 +67,7 @@ export interface Transaction {
   merchantOrRecipient?: string;
   sourceAccountId?: string;
   destinationAccountId?: string; // For transfers & CC settlements
+  destinationAmount?: number; // Converted amount credited to destinationAccountId when currencies differ
   beneficiaryPhone?: string; // e.g. 03120976573
   paymentChannel?: string; // Easypaisa, JazzCash, NayaPay, Raast, IBFT
   description?: string;

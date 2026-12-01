@@ -712,10 +712,10 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                       </td>
 
                       <td className="py-3 px-4 whitespace-nowrap">
-                        {tx.type === 'TRANSFER' ? (
+                        {tx.type === 'TRANSFER' || (tx.type === 'CREDIT_CARD_PAYMENT' && sourceAcc && destAcc) ? (
                           <div className="text-[11px]">
                             <div className="text-slate-300">{sourceAcc?.name || 'Source'}</div>
-                            <div className="text-slate-500">&darr; {destAcc?.name || 'Destination'}</div>
+                            <div className="text-cyan-400">&darr; {destAcc?.name || 'Destination'}</div>
                           </div>
                         ) : (
                           <span className="text-slate-300">
@@ -741,6 +741,13 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                             : ''}
                           {formatCurrencyMasked(tx.amount, tx.currency, isPrivacyMasked)}
                         </span>
+                        {tx.destinationAmount !== undefined &&
+                          destAcc &&
+                          destAcc.currency !== tx.currency && (
+                            <div className="text-[10px] text-cyan-300 font-normal">
+                              &rarr; {formatCurrencyMasked(tx.destinationAmount, destAcc.currency, isPrivacyMasked)}
+                            </div>
+                          )}
                       </td>
 
                       <td className="py-3 px-4 text-right font-mono text-slate-400 whitespace-nowrap">

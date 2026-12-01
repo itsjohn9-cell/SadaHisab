@@ -385,7 +385,7 @@ export async function adjustAccountBalance(params: {
         txDelta -= Number(tx.amount || 0);
       }
       if (tx.destinationAccountId === account.id && ['TRANSFER', 'INCOME', 'CREDIT_CARD_PAYMENT', 'RECONCILIATION_ADJUSTMENT'].includes(tx.type)) {
-        txDelta += Number(tx.amount || 0);
+        txDelta += Number(tx.destinationAmount ?? tx.amount ?? 0);
       }
     }
     const targetInitial = Math.round((amountInAccountCur - txDelta) * 100) / 100;
@@ -678,7 +678,7 @@ export async function recalculateAllAccountBalances() {
 
       if (tx.destinationAccountId === acc.id) {
         if (tx.type === 'TRANSFER' || tx.type === 'INCOME' || tx.type === 'CREDIT_CARD_PAYMENT' || tx.type === 'RECONCILIATION_ADJUSTMENT') {
-          balance += Number(tx.amount || 0);
+          balance += Number(tx.destinationAmount ?? tx.amount ?? 0);
         }
       }
     }

@@ -59,6 +59,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [isUploadingFile, setIsUploadingFile] = useState<boolean>(false);
   const [convertedPKR, setConvertedPKR] = useState<number>(0);
   const [convertedInAccountCur, setConvertedInAccountCur] = useState<number>(0);
+  const [convertedDestCur, setConvertedDestCur] = useState<number>(0);
   const [fxRateUsed, setFxRateUsed] = useState<number>(1.0);
   const [isKhumsPayment, setIsKhumsPayment] = useState<boolean>(false);
   const [khumsCycleYear, setKhumsCycleYear] = useState<number>(2026);
@@ -135,9 +136,17 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       accounts.find(a => a.currency === currency && a.currentBalance > 0) ||
       accounts.find(a => a.currency === currency) ||
       accounts[0];
-    if (defaultAcc) {
-      if (type === 'INCOME' || type === 'CREDIT_CARD_PAYMENT') setDestinationAccountId(defaultAcc.id);
-      else setSourceAccountId(defaultAcc.id);
+    if (type === 'INCOME') {
+      if (defaultAcc) setDestinationAccountId(defaultAcc.id);
+    } else if (type === 'CREDIT_CARD_PAYMENT') {
+      const bankAcc = accounts.find(a => a.type === 'BANK' && a.currency === currency) || defaultAcc;
+      const ccAcc = accounts.find(a => a.type === 'CREDIT_CARD' && a.currency === currency) || accounts.find(a => a.type === 'CREDIT_CARD');
+      if (bankAcc && !sourceAccountId) setSourceAccountId(bankAcc.id);
+      if (ccAcc && !destinationAccountId) setDestinationAccountId(ccAcc.id);
+    } else if (type === 'TRANSFER') {
+      if (defaultAcc && !sourceAccountId) setSourceAccountId(defaultAcc.id);
+    } else if (defaultAcc) {
+      setSourceAccountId(defaultAcc.id);
     }
   }, [currency, accounts, isOpen, type, editingTransaction]);
 
@@ -146,19 +155,28 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       if (amount <= 0) {
         setConvertedPKR(0);
         setConvertedInAccountCur(0);
+        setConvertedDestCur(0);
         return;
       }
       const res = await convertToPKR(amount, currency);
       setConvertedPKR(res.amountPKR);
       setFxRateUsed(res.fxRate);
 
-      const targetId = type === 'INCOME' || type === 'CREDIT_CARD_PAYMENT' ? destinationAccountId : sourceAccountId;
-      const targetAcc = accounts.find(a => a.id === targetId);
-      if (targetAcc && targetAcc.currency !== currency) {
-        const conv = await convertBetweenCurrencies(amount, currency, targetAcc.currency);
+      const srcId = type === 'INCOME' ? destinationAccountId : sourceAccountId;
+      const srcAcc = accounts.find(a => a.id === srcId);
+      if (srcAcc && srcAcc.currency !== currency) {
+        const conv = await convertBetweenCurrencies(amount, currency, srcAcc.currency);
         setConvertedInAccountCur(conv.convertedAmount);
       } else {
         setConvertedInAccountCur(amount);
+      }
+
+      const dstAcc = accounts.find(a => a.id === destinationAccountId);
+      if (dstAcc && dstAcc.currency !== currency) {
+        const convDst = await convertBetweenCurrencies(amount, currency, dstAcc.currency);
+        setConvertedDestCur(convDst.convertedAmount);
+      } else {
+        setConvertedDestCur(amount);
       }
     }
     updateConversion();
@@ -198,19 +216,36 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     e.preventDefault();
     if (amount <= 0) return;
 
-    const targetAccountId =
-      type === 'INCOME' || type === 'CREDIT_CARD_PAYMENT' ? destinationAccountId : sourceAccountId;
-    const targetAcc = accounts.find(a => a.id === targetAccountId);
+    const srcAcc = accounts.find(a => a.id === sourceAccountId);
+    const dstAcc = accounts.find(a => a.id === destinationAccountId);
+    const isTwoSided = type === 'TRANSFER' || type === 'CREDIT_CARD_PAYMENT';
+
     let finalAmount = Number(amount);
     let finalCurrency = currency;
+    let destinationAmount: number | undefined;
     let noteSuffix = '';
 
-    // If user enters in a currency different from the account's native currency, convert cleanly
-    if (targetAcc && targetAcc.currency !== currency && type !== 'TRANSFER') {
-      const conv = await convertBetweenCurrencies(amount, currency, targetAcc.currency);
-      finalAmount = conv.convertedAmount;
-      finalCurrency = targetAcc.currency;
-      noteSuffix = ` (Entered as ${amount} ${currency})`;
+    if (isTwoSided) {
+      if (srcAcc && srcAcc.currency !== currency) {
+        const convSrc = await convertBetweenCurrencies(amount, currency, srcAcc.currency);
+        finalAmount = convSrc.convertedAmount;
+        finalCurrency = srcAcc.currency;
+        noteSuffix = ` (Entered as ${amount} ${currency})`;
+      }
+      if (dstAcc && dstAcc.currency !== finalCurrency) {
+        const convDst = await convertBetweenCurrencies(finalAmount, finalCurrency, dstAcc.currency);
+        destinationAmount = convDst.convertedAmount;
+      } else if (dstAcc) {
+        destinationAmount = finalAmount;
+      }
+    } else {
+      const targetAcc = type === 'INCOME' ? dstAcc : srcAcc;
+      if (targetAcc && targetAcc.currency !== currency) {
+        const conv = await convertBetweenCurrencies(amount, currency, targetAcc.currency);
+        finalAmount = conv.convertedAmount;
+        finalCurrency = targetAcc.currency;
+        noteSuffix = ` (Entered as ${amount} ${currency})`;
+      }
     }
 
     const resolvedCategory =
@@ -232,11 +267,12 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       fxRateUsed,
       category: resolvedCategory,
       merchantOrRecipient: merchantOrRecipient.trim() || undefined,
-      sourceAccountId: type !== 'INCOME' && type !== 'CREDIT_CARD_PAYMENT' ? sourceAccountId : undefined,
+      sourceAccountId: type !== 'INCOME' && sourceAccountId ? sourceAccountId : undefined,
       destinationAccountId:
         type === 'TRANSFER' || type === 'INCOME' || type === 'CREDIT_CARD_PAYMENT'
-          ? destinationAccountId
+          ? destinationAccountId || undefined
           : undefined,
+      destinationAmount,
       beneficiaryPhone: beneficiaryPhone.trim() || undefined,
       paymentChannel: paymentChannel.trim() || undefined,
       description: `${description.trim()}${noteSuffix}`.trim() || undefined,
@@ -366,16 +402,19 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {type !== 'INCOME' && type !== 'CREDIT_CARD_PAYMENT' && (
-              <div className={type !== 'TRANSFER' ? 'sm:col-span-2' : ''}>
+            {type !== 'INCOME' && (
+              <div className={type !== 'TRANSFER' && type !== 'CREDIT_CARD_PAYMENT' ? 'sm:col-span-2' : ''}>
                 <label className="text-xs text-slate-400">
-                  {type === 'TRANSFER' ? 'From Account' : 'Paid From Account'}
+                  {type === 'TRANSFER' || type === 'CREDIT_CARD_PAYMENT'
+                    ? 'Paid From (Source Account)'
+                    : 'Paid From Account'}
                 </label>
                 <select
                   value={sourceAccountId}
                   onChange={e => setSourceAccountId(e.target.value)}
                   className="w-full mt-1 px-2.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
                 >
+                  {type === 'CREDIT_CARD_PAYMENT' && <option value="">Optional (Card only)</option>}
                   {accounts.map(a => (
                     <option key={a.id} value={a.id}>
                       {a.name} ({a.currency}: {formatCurrency(a.currentBalance || 0, a.currency)})
@@ -386,12 +425,12 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             )}
 
             {(type === 'TRANSFER' || type === 'INCOME' || type === 'CREDIT_CARD_PAYMENT') && (
-              <div className={type === 'INCOME' || type === 'CREDIT_CARD_PAYMENT' ? 'sm:col-span-2' : ''}>
+              <div className={type === 'INCOME' ? 'sm:col-span-2' : ''}>
                 <label className="text-xs text-slate-400">
                   {type === 'INCOME'
                     ? 'Deposited Into Account'
                     : type === 'CREDIT_CARD_PAYMENT'
-                    ? 'Credit Card Account Paid'
+                    ? 'Credit Card Paid (To)'
                     : 'To Destination Account'}
                 </label>
                 <select
@@ -411,26 +450,34 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           </div>
 
           {(() => {
-            const activeId =
-              type === 'INCOME' || type === 'CREDIT_CARD_PAYMENT'
-                ? destinationAccountId
-                : sourceAccountId;
-            const activeAcc = accounts.find(a => a.id === activeId);
-            if (!activeAcc) return null;
-            const prevBal = activeAcc.currentBalance || 0;
-            const delta =
-              type === 'INCOME' || type === 'CREDIT_CARD_PAYMENT'
-                ? convertedInAccountCur
-                : -convertedInAccountCur;
-            const nextBal = Math.round((prevBal + delta) * 100) / 100;
+            const srcAcc = type !== 'INCOME' ? accounts.find(a => a.id === sourceAccountId) : undefined;
+            const dstAcc =
+              type === 'INCOME' || type === 'TRANSFER' || type === 'CREDIT_CARD_PAYMENT'
+                ? accounts.find(a => a.id === destinationAccountId)
+                : undefined;
+            if (!srcAcc && !dstAcc) return null;
             return (
-              <div className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2 font-mono">
-                <span className="text-slate-400">
-                  Previous: <strong className="text-slate-200">{formatCurrency(prevBal, activeAcc.currency)}</strong>
-                </span>
-                <span className={delta >= 0 ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
-                  New Balance: {formatCurrency(nextBal, activeAcc.currency)}
-                </span>
+              <div className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs space-y-1 font-mono">
+                {srcAcc && (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-slate-400">
+                      From ({srcAcc.name}): <strong className="text-slate-200">{formatCurrency(srcAcc.currentBalance || 0, srcAcc.currency)}</strong>
+                    </span>
+                    <span className="text-rose-400 font-bold">
+                      New: {formatCurrency(Math.round(((srcAcc.currentBalance || 0) - convertedInAccountCur) * 100) / 100, srcAcc.currency)}
+                    </span>
+                  </div>
+                )}
+                {dstAcc && (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-slate-400">
+                      To ({dstAcc.name}): <strong className="text-slate-200">{formatCurrency(dstAcc.currentBalance || 0, dstAcc.currency)}</strong>
+                    </span>
+                    <span className="text-emerald-400 font-bold">
+                      New: {formatCurrency(Math.round(((dstAcc.currentBalance || 0) + convertedDestCur) * 100) / 100, dstAcc.currency)}
+                    </span>
+                  </div>
+                )}
               </div>
             );
           })()}
@@ -632,20 +679,55 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             )}
           </div>
 
-          <div className="flex justify-end space-x-2 pt-3 border-t border-slate-800">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-md transition"
-            >
-              Save
-            </button>
+          <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-800">
+            {editingTransaction ? (
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!confirm('Delete this transaction and recalculate account balances?')) return;
+                  await db.transactions.delete(editingTransaction.id);
+                  if (editingTransaction.receiptBlobId) await deleteReceiptBlob(editingTransaction.receiptBlobId);
+                  for (const att of editingTransaction.attachments || []) {
+                    await deleteReceiptBlob(att.id);
+                  }
+                  const wasKhums =
+                    Boolean(editingTransaction.isKhumsPayment) ||
+                    (editingTransaction.category || '').toLowerCase() === 'khums';
+                  if (wasKhums && editingTransaction.convertedAmountPKR > 0) {
+                    const yr =
+                      editingTransaction.khumsCycleYear ||
+                      (editingTransaction.billingMonth && /^\d{4}$/.test(editingTransaction.billingMonth)
+                        ? Number(editingTransaction.billingMonth)
+                        : undefined);
+                    await adjustKhumsPaymentDelta(-Number(editingTransaction.convertedAmountPKR), yr);
+                  }
+                  await recalculateAllAccountBalances();
+                  onSuccess();
+                  onClose();
+                }}
+                className="flex items-center space-x-1 px-3 py-2 bg-rose-950/60 hover:bg-rose-900/70 text-rose-300 border border-rose-800/60 rounded-xl text-xs font-semibold transition"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Delete</span>
+              </button>
+            ) : (
+              <div />
+            )}
+            <div className="flex items-center space-x-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-md transition"
+              >
+                Save
+              </button>
+            </div>
           </div>
         </form>
       </div>
