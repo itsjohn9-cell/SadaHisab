@@ -11,6 +11,7 @@ import { getKhumsPayablePKR, getKhumsRemainingPKR } from '../khumsEngine';
 import { parseSMSMessage } from '../smsParser';
 import { convertCurrencySync, getSyncFXRate } from '../fxService';
 import { exportJSONBackup, restoreJSONBackup, runAutoBackupIfDue, getLatestAutoBackup } from '../excelHealer';
+import { parseExtractedReceiptText } from '../billScanner';
 import { buildSheetRowForTransaction, ORGANIZED_SHEET_HEADERS, processGoogleSheetRows } from '../googleSheetSync';
 import { KhumsSnapshot } from '../../types';
 
@@ -466,5 +467,31 @@ describe('SadaHisab Financial Core', () => {
     const latest = await getLatestAutoBackup();
     expect(latest).not.toBeNull();
     expect(latest?.json).not.toContain('auto_backup_latest_json');
+  });
+
+  it('parses UAE bank transaction screenshot text accurately without picking Balance amount', () => {
+    const sampleOcr = `12:50
+Transaction details
+Amount
+Ð10,000.00
+1 Dec 2026 7:58:40 AM
+Success
+Transaction description
+PDC I/W CLEARING CHEQUE SAEED MOHAMMED ALI ALKAMDA
+Balance amount
+Ð22,260.72
+Value date
+01 Dec 2026
+Ref / cheque number
+28672931519
+Product number
+**** 0001`;
+
+    const parsed = parseExtractedReceiptText(sampleOcr, 'LOCAL_OCR');
+    expect(parsed.totalAmount).toBe(10000);
+    expect(parsed.currency).toBe('AED');
+    expect(parsed.date).toBe('2026-12-01');
+    expect(parsed.merchant).toContain('PDC I/W CLEARING CHEQUE SAEED MOHAMMED ALI ALKAMDA');
+    expect(parsed.billReferenceNumber).toBe('28672931519');
   });
 });

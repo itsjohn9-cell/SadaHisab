@@ -28,7 +28,8 @@ import {
   computeTransactionDedupeHash 
 } from '../services/deduplicationEngine';
 import { db, recalculateAllAccountBalances } from '../db/db';
-import { convertToPKR } from '../services/fxService';
+import { convertToPKR, getSupportedEntryCurrencies } from '../services/fxService';
+import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
 import { formatCurrency } from '../utils/formatters';
 import { 
   Account, 
@@ -57,6 +58,8 @@ export const BillScannerModal: React.FC<BillScannerModalProps> = ({
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [ocrStatus, setOcrStatus] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [billType, setBillType] = useState<'EXPENSE' | 'INCOME'>('EXPENSE');
+  const [showRawText, setShowRawText] = useState<boolean>(false);
 
   // Extracted Single Bill State
   const [extractedBill, setExtractedBill] = useState<ExtractedBillData | null>(null);
@@ -217,7 +220,7 @@ export const BillScannerModal: React.FC<BillScannerModalProps> = ({
     const tx: Transaction = {
       id: `bill-${Date.now()}`,
       date: billDate,
-      type: 'EXPENSE',
+      type: billType,
       amount: billAmount,
       currency: billCurrency,
       convertedAmountPKR: converted.amountPKR,
@@ -225,7 +228,8 @@ export const BillScannerModal: React.FC<BillScannerModalProps> = ({
       category: extractedBill.category || 'General Expense',
       subCategory: extractedBill.subCategory,
       merchantOrRecipient: extractedBill.merchant || 'Vendor',
-      sourceAccountId: targetAccount,
+      sourceAccountId: billType === 'EXPENSE' ? targetAccount : undefined,
+      destinationAccountId: billType === 'INCOME' ? targetAccount : undefined,
       description: extractedBill.billReferenceNumber ? `Invoice Ref: ${extractedBill.billReferenceNumber}` : 'Scanned receipt entry',
       status: 'CONFIRMED',
       sourceChannel: 'OCR',
@@ -361,13 +365,27 @@ export const BillScannerModal: React.FC<BillScannerModalProps> = ({
               Supports .pdf, .jpg, .png, .webp. Automatically parses DEWA, StromFiber, Imtiaz receipts, PSO fuel slips, or multi-page bank statements.
             </p>
 
-            <div className="pt-2 flex justify-center">
+            <div className="pt-2 flex flex-wrap justify-center gap-2">
               <label className="inline-flex items-center space-x-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold cursor-pointer shadow-md transition">
-                <FileText className="h-4 w-4" />
-                <span>Browse File</span>
+                <Camera className="h-4 w-4" />
+                <span>Take Photo</span>
                 <input
                   type="file"
-                  accept=".pdf, .jpg, .jpeg, .png, .webp"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleProcessFile(f);
+                  }}
+                  className="hidden"
+                />
+              </label>
+              <label className="inline-flex items-center space-x-2 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-semibold border border-slate-700 cursor-pointer shadow-md transition">
+                <FileText className="h-4 w-4" />
+                <span>Browse File / PDF</span>
+                <input
+                  type="file"
+                  accept=".pdf, .jpg, .jpeg, .png, .webp, image/*"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     if (f) handleProcessFile(f);
@@ -453,48 +471,132 @@ export const BillScannerModal: React.FC<BillScannerModalProps> = ({
           </div>
         )}
 
-        {/* Extracted Single Bill Card */}
+        {/* Extracted Single Bill Card (Fully Editable) */}
         {extractedBill && !isStatementMode && (
           <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-5 space-y-4">
-            <div className="flex items-start justify-between">
-              <div>
-                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800">
-                  {extractedBill.sourceEngine} EXTRACTED
-                </span>
-                <h4 className="text-lg font-bold text-white mt-1">
-                  {extractedBill.merchant}
-                </h4>
-              </div>
-              <div className="text-right">
-                <div className="text-2xl font-black text-white font-mono">
-                  {formatCurrency(extractedBill.totalAmount || 0, extractedBill.currency || 'PKR')}
-                </div>
-                <span className="text-xs text-slate-400 font-mono">{extractedBill.currency || 'PKR'}</span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800">
+                {extractedBill.sourceEngine} EXTRACTED — EDITABLE
+              </span>
+              <div className="flex items-center space-x-1 bg-slate-900 p-0.5 rounded-lg border border-slate-800 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setBillType('EXPENSE')}
+                  className={`px-2.5 py-1 rounded-md transition ${billType === 'EXPENSE' ? 'bg-rose-600 text-white' : 'text-slate-400 hover:text-white'}`}
+                >
+                  Expense
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBillType('INCOME')}
+                  className={`px-2.5 py-1 rounded-md transition ${billType === 'INCOME' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'}`}
+                >
+                  Income
+                </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div className="sm:col-span-2">
+                <label className="text-[10px] text-slate-400 font-semibold">Merchant / Description</label>
+                <input
+                  type="text"
+                  value={extractedBill.merchant || ''}
+                  onChange={(e) => setExtractedBill({ ...extractedBill, merchant: e.target.value })}
+                  className="w-full mt-0.5 px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-white font-semibold focus:border-emerald-500 focus:outline-none"
+                  placeholder="Merchant or payee"
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                <div className="col-span-2">
+                  <label className="text-[10px] text-slate-400 font-semibold">Amount</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={extractedBill.totalAmount || ''}
+                    onChange={(e) => setExtractedBill({ ...extractedBill, totalAmount: parseFloat(e.target.value) || 0 })}
+                    className="w-full mt-0.5 px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-white font-mono font-bold focus:border-emerald-500 focus:outline-none"
+                    placeholder="0.00"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] text-slate-400 font-semibold">Cur</label>
+                  <select
+                    value={extractedBill.currency || 'PKR'}
+                    onChange={(e) => setExtractedBill({ ...extractedBill, currency: e.target.value as Currency })}
+                    className="w-full mt-0.5 px-1.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-white font-mono focus:border-emerald-500 focus:outline-none"
+                  >
+                    {getSupportedEntryCurrencies().map(c => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <div>
-                <label className="text-[10px] text-slate-500">Date</label>
-                <div className="font-mono text-slate-200">{extractedBill.date}</div>
+                <label className="text-[10px] text-slate-400 font-semibold">Date</label>
+                <input
+                  type="date"
+                  value={extractedBill.date || ''}
+                  onChange={(e) => setExtractedBill({ ...extractedBill, date: e.target.value })}
+                  className="w-full mt-0.5 px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-white font-mono focus:border-emerald-500 focus:outline-none"
+                />
               </div>
               <div>
-                <label className="text-[10px] text-slate-500">Category</label>
-                <div className="text-emerald-400 font-semibold">{extractedBill.category}</div>
+                <label className="text-[10px] text-slate-400 font-semibold">Category</label>
+                <select
+                  value={extractedBill.category || 'Household'}
+                  onChange={(e) => setExtractedBill({ ...extractedBill, category: e.target.value })}
+                  className="w-full mt-0.5 px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-white focus:border-emerald-500 focus:outline-none"
+                >
+                  {[...new Set([extractedBill.category || 'Household', ...DEFAULT_EXPENSE_CATEGORIES, 'Income', 'Salary', 'Utilities', 'Petrol', 'Groceries', 'Household'])].map(cat => (
+                    <option key={cat} value={cat}>{cat}</option>
+                  ))}
+                </select>
               </div>
               <div>
-                <label className="text-[10px] text-slate-500">Payment Account</label>
+                <label className="text-[10px] text-slate-400 font-semibold">Payment Account</label>
                 <select
                   value={targetAccount}
                   onChange={(e) => setTargetAccount(e.target.value)}
-                  className="w-full mt-0.5 px-2 py-1 bg-slate-900 border border-slate-700 rounded text-xs text-white"
+                  className="w-full mt-0.5 px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-white focus:border-emerald-500 focus:outline-none"
                 >
                   {accounts.map(a => (
-                    <option key={a.id} value={a.id}>{a.name}</option>
+                    <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>
                   ))}
                 </select>
               </div>
             </div>
+
+            <div>
+              <label className="text-[10px] text-slate-400 font-semibold">Reference / Notes</label>
+              <input
+                type="text"
+                value={extractedBill.billReferenceNumber || ''}
+                onChange={(e) => setExtractedBill({ ...extractedBill, billReferenceNumber: e.target.value })}
+                className="w-full mt-0.5 px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-slate-200 focus:border-emerald-500 focus:outline-none"
+                placeholder="Cheque / Invoice Ref / Additional notes"
+              />
+            </div>
+
+            {extractedBill.rawText && (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowRawText(v => !v)}
+                  className="text-[11px] text-slate-400 hover:text-emerald-400 underline"
+                >
+                  {showRawText ? 'Hide Raw OCR Text' : 'View Raw OCR Text'}
+                </button>
+                {showRawText && (
+                  <pre className="mt-1.5 p-2.5 bg-slate-900 border border-slate-800 rounded-lg text-[10px] text-slate-300 font-mono whitespace-pre-wrap max-h-28 overflow-y-auto">
+                    {extractedBill.rawText}
+                  </pre>
+                )}
+              </div>
+            )}
 
             {/* Line items if present */}
             {extractedBill.lineItems && extractedBill.lineItems.length > 0 && (

@@ -369,6 +369,25 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
               type="button"
               onClick={() => {
                 onClose();
+                onOpenBillScanner();
+              }}
+              className="w-full p-3.5 rounded-xl bg-teal-950/40 hover:bg-teal-900/50 border border-teal-700/50 text-left flex items-start space-x-3 transition"
+            >
+              <div className="p-2 rounded-lg bg-teal-500/20 text-teal-300 shrink-0">
+                <Camera className="h-5 w-5" />
+              </div>
+              <div>
+                <div className="text-sm font-bold text-white">Add Bill from Picture / PDF (OCR)</div>
+                <div className="text-xs text-slate-400 mt-0.5">
+                  Take a photo, upload a screenshot or PDF, and review/edit details before saving
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
                 onOpenQuickPaste();
               }}
               className="w-full p-3.5 rounded-xl bg-cyan-950/40 hover:bg-cyan-900/50 border border-cyan-700/50 text-left flex items-start space-x-3 transition"

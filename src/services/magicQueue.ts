@@ -10,6 +10,7 @@ export interface StagedInboxItem extends ParsedSMSResult {
 }
 
 const STAGED_INBOX_STORAGE_KEY = 'SADA_HISAB_STAGED_INBOX_V1';
+const DISMISSED_FINGERPRINTS_KEY = 'SADA_HISAB_DISMISSED_SMS_FP_V1';
 export const STAGED_QUEUE_EVENT = 'sadacash-staged-queue-changed';
 
 function emitQueueChange(count: number) {
@@ -42,7 +43,31 @@ export function saveStagedInbox(items: StagedInboxItem[]): StagedInboxItem[] {
 }
 
 function makeFingerprint(item: Pick<ParsedSMSResult, 'rawText' | 'amount' | 'date'>): string {
-  return `${item.date}|${item.amount}|${item.rawText.trim().slice(0, 120).toLowerCase()}`;
+  const normalizedRaw = (item.rawText || '').replace(/\s+/g, ' ').trim().slice(0, 120).toLowerCase();
+  return `${item.date}|${item.amount}|${normalizedRaw}`;
+}
+
+function loadDismissedFingerprints(): Set<string> {
+  try {
+    if (typeof localStorage === 'undefined') return new Set();
+    const raw = localStorage.getItem(DISMISSED_FINGERPRINTS_KEY);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? new Set(arr.filter(x => typeof x === 'string')) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function rememberDismissedFingerprints(fps: string[]): void {
+  if (fps.length === 0) return;
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const set = loadDismissedFingerprints();
+    for (const fp of fps) set.add(fp);
+    const trimmed = Array.from(set).slice(-500);
+    localStorage.setItem(DISMISSED_FINGERPRINTS_KEY, JSON.stringify(trimmed));
+  } catch {}
 }
 
 export function stageParsedResults(
@@ -56,6 +81,7 @@ export function stageParsedResults(
 } {
   const existing = loadStagedInbox();
   const seen = new Set(existing.map(makeFingerprint));
+  const dismissed = loadDismissedFingerprints();
   const added: StagedInboxItem[] = [];
   const blocked: ParsedSMSResult[] = [];
 
@@ -65,7 +91,7 @@ export function stageParsedResults(
       continue;
     }
     const fp = makeFingerprint(res);
-    if (seen.has(fp)) continue;
+    if (seen.has(fp) || dismissed.has(fp)) continue;
     seen.add(fp);
 
     added.push({
@@ -90,11 +116,18 @@ export function updateStagedInboxItem(
 }
 
 export function removeStagedInboxItem(id: string): StagedInboxItem[] {
-  const updated = loadStagedInbox().filter(item => item.id !== id);
+  const current = loadStagedInbox();
+  const target = current.find(item => item.id === id);
+  if (target) {
+    rememberDismissedFingerprints([makeFingerprint(target)]);
+  }
+  const updated = current.filter(item => item.id !== id);
   return saveStagedInbox(updated);
 }
 
 export function clearStagedInbox(): StagedInboxItem[] {
+  const current = loadStagedInbox();
+  rememberDismissedFingerprints(current.map(makeFingerprint));
   return saveStagedInbox([]);
 }
 

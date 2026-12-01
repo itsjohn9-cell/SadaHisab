@@ -187,8 +187,10 @@ export function parseExtractedReceiptText(rawText: string, engine: 'LOCAL_PDF' |
 
   const lower = rawText.toLowerCase();
 
-  // Detect Currency
-  if (lower.includes('aed') || lower.includes('dirham') || lower.includes('dh') || lower.includes('dewa') || lower.includes('addc') || lower.includes('adcb')) {
+  // Detect Currency (including UAE Dirham symbol Ð / Đ and bank-screenshot cues)
+  if (
+    /[ÐĐ]|aed|dirham|\bdh\b|dewa|addc|adcb|alkamda|dubai|abu dhabi/i.test(rawText)
+  ) {
     currency = 'AED';
   } else if (lower.includes('usd') || lower.includes('$') || lower.includes('wise')) {
     currency = 'USD';
@@ -244,35 +246,64 @@ export function parseExtractedReceiptText(rawText: string, engine: 'LOCAL_PDF' |
   } else if (lower.includes('muhammadi')) {
     merchant = 'Muhammadi Welfare Trust';
     category = 'Donation';
-  } else if (lines.length > 0) {
-    // First line often holds store name
-    merchant = lines[0].slice(0, 35);
+  } else {
+    // Look for labeled description/merchant lines first (common in bank app screenshots)
+    const descIdx = lines.findIndex(l =>
+      /^(transaction description|description|paid to|merchant|beneficiary|narration)\b/i.test(l)
+    );
+    if (descIdx !== -1) {
+      const sameLineVal = lines[descIdx].replace(/^(transaction description|description|paid to|merchant|beneficiary|narration)\s*[:\-]?\s*/i, '').trim();
+      const nextLineVal = lines[descIdx + 1] ? lines[descIdx + 1].trim() : '';
+      const candidate = sameLineVal || nextLineVal;
+      if (candidate) {
+        merchant = candidate.slice(0, 60);
+      }
+    } else {
+      // Skip phone status bar / generic UI header lines
+      const meaningfulLine = lines.find(
+        l =>
+          l.length >= 4 &&
+          !/^\d{1,2}:\d{2}/.test(l) &&
+          !/^(transaction details|amount|success|balance amount|value date|product number|ref)/i.test(l) &&
+          /[a-zA-Z]{3,}/.test(l)
+      );
+      if (meaningfulLine) {
+        merchant = meaningfulLine.slice(0, 45);
+      }
+    }
   }
 
-  // Extract Date
-  const dateMatch = rawText.match(/(\d{1,2})[\/\.-](\d{1,2}|\w{3})[\/\.-](\d{2,4})/);
+  // Extract Date (format using local calendar date to avoid UTC off-by-one shift)
+  const dateMatch = rawText.match(/(\d{1,2})[\s\/\.-]+(\d{1,2}|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[\s\/\.-]+(\d{2,4})/i);
   if (dateMatch) {
     try {
-      const parsedD = Date.parse(dateMatch[0]);
-      if (!isNaN(parsedD)) {
-        date = new Date(parsedD).toISOString().split('T')[0];
+      const parsedD = new Date(dateMatch[0]);
+      if (!isNaN(parsedD.getTime())) {
+        const y = parsedD.getFullYear();
+        const m = String(parsedD.getMonth() + 1).padStart(2, '0');
+        const d = String(parsedD.getDate()).padStart(2, '0');
+        date = `${y}-${m}-${d}`;
       }
     } catch {
       // keep today
     }
   }
 
-  // Extract Total Amount
+  // Extract Total Amount (prioritize labeled Amount / Total across newlines, exclude Balance amount)
   if (totalAmount === 0) {
-    // Search for keywords like "Total", "Grand Total", "Net Amount", "Amount Paid"
-    const totalMatch = rawText.match(/(?:Total|Grand Total|Net Amount|Total Amount|Amount Due|Paid)\s*[:=]?\s*(?:Rs\.?|PKR|AED|USD|\$)?\s*([0-9,]+(?:\.[0-9]{1,2})?)/i);
-    if (totalMatch) {
-      totalAmount = parseFloat(totalMatch[1].replace(/,/g, '')) || 0;
+    const labeledMatch = rawText.match(
+      /(?:^|\n)\s*(?:Grand Total|Net Amount|Total Amount|Amount Due|Amount Paid|Total|Amount)\s*[:=\n\r\s]*(?:Rs\.?|PKR|AED|USD|\$|£|Ð|Đ|D)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i
+    );
+    if (labeledMatch) {
+      totalAmount = parseFloat(labeledMatch[1].replace(/,/g, '')) || 0;
     } else {
-      // Fallback: search for highest numeric decimal in text
-      const nums = rawText.match(/[0-9]+(?:\.[0-9]{2})/g);
+      // Fallback: exclude Balance lines, then pick highest comma/decimal amount
+      const withoutBalance = lines
+        .filter((l, idx) => !/balance/i.test(l) && !(idx > 0 && /balance/i.test(lines[idx - 1])))
+        .join('\n');
+      const nums = withoutBalance.match(/[0-9][0-9,]*\.[0-9]{2}/g);
       if (nums) {
-        const parsedNums = nums.map(n => parseFloat(n)).filter(n => n > 0 && n < 1000000);
+        const parsedNums = nums.map(n => parseFloat(n.replace(/,/g, ''))).filter(n => n > 0 && n < 100000000);
         if (parsedNums.length > 0) {
           totalAmount = Math.max(...parsedNums);
         }
@@ -280,8 +311,8 @@ export function parseExtractedReceiptText(rawText: string, engine: 'LOCAL_PDF' |
     }
   }
 
-  // Extract Bill Reference Number
-  const refMatch = rawText.match(/(?:Ref|Bill No|Invoice No|Receipt No|Account No|Voucher No)\s*[:#]?\s*([A-Za-z0-9\-]+)/i);
+  // Extract Bill / Cheque Reference Number (supports same-line or next-line value)
+  const refMatch = rawText.match(/(?:Ref\s*\/\s*cheque number|Ref(?:erence)?|Bill No|Invoice No|Receipt No|Account No|Voucher No)\s*[:#\n\r\s]*([A-Za-z0-9\-]{4,})/i);
   if (refMatch) {
     billRef = refMatch[1];
   }
