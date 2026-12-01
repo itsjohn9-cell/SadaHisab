@@ -94,6 +94,19 @@ function mapCurrencyToken(tokenLower: string): Currency {
   return 'PKR';
 }
 
+export function extractCardLast4(text: string): string | undefined {
+  const patterns = [
+    /\b(?:card|cr\.?\s*card|debit\s+card|visa|mastercard)\b[^0-9\n]{0,24}(?:ending(?:\s+(?:with|in))?|no\.?|#|\*+|x+)?\s*(\d{4})\b/i,
+    /\bending(?:\s+(?:with|in))?\s*[:#*\-x]*\s*(\d{4})\b/i,
+    /(?:\*{2,4}|x{2,4})\s*(\d{4})\b/i
+  ];
+  for (const pat of patterns) {
+    const m = text.match(pat);
+    if (m && m[1]) return m[1];
+  }
+  return undefined;
+}
+
 function resolveValidAccountId(
   preferredId: string,
   currency: Currency,
@@ -458,6 +471,22 @@ export async function parseSMSMessage(
     }
   }
 
+  // Extract card last 4 digits (e.g. "ending 4805" or "****4805")
+  const cardLast4 = extractCardLast4(trimmed);
+  let cardLast4Matched = false;
+
+  if (cardLast4 && availableAccounts && availableAccounts.length > 0) {
+    const matchedAcc = availableAccounts.find(
+      a => a.cardLast4 && a.cardLast4.replace(/\D/g, '').slice(-4) === cardLast4
+    );
+    if (matchedAcc) {
+      inferredAccountId = matchedAcc.id;
+      cardLast4Matched = true;
+      confidence = 'HIGH';
+      ruleApplied = `CARD_LAST4_MATCH: *${cardLast4}`;
+    }
+  }
+
   // Ensure inferredAccountId points to a real existing account when accounts are provided
   inferredAccountId = resolveValidAccountId(inferredAccountId, currency, availableAccounts);
 
@@ -474,6 +503,8 @@ export async function parseSMSMessage(
     currency,
     direction,
     inferredAccountId,
+    cardLast4,
+    cardLast4Matched,
     merchantOrRecipient: merchant,
     category,
     subCategory,

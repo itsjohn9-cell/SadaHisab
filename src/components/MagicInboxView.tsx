@@ -23,7 +23,8 @@ import {
   db,
   getBlockedOTPCounter,
   learnMerchantRule,
-  recalculateAllAccountBalances
+  recalculateAllAccountBalances,
+  saveAccountCardLast4
 } from '../db/db';
 import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
 import { convertToPKR, getSupportedEntryCurrencies } from '../services/fxService';
@@ -73,6 +74,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
   const [stagedItems, setStagedItems] = useState<StagedInboxItem[]>(() => loadStagedInbox());
   const [transientOTPCards, setTransientOTPCards] = useState<ParsedSMSResult[]>([]);
   const [editingIds, setEditingIds] = useState<Record<string, boolean>>({});
+  const [rememberCardIds, setRememberCardIds] = useState<Record<string, boolean>>({});
   const [blockedCount, setBlockedCount] = useState<number>(0);
   const [isParsing, setIsParsing] = useState(false);
   const [showAndroidModal, setShowAndroidModal] = useState(false);
@@ -158,16 +160,23 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
         setTransientOTPCards(prev => [...blocked, ...prev].slice(0, 5));
       }
 
-      // Auto-open inline edit for any item whose amount couldn't be detected (amount <= 0)
+      // Auto-open inline edit for items needing amount OR unlinked card last-4
       if (added.length > 0) {
-        const needsAmountIds: Record<string, boolean> = {};
+        const autoOpenIds: Record<string, boolean> = {};
+        const autoRememberIds: Record<string, boolean> = {};
         added.forEach(item => {
-          if (!item.amount || item.amount <= 0) {
-            needsAmountIds[item.id] = true;
+          if (!item.amount || item.amount <= 0 || (Boolean(item.cardLast4) && !item.cardLast4Matched)) {
+            autoOpenIds[item.id] = true;
+          }
+          if (item.cardLast4 && !item.cardLast4Matched) {
+            autoRememberIds[item.id] = true;
           }
         });
-        if (Object.keys(needsAmountIds).length > 0) {
-          setEditingIds(prev => ({ ...prev, ...needsAmountIds }));
+        if (Object.keys(autoOpenIds).length > 0) {
+          setEditingIds(prev => ({ ...prev, ...autoOpenIds }));
+        }
+        if (Object.keys(autoRememberIds).length > 0) {
+          setRememberCardIds(prev => ({ ...prev, ...autoRememberIds }));
         }
       }
 
@@ -384,6 +393,14 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
     };
 
     await db.transactions.add(newTx);
+    if (
+      item.cardLast4 &&
+      item.inferredAccountId &&
+      rememberCardIds[item.id] !== false &&
+      (!item.cardLast4Matched || rememberCardIds[item.id] === true)
+    ) {
+      await saveAccountCardLast4(item.inferredAccountId, item.cardLast4);
+    }
     await recalculateAllAccountBalances();
 
     setStagedItems(removeStagedInboxItem(item.id));
@@ -429,6 +446,14 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
         sourceChannel: 'SMS'
       };
       await db.transactions.add(newTx);
+      if (
+        item.cardLast4 &&
+        item.inferredAccountId &&
+        rememberCardIds[item.id] !== false &&
+        (!item.cardLast4Matched || rememberCardIds[item.id] === true)
+      ) {
+        await saveAccountCardLast4(item.inferredAccountId, item.cardLast4);
+      }
     }
 
     await recalculateAllAccountBalances();
@@ -749,6 +774,19 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                             Needs Amount
                           </span>
                         )}
+                        {item.cardLast4 && (
+                          <span
+                            className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${
+                              item.cardLast4Matched
+                                ? 'bg-emerald-950 text-emerald-300 border-emerald-700'
+                                : 'bg-amber-950 text-amber-300 border-amber-700'
+                            }`}
+                          >
+                            {item.cardLast4Matched
+                              ? `Card *${item.cardLast4} Linked`
+                              : `Card *${item.cardLast4} (Pick Card)`}
+                          </span>
+                        )}
                       </div>
                       <h4 className="text-base font-bold text-white mt-1.5 truncate">
                         {item.merchantOrRecipient}
@@ -841,12 +879,18 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                           <label className="text-[10px] text-slate-400 block mb-1">Account</label>
                           <select
                             value={item.inferredAccountId || ''}
-                            onChange={e => handleUpdateField(item.id, { inferredAccountId: e.target.value })}
+                            onChange={e => {
+                              handleUpdateField(item.id, { inferredAccountId: e.target.value });
+                              if (item.cardLast4) {
+                                setRememberCardIds(prev => ({ ...prev, [item.id]: true }));
+                              }
+                            }}
                             className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
                           >
                             {accounts.map(acc => (
                               <option key={acc.id} value={acc.id}>
-                                {acc.name} ({acc.currency})
+                                {acc.name}
+                                {acc.cardLast4 ? ` (*${acc.cardLast4})` : ''} ({acc.currency})
                               </option>
                             ))}
                           </select>
@@ -880,6 +924,23 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                           className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
                         />
                       </div>
+
+                      {item.cardLast4 && item.inferredAccountId && (
+                        <label className="flex items-center space-x-2 text-[11px] text-emerald-300 bg-emerald-950/30 border border-emerald-800/50 rounded-lg px-2.5 py-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={rememberCardIds[item.id] !== false}
+                            onChange={e =>
+                              setRememberCardIds(prev => ({ ...prev, [item.id]: e.target.checked }))
+                            }
+                            className="rounded border-slate-700 bg-slate-900 text-emerald-500"
+                          />
+                          <span>
+                            Remember card <strong>*{item.cardLast4}</strong> for{' '}
+                            <strong>{accountName}</strong>
+                          </span>
+                        </label>
+                      )}
 
                       <div className="text-[10px] text-slate-500 font-mono bg-slate-900/70 p-2 rounded border border-slate-800 break-words">
                         SMS: {item.rawText}

@@ -13,7 +13,7 @@ import {
   PlusCircle
 } from 'lucide-react';
 import { Account, AccountCountry, AccountType, Currency, FXRate, RosterItem } from '../types';
-import { adjustAccountBalance, createNewAccount, db } from '../db/db';
+import { adjustAccountBalance, createNewAccount, db, saveAccountCardLast4 } from '../db/db';
 import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
 import { convertBetweenCurrencies, getSupportedEntryCurrencies } from '../services/fxService';
 import { FeatureRegistryState } from '../services/featureFlags';
@@ -78,6 +78,8 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
   const [newAccKhumsExempt, setNewAccKhumsExempt] = useState<boolean>(false);
   const [newAccDueDate, setNewAccDueDate] = useState<string>('');
   const [newAccNotes, setNewAccNotes] = useState<string>('');
+  const [newAccCardLast4, setNewAccCardLast4] = useState<string>('');
+  const [editCardLast4, setEditCardLast4] = useState<string>('');
 
   // New bill form state
   const [billName, setBillName] = useState<string>('');
@@ -101,6 +103,7 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
       setSelectedAccountId(target.id);
       setInputCurrency(target.currency);
       setBillAccountId(target.id);
+      setEditCardLast4(target.cardLast4 || '');
     }
     setAmount('');
     setBalCategory('Balance Update');
@@ -112,6 +115,7 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
     setNewAccBalance('0');
     setNewAccDueDate('');
     setNewAccNotes('');
+    setNewAccCardLast4('');
     setNewAccKhumsExempt(false);
     setBillCustomCategory('');
   }, [isOpen, initialMode, initialAccountId, accounts]);
@@ -155,6 +159,9 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
         category: resolvedCategory,
         note
       });
+      if (editCardLast4.trim().length === 4) {
+        await saveAccountCardLast4(selectedAccountId, editCardLast4);
+      }
       onSuccess(
         `Updated ${res.accountName} -> ${formatCurrency(res.newBalance, res.accountCurrency)}`
       );
@@ -186,6 +193,7 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
         counterpartyType: newAccType === 'LOAN_RECEIVABLE' ? newAccCounterpartyType : undefined,
         customCategoryLabel: newAccType === 'OTHER' ? newAccCustomLabel.trim() || 'Others' : undefined,
         dueDate: newAccType === 'LOAN_RECEIVABLE' ? newAccDueDate || undefined : undefined,
+        cardLast4: newAccCardLast4.trim() || undefined,
         notes: newAccNotes.trim() || undefined
       });
       onSuccess(
@@ -455,16 +463,47 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
               </div>
               <select
                 value={selectedAccountId}
-                onChange={e => setSelectedAccountId(e.target.value)}
+                onChange={e => {
+                  const id = e.target.value;
+                  setSelectedAccountId(id);
+                  const found = accounts.find(a => a.id === id);
+                  if (found) setEditCardLast4(found.cardLast4 || '');
+                }}
                 className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white"
               >
                 {accounts.map(a => (
                   <option key={a.id} value={a.id}>
                     {a.name}
+                    {a.cardLast4 ? ` (*${a.cardLast4})` : ''}
                     {a.subAccountName ? ` • ${a.subAccountName}` : ''} ({a.currency})
                   </option>
                 ))}
               </select>
+              {(selectedAccount?.type === 'CREDIT_CARD' || selectedAccount?.type === 'BANK') && (
+                <div className="mt-2 flex items-center gap-2">
+                  <input
+                    type="text"
+                    maxLength={4}
+                    inputMode="numeric"
+                    placeholder="Card last 4 digits (e.g. 4805)"
+                    value={editCardLast4}
+                    onChange={e => setEditCardLast4(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    className="flex-1 px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-xs font-mono text-white"
+                  />
+                  <button
+                    type="button"
+                    disabled={editCardLast4.length !== 4}
+                    onClick={async () => {
+                      if (!selectedAccountId) return;
+                      const saved = await saveAccountCardLast4(selectedAccountId, editCardLast4);
+                      if (saved) onSuccess(`Linked card *${saved} to ${selectedAccount?.name}`);
+                    }}
+                    className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-emerald-300 border border-slate-700 rounded-lg text-[11px] font-semibold"
+                  >
+                    Save Card *Digits
+                  </button>
+                </div>
+              )}
             </div>
 
             {balMode !== 'SET' && (
@@ -544,6 +583,38 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
                 className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
               />
             </div>
+
+            {selectedAccount && (selectedAccount.type === 'CREDIT_CARD' || selectedAccount.type === 'BANK') && (
+              <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-1.5">
+                <label className="text-[11px] text-slate-400 block">
+                  SMS Card Last 4 Digits (for Auto-SMS matching)
+                </label>
+                <div className="flex items-center space-x-2">
+                  <input
+                    type="text"
+                    maxLength={4}
+                    inputMode="numeric"
+                    placeholder="e.g. 4805"
+                    value={editCardLast4}
+                    onChange={e => setEditCardLast4(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    className="flex-1 px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs font-mono text-white"
+                  />
+                  <button
+                    type="button"
+                    disabled={editCardLast4.length !== 4}
+                    onClick={async () => {
+                      const saved = await saveAccountCardLast4(selectedAccount.id, editCardLast4);
+                      if (saved) {
+                        onSuccess(`Linked card *${saved} to ${selectedAccount.name}`);
+                      }
+                    }}
+                    className="px-3 py-1.5 bg-cyan-700 hover:bg-cyan-600 disabled:bg-slate-800 disabled:text-slate-500 text-white rounded-lg text-xs font-semibold"
+                  >
+                    Save Digits
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="flex justify-end space-x-2 pt-2 border-t border-slate-800">
               <button
@@ -740,6 +811,21 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
               />
               <span>Exclude from Khums calculations (e.g. Custodial / Doubtful Loan)</span>
             </label>
+
+            {(newAccType === 'CREDIT_CARD' || newAccType === 'BANK') && (
+              <div>
+                <label className="text-xs text-slate-400">SMS Card Last 4 Digits (Optional)</label>
+                <input
+                  type="text"
+                  maxLength={4}
+                  inputMode="numeric"
+                  placeholder="e.g. 4805 (auto-matches bank SMS alerts)"
+                  value={newAccCardLast4}
+                  onChange={e => setNewAccCardLast4(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs font-mono text-white"
+                />
+              </div>
+            )}
 
             <div>
               <label className="text-xs text-slate-400">Notes (optional)</label>

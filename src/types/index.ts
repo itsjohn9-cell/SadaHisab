@@ -48,6 +48,7 @@ export interface Account {
   counterpartyType?: 'PERSON' | 'COMPANY' | 'FAMILY' | 'INSTITUTION' | 'OTHER';
   customCategoryLabel?: string; // Used when type is OTHER or custom tag
   dueDate?: string; // Optional expected repayment/maturity date
+  cardLast4?: string; // Last 4 digits for SMS auto-matching (e.g. "4805")
 }
 
 export interface Transaction {
@@ -387,6 +388,8 @@ export interface ParsedSMSResult {
   beneficiaryPhone?: string;
   paymentChannel?: string;
   referenceNumber?: string;
+  cardLast4?: string;
+  cardLast4Matched?: boolean;
   confidence: 'HIGH' | 'MEDIUM' | 'LOW';
   fuelDetails?: {
     liters?: number;

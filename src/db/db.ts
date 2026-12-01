@@ -176,6 +176,7 @@ export async function createNewAccount(params: {
   counterpartyType?: Account['counterpartyType'];
   customCategoryLabel?: string;
   dueDate?: string;
+  cardLast4?: string;
   notes?: string;
 }): Promise<Account> {
   const cleanName = params.name.trim();
@@ -204,12 +205,27 @@ export async function createNewAccount(params: {
     counterpartyType: params.counterpartyType,
     customCategoryLabel: params.customCategoryLabel?.trim() || undefined,
     dueDate: params.dueDate?.trim() || undefined,
+    cardLast4: params.cardLast4?.replace(/\D/g, '').slice(-4) || undefined,
     notes: params.notes?.trim() || undefined,
     updatedAt: new Date().toISOString()
   };
 
   await db.accounts.add(account);
   return account;
+}
+
+export async function saveAccountCardLast4(accountId: string, last4: string): Promise<string | undefined> {
+  const clean = last4.replace(/\D/g, '').slice(-4);
+  if (clean.length !== 4 || !accountId) return undefined;
+  const now = new Date().toISOString();
+  const all = await db.accounts.toArray();
+  for (const acc of all) {
+    if (acc.id !== accountId && acc.cardLast4 === clean) {
+      await db.accounts.update(acc.id, { cardLast4: undefined, updatedAt: now });
+    }
+  }
+  await db.accounts.update(accountId, { cardLast4: clean, updatedAt: now });
+  return clean;
 }
 
 // Add or subtract an amount in any currency to an existing account (logs an audit transaction)

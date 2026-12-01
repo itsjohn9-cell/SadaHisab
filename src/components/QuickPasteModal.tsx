@@ -12,7 +12,8 @@ import {
 import {
   db,
   learnMerchantRule,
-  recalculateAllAccountBalances
+  recalculateAllAccountBalances,
+  saveAccountCardLast4
 } from '../db/db';
 import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
 import { convertToPKR, getSupportedEntryCurrencies } from '../services/fxService';
@@ -60,6 +61,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
   const [parsed, setParsed] = useState<ParsedSMSResult | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
+  const [rememberCardLast4, setRememberCardLast4] = useState(true);
   const [clipboardHint, setClipboardHint] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lastParsedTextRef = useRef<string>('');
@@ -80,7 +82,8 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
       try {
         const res = await parseSMSMessage(val, accounts);
         setParsed(res);
-        setIsEditing(!res.isOTPBlocked && res.amount <= 0);
+        setRememberCardLast4(Boolean(res.cardLast4 && !res.cardLast4Matched));
+        setIsEditing(!res.isOTPBlocked && (res.amount <= 0 || Boolean(res.cardLast4 && !res.cardLast4Matched)));
       } catch (err) {
         console.warn('[QuickPaste] Parse failed, opening manual draft:', err);
         setParsed({
@@ -186,6 +189,9 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
       };
 
       await db.transactions.add(tx);
+      if (parsed.cardLast4 && parsed.inferredAccountId && rememberCardLast4) {
+        await saveAccountCardLast4(parsed.inferredAccountId, parsed.cardLast4);
+      }
       await recalculateAllAccountBalances();
       onSuccess(`Posted ${formatCurrency(parsed.amount, parsed.currency)} to Ledger!`);
       onClose();
@@ -288,9 +294,34 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                   <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800">
                     {parsed.direction.replace(/_/g, ' ')}
                   </span>
+                  {parsed.cardLast4 && (
+                    <span
+                      className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${
+                        parsed.cardLast4Matched
+                          ? 'bg-cyan-950 text-cyan-300 border-cyan-800'
+                          : 'bg-amber-950 text-amber-300 border-amber-700'
+                      }`}
+                    >
+                      *{parsed.cardLast4}{' '}
+                      {parsed.cardLast4Matched ? '(Matched)' : '(Select Card)'}
+                    </span>
+                  )}
                   {parsed.amount <= 0 && (
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-700">
                       Enter Amount
+                    </span>
+                  )}
+                  {parsed.cardLast4 && (
+                    <span
+                      className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${
+                        parsed.cardLast4Matched
+                          ? 'bg-emerald-950 text-emerald-300 border-emerald-700'
+                          : 'bg-amber-950 text-amber-300 border-amber-700'
+                      }`}
+                    >
+                      {parsed.cardLast4Matched
+                        ? `Card *${parsed.cardLast4} Linked`
+                        : `Card *${parsed.cardLast4} (Pick Card)`}
                     </span>
                   )}
                 </div>
@@ -372,12 +403,16 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                     <label className="text-[10px] text-slate-400 block mb-1">Account / Card</label>
                     <select
                       value={parsed.inferredAccountId || ''}
-                      onChange={e => setParsed({ ...parsed, inferredAccountId: e.target.value })}
+                      onChange={e => {
+                        setParsed({ ...parsed, inferredAccountId: e.target.value });
+                        if (parsed.cardLast4) setRememberCardLast4(true);
+                      }}
                       className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
                     >
                       {accounts.map(a => (
                         <option key={a.id} value={a.id}>
-                          {a.name} ({a.currency})
+                          {a.name}
+                          {a.cardLast4 ? ` (*${a.cardLast4})` : ''} ({a.currency})
                         </option>
                       ))}
                     </select>
@@ -407,6 +442,41 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                     className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
                   />
                 </div>
+
+                {parsed.cardLast4 && parsed.inferredAccountId && (
+                  <label className="flex items-center space-x-2 text-[11px] text-emerald-300 bg-emerald-950/30 border border-emerald-800/50 rounded-lg px-2.5 py-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={rememberCardLast4}
+                      onChange={e => setRememberCardLast4(e.target.checked)}
+                      className="rounded border-slate-700 bg-slate-900 text-emerald-500"
+                    />
+                    <span>
+                      Remember card <strong>*{parsed.cardLast4}</strong> for{' '}
+                      <strong>
+                        {accounts.find(a => a.id === parsed.inferredAccountId)?.name ||
+                          parsed.inferredAccountId}
+                      </strong>
+                    </span>
+                  </label>
+                )}
+
+                {parsed.cardLast4 && (
+                  <label className="flex items-center space-x-2 text-[11px] text-cyan-300 bg-cyan-950/30 border border-cyan-800/50 rounded-lg px-2.5 py-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={rememberCardLast4}
+                      onChange={e => setRememberCardLast4(e.target.checked)}
+                      className="rounded border-slate-600"
+                    />
+                    <span>
+                      Remember card <strong>*{parsed.cardLast4}</strong> for{' '}
+                      <strong>
+                        {accounts.find(a => a.id === parsed.inferredAccountId)?.name || 'this card'}
+                      </strong>
+                    </span>
+                  </label>
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-2 text-xs pt-1 border-t border-slate-800/60">
