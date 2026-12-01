@@ -38,16 +38,19 @@
   padding-right: max(env(safe-area-inset-right, 0px), 0.75rem);
 }
 
-/* Prevent horizontal overflow / left shift and elastic rubber banding on mobile */
+/* Prevent horizontal overflow without trapping vertical touch scroll */
 *, *::before, *::after {
   box-sizing: border-box;
 }
-html, body, #root {
+html, body {
   width: 100%;
   max-width: 100%;
-  overflow-x: hidden;
-  overscroll-behavior-y: contain;
+  overflow-x: clip;
   -webkit-tap-highlight-color: transparent;
+}
+#root {
+  width: 100%;
+  min-height: 100%;
 }
 
 /* Fluid responsive typography helper */

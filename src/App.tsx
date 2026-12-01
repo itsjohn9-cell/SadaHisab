@@ -314,7 +314,7 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="min-h-dvh w-full max-w-full overflow-x-hidden bg-slate-950 text-slate-100 flex flex-col selection:bg-emerald-500 selection:text-white relative">
+    <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-slate-950 text-slate-100 flex flex-col selection:bg-emerald-500 selection:text-white relative">
       {isLocked && (
         <AppLockScreen
           securitySettings={securitySettings}

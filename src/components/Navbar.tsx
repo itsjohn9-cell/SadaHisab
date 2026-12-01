@@ -115,7 +115,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   ];
 
   return (
-    <header className="sticky top-0 z-40 w-full max-w-full overflow-x-hidden bg-slate-900/95 backdrop-blur-md border-b border-slate-800 safe-top">
+    <header className="sticky top-0 z-40 w-full max-w-full overflow-x-clip bg-slate-900/95 backdrop-blur-md border-b border-slate-800 safe-top">
       <div className="max-w-7xl mx-auto pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] sm:px-6 lg:px-8">
         <div className="flex items-center justify-between min-h-[3.5rem] sm:h-16 py-1.5 gap-1.5 min-w-0">
           {/* Brand */}

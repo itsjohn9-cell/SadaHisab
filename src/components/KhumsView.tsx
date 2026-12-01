@@ -294,7 +294,7 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0 w-full">
       {/* Header + Year Picker */}
       <div className="bg-gradient-to-r from-purple-950/50 via-slate-900 to-slate-900 border border-purple-800/40 rounded-2xl p-5 shadow-xl">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -618,8 +618,8 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
       )}
 
       {/* Calculation Breakdown Inputs */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 min-w-0">
+        <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4 min-w-0">
           <div className="flex items-center justify-between border-b border-slate-800 pb-3">
             <h4 className="text-sm font-bold text-white uppercase tracking-wider">
               1. Wealth &amp; Additions (PKR)
