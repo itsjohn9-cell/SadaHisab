@@ -8,16 +8,18 @@ import {
   ClipboardPaste,
   ScanLine,
   Mic,
-  ArrowLeft
+  ArrowLeft,
+  Landmark,
+  PlusCircle
 } from 'lucide-react';
-import { Account, Currency, FXRate, RosterItem } from '../types';
-import { adjustAccountBalance, db } from '../db/db';
+import { Account, AccountCountry, AccountType, Currency, FXRate, RosterItem } from '../types';
+import { adjustAccountBalance, createNewAccount, db } from '../db/db';
 import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
 import { convertBetweenCurrencies, getSupportedEntryCurrencies } from '../services/fxService';
 import { FeatureRegistryState } from '../services/featureFlags';
 import { formatCurrency } from '../utils/formatters';
 
-export type PlusMenuMode = 'MENU' | 'ACCOUNT_AMOUNT' | 'NEW_BILL';
+export type PlusMenuMode = 'MENU' | 'ACCOUNT_AMOUNT' | 'NEW_ACCOUNT' | 'NEW_BILL';
 
 interface QuickActionHubModalProps {
   isOpen: boolean;
@@ -57,14 +59,32 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
   const [balMode, setBalMode] = useState<'ADD' | 'SUBTRACT' | 'SET'>('ADD');
   const [amount, setAmount] = useState<string>('');
   const [inputCurrency, setInputCurrency] = useState<Currency>('PKR');
+  const [balCategory, setBalCategory] = useState<string>('Balance Update');
+  const [balCustomCategory, setBalCustomCategory] = useState<string>('');
   const [note, setNote] = useState<string>('');
   const [previewAccountAmt, setPreviewAccountAmt] = useState<number>(0);
+
+  // New account / sub-account / Others form state
+  const [newAccType, setNewAccType] = useState<AccountType>('BANK');
+  const [newAccName, setNewAccName] = useState<string>('');
+  const [newAccSubName, setNewAccSubName] = useState<string>('');
+  const [newAccCounterpartyType, setNewAccCounterpartyType] = useState<
+    'PERSON' | 'COMPANY' | 'FAMILY' | 'INSTITUTION' | 'OTHER'
+  >('PERSON');
+  const [newAccCustomLabel, setNewAccCustomLabel] = useState<string>('');
+  const [newAccCurrency, setNewAccCurrency] = useState<Currency>('PKR');
+  const [newAccBalance, setNewAccBalance] = useState<string>('0');
+  const [newAccCountry, setNewAccCountry] = useState<AccountCountry>('PK');
+  const [newAccKhumsExempt, setNewAccKhumsExempt] = useState<boolean>(false);
+  const [newAccDueDate, setNewAccDueDate] = useState<string>('');
+  const [newAccNotes, setNewAccNotes] = useState<string>('');
 
   // New bill form state
   const [billName, setBillName] = useState<string>('');
   const [billAmount, setBillAmount] = useState<string>('');
   const [billCurrency, setBillCurrency] = useState<Currency>('PKR');
   const [billCategory, setBillCategory] = useState<string>('Bill Payment');
+  const [billCustomCategory, setBillCustomCategory] = useState<string>('');
   const [billAccountId, setBillAccountId] = useState<string>('al-habib-pkr');
   const [billDay, setBillDay] = useState<number>(1);
   const [billNotes, setBillNotes] = useState<string>('');
@@ -83,7 +103,17 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
       setBillAccountId(target.id);
     }
     setAmount('');
+    setBalCategory('Balance Update');
+    setBalCustomCategory('');
     setNote('');
+    setNewAccName('');
+    setNewAccSubName('');
+    setNewAccCustomLabel('');
+    setNewAccBalance('0');
+    setNewAccDueDate('');
+    setNewAccNotes('');
+    setNewAccKhumsExempt(false);
+    setBillCustomCategory('');
   }, [isOpen, initialMode, initialAccountId, accounts]);
 
   const selectedAccount = accounts.find(a => a.id === selectedAccountId);
@@ -113,15 +143,53 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
     if (!selectedAccountId || isNaN(num) || (balMode !== 'SET' && num <= 0) || num < 0) return;
     setIsSaving(true);
     try {
+      const resolvedCategory =
+        balCategory === 'Others' && balCustomCategory.trim()
+          ? balCustomCategory.trim()
+          : balCategory || 'Balance Update';
       const res = await adjustAccountBalance({
         accountId: selectedAccountId,
         amount: num,
         inputCurrency,
         mode: balMode,
+        category: resolvedCategory,
         note
       });
       onSuccess(
         `Updated ${res.accountName} -> ${formatCurrency(res.newBalance, res.accountCurrency)}`
+      );
+      onClose();
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleSaveNewAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const resolvedName =
+      newAccName.trim() ||
+      (newAccType === 'LOAN_RECEIVABLE' && newAccSubName.trim() ? `${newAccSubName.trim()} Loan` : '');
+    if (!resolvedName) return;
+
+    setIsSaving(true);
+    try {
+      const bal = parseFloat(newAccBalance) || 0;
+      const created = await createNewAccount({
+        name: resolvedName,
+        type: newAccType,
+        currency: newAccCurrency,
+        initialBalance: bal,
+        country: newAccCountry,
+        isCustodial: newAccType === 'CUSTODIAL',
+        isKhumsExempt: newAccKhumsExempt || newAccType === 'CUSTODIAL',
+        subAccountName: newAccSubName.trim() || undefined,
+        counterpartyType: newAccType === 'LOAN_RECEIVABLE' ? newAccCounterpartyType : undefined,
+        customCategoryLabel: newAccType === 'OTHER' ? newAccCustomLabel.trim() || 'Others' : undefined,
+        dueDate: newAccType === 'LOAN_RECEIVABLE' ? newAccDueDate || undefined : undefined,
+        notes: newAccNotes.trim() || undefined
+      });
+      onSuccess(
+        `Created account "${created.name}" (${formatCurrency(created.currentBalance, created.currency)})`
       );
       onClose();
     } finally {
@@ -135,10 +203,14 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
     if (!billName.trim() || isNaN(num) || num <= 0) return;
     setIsSaving(true);
     try {
+      const resolvedBillCat =
+        billCategory === 'Others' && billCustomCategory.trim()
+          ? billCustomCategory.trim()
+          : billCategory;
       const item: RosterItem = {
         id: `roster-custom-${Date.now()}`,
         name: billName.trim(),
-        category: billCategory,
+        category: resolvedBillCat,
         defaultAmount: num,
         currency: billCurrency,
         sourceAccountId: billAccountId,
@@ -157,25 +229,27 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-2xl space-y-4 my-6">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] overflow-y-auto">
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 shadow-2xl space-y-4 my-auto">
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center space-x-2 min-w-0">
             {mode !== 'MENU' && (
               <button
                 type="button"
                 onClick={() => setMode('MENU')}
-                className="p-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white"
+                className="p-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white shrink-0"
               >
                 <ArrowLeft className="h-4 w-4" />
               </button>
             )}
-            <div>
-              <h3 className="text-base font-bold text-white">
+            <div className="min-w-0">
+              <h3 className="text-base font-bold text-white truncate">
                 {mode === 'MENU'
                   ? 'What would you like to add?'
                   : mode === 'ACCOUNT_AMOUNT'
-                  ? 'Add or Set Account / Category Amount'
+                  ? 'Add or Set Account Amount'
+                  : mode === 'NEW_ACCOUNT'
+                  ? 'Create New Account / Loan / Others'
                   : 'Add New Monthly Bill or Label'}
               </h3>
               <p className="text-[11px] text-slate-400">
@@ -183,11 +257,13 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
                   ? 'Pick a quick action below — enter amounts in any currency'
                   : mode === 'ACCOUNT_AMOUNT'
                   ? 'Example: Add 500 USD to Wise, or set Al Habib - Rs exact total'
+                  : mode === 'NEW_ACCOUNT'
+                  ? 'Add Bank, Loan (with Loaned To person/company), Custodial, or Others'
                   : 'Example: Internet 4,460 PKR every 5th of the month'}
               </p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1 rounded-lg text-slate-400 hover:text-white">
+          <button onClick={onClose} className="p-1 rounded-lg text-slate-400 hover:text-white shrink-0">
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -203,9 +279,25 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
                 <Wallet className="h-5 w-5" />
               </div>
               <div>
-                <div className="text-sm font-bold text-white">Add or Set Amount on Any Account</div>
+                <div className="text-sm font-bold text-white">Add or Set Amount on Existing Account</div>
                 <div className="text-xs text-slate-400 mt-0.5">
                   e.g. "+500 AED to ADCB", "+100 KWD to Wise", or set exact balance
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMode('NEW_ACCOUNT')}
+              className="w-full p-3.5 rounded-xl bg-indigo-950/40 hover:bg-indigo-900/50 border border-indigo-700/50 text-left flex items-start space-x-3 transition"
+            >
+              <div className="p-2 rounded-lg bg-indigo-500/20 text-indigo-300 shrink-0">
+                <Landmark className="h-5 w-5" />
+              </div>
+              <div>
+                <div className="text-sm font-bold text-white">Create New Account, Loan, or Others</div>
+                <div className="text-xs text-slate-400 mt-0.5">
+                  Add a new Bank, Wallet, Cash, Loan (Loaned To person/company), or Others
                 </div>
               </div>
             </button>
@@ -350,7 +442,17 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
             </div>
 
             <div>
-              <label className="text-xs text-slate-400">Account / Category</label>
+              <div className="flex items-center justify-between">
+                <label className="text-xs text-slate-400">Select Account</label>
+                <button
+                  type="button"
+                  onClick={() => setMode('NEW_ACCOUNT')}
+                  className="inline-flex items-center space-x-1 text-[11px] font-bold text-indigo-400 hover:text-indigo-300"
+                >
+                  <PlusCircle className="h-3 w-3" />
+                  <span>+ New Account / Others</span>
+                </button>
+              </div>
               <select
                 value={selectedAccountId}
                 onChange={e => setSelectedAccountId(e.target.value)}
@@ -358,11 +460,41 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
               >
                 {accounts.map(a => (
                   <option key={a.id} value={a.id}>
-                    {a.name} ({a.currency})
+                    {a.name}
+                    {a.subAccountName ? ` • ${a.subAccountName}` : ''} ({a.currency})
                   </option>
                 ))}
               </select>
             </div>
+
+            {balMode !== 'SET' && (
+              <div className="space-y-2">
+                <div>
+                  <label className="text-xs text-slate-400">Category / Purpose</label>
+                  <select
+                    value={balCategory}
+                    onChange={e => setBalCategory(e.target.value)}
+                    className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
+                  >
+                    <option value="Balance Update">Balance Update (General)</option>
+                    {DEFAULT_EXPENSE_CATEGORIES.map(c => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {balCategory === 'Others' && (
+                  <input
+                    type="text"
+                    placeholder="Enter custom category label..."
+                    value={balCustomCategory}
+                    onChange={e => setBalCustomCategory(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-950 border border-emerald-700/60 rounded-xl text-xs text-white"
+                  />
+                )}
+              </div>
+            )}
 
             <div className="grid grid-cols-3 gap-3">
               <div className="col-span-2">
@@ -428,6 +560,213 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
                 className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold"
               >
                 {isSaving ? 'Saving...' : 'Save Amount'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {mode === 'NEW_ACCOUNT' && (
+          <form onSubmit={handleSaveNewAccount} className="space-y-3.5">
+            <div>
+              <label className="text-xs text-slate-400">Account Category / Type</label>
+              <select
+                value={newAccType}
+                onChange={e => {
+                  const next = e.target.value as AccountType;
+                  setNewAccType(next);
+                  if (next === 'CUSTODIAL') setNewAccKhumsExempt(true);
+                }}
+                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-semibold"
+              >
+                <option value="BANK">Bank Account</option>
+                <option value="DIGITAL_WALLET">Digital Wallet (Wise, PayPal, Noon, JazzCash...)</option>
+                <option value="CASH">Cash in Hand / Home</option>
+                <option value="FOREIGN_CASH">Foreign Currency Cash</option>
+                <option value="LOAN_RECEIVABLE">Loan Given (With Sub-Account: Loaned To)</option>
+                <option value="INVESTMENT">Investment / Shares / Points</option>
+                <option value="PRIZE_BOND">Prize Bond</option>
+                <option value="CUSTODIAL">Custodial / Amanat (Wife / Kids / Held)</option>
+                <option value="CREDIT_CARD">Credit Card / Payable</option>
+                <option value="OTHER">Others (Custom Category)</option>
+              </select>
+            </div>
+
+            {newAccType === 'LOAN_RECEIVABLE' && (
+              <div className="p-3 rounded-xl bg-indigo-950/30 border border-indigo-800/50 space-y-2.5">
+                <div className="text-[11px] font-bold text-indigo-300 uppercase tracking-wider">
+                  Loan Sub-Account Details
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-[11px] text-slate-300">Loaned To (Person / Company)</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Haris, ABC Trading LLC"
+                      value={newAccSubName}
+                      onChange={e => {
+                        setNewAccSubName(e.target.value);
+                        if (!newAccName || newAccName.endsWith(' Loan')) {
+                          setNewAccName(e.target.value ? `${e.target.value} Loan` : '');
+                        }
+                      }}
+                      className="w-full mt-1 px-3 py-2 bg-slate-950 border border-indigo-700/60 rounded-xl text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] text-slate-300">Counterparty Type</label>
+                    <select
+                      value={newAccCounterpartyType}
+                      onChange={e => setNewAccCounterpartyType(e.target.value as any)}
+                      className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
+                    >
+                      <option value="PERSON">Person / Friend</option>
+                      <option value="FAMILY">Family Member</option>
+                      <option value="COMPANY">Company / Business</option>
+                      <option value="INSTITUTION">Bank / Institution</option>
+                      <option value="OTHER">Others</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="text-[11px] text-slate-400">Expected Return Date (Optional)</label>
+                  <input
+                    type="date"
+                    value={newAccDueDate}
+                    onChange={e => setNewAccDueDate(e.target.value)}
+                    className="w-full mt-1 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
+                  />
+                </div>
+              </div>
+            )}
+
+            {newAccType === 'OTHER' && (
+              <div>
+                <label className="text-xs text-slate-400">Custom Category Label (Others)</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Security Deposit, Gold Savings, Committee / Kemati"
+                  value={newAccCustomLabel}
+                  onChange={e => setNewAccCustomLabel(e.target.value)}
+                  className="w-full mt-1 px-3 py-2 bg-slate-950 border border-emerald-700/60 rounded-xl text-xs text-white"
+                />
+              </div>
+            )}
+
+            {newAccType !== 'LOAN_RECEIVABLE' && newAccType !== 'OTHER' && (
+              <div>
+                <label className="text-xs text-slate-400">
+                  {newAccType === 'CUSTODIAL'
+                    ? 'Sub-Account / Held For (e.g. Wife, Children, Hajj)'
+                    : 'Sub-Account / Tag (Optional, e.g. Salary, Travel, Cashback)'}
+                </label>
+                <input
+                  type="text"
+                  placeholder="Optional sub-account label..."
+                  value={newAccSubName}
+                  onChange={e => setNewAccSubName(e.target.value)}
+                  className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="text-xs text-slate-400">Account Name</label>
+              <input
+                type="text"
+                required
+                placeholder={
+                  newAccType === 'LOAN_RECEIVABLE'
+                    ? 'e.g. Haris Loan'
+                    : 'e.g. Emirates NBD Saver, SadaPay, Petty Cash'
+                }
+                value={newAccName}
+                onChange={e => setNewAccName(e.target.value)}
+                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white"
+              />
+            </div>
+
+            <div className="grid grid-cols-3 gap-2.5">
+              <div>
+                <label className="text-xs text-slate-400">Currency</label>
+                <select
+                  value={newAccCurrency}
+                  onChange={e => {
+                    const cur = e.target.value as Currency;
+                    setNewAccCurrency(cur);
+                    if (cur === 'PKR') setNewAccCountry('PK');
+                    else if (cur === 'AED') setNewAccCountry('AE');
+                    else setNewAccCountry('INTL');
+                  }}
+                  className="w-full mt-1 px-2.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm font-semibold text-white"
+                >
+                  {supportedCurrencies.map(c => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-xs text-slate-400">Opening Balance</label>
+                <input
+                  type="number"
+                  step="any"
+                  value={newAccBalance}
+                  onChange={e => setNewAccBalance(e.target.value)}
+                  className="w-full mt-1 px-2.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm font-mono font-bold text-white"
+                />
+              </div>
+              <div>
+                <label className="text-xs text-slate-400">Region</label>
+                <select
+                  value={newAccCountry}
+                  onChange={e => setNewAccCountry(e.target.value as AccountCountry)}
+                  className="w-full mt-1 px-2.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs font-semibold text-white"
+                >
+                  <option value="PK">Pakistan</option>
+                  <option value="AE">UAE</option>
+                  <option value="INTL">Global</option>
+                </select>
+              </div>
+            </div>
+
+            <label className="flex items-center space-x-2 text-xs text-slate-300 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={newAccKhumsExempt}
+                onChange={e => setNewAccKhumsExempt(e.target.checked)}
+                className="rounded border-slate-700 bg-slate-900 text-emerald-500"
+              />
+              <span>Exclude from Khums calculations (e.g. Custodial / Doubtful Loan)</span>
+            </label>
+
+            <div>
+              <label className="text-xs text-slate-400">Notes (optional)</label>
+              <input
+                type="text"
+                placeholder="Any note or reference..."
+                value={newAccNotes}
+                onChange={e => setNewAccNotes(e.target.value)}
+                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
+              />
+            </div>
+
+            <div className="flex justify-end space-x-2 pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSaving}
+                className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold"
+              >
+                {isSaving ? 'Creating...' : 'Create Account'}
               </button>
             </div>
           </form>
@@ -504,6 +843,20 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
                 />
               </div>
             </div>
+
+            {billCategory === 'Others' && (
+              <div>
+                <label className="text-xs text-slate-400">Custom Bill Category (Others)</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Type custom bill category..."
+                  value={billCustomCategory}
+                  onChange={e => setBillCustomCategory(e.target.value)}
+                  className="w-full mt-1 px-3 py-2 bg-slate-950 border border-amber-700/60 rounded-xl text-xs text-white"
+                />
+              </div>
+            )}
 
             <div>
               <label className="text-xs text-slate-400">Default Paid From Account</label>

@@ -34,7 +34,12 @@ export const DEFAULT_EXPENSE_CATEGORIES: string[] = [
   'Travel',
   'Tools',
   'Bank',
-  'Misc'
+  'Rent',
+  'Loan Given',
+  'Loan Repaid',
+  'Savings',
+  'Misc',
+  'Others'
 ];
 
 export const DEFAULT_ACCOUNTS: Account[] = [
@@ -564,6 +569,8 @@ export const DEFAULT_ACCOUNTS: Account[] = [
     "isCustodial": false,
     "isKhumsExempt": false,
     "country": "PK",
+    "subAccountName": "Ezzat",
+    "counterpartyType": "PERSON",
     "notes": "Loan"
   },
   {
@@ -576,6 +583,8 @@ export const DEFAULT_ACCOUNTS: Account[] = [
     "isCustodial": false,
     "isKhumsExempt": false,
     "country": "PK",
+    "subAccountName": "Qaim",
+    "counterpartyType": "PERSON",
     "notes": "Loan"
   },
   {
@@ -588,7 +597,23 @@ export const DEFAULT_ACCOUNTS: Account[] = [
     "isCustodial": false,
     "isKhumsExempt": false,
     "country": "PK",
+    "subAccountName": "Hani",
+    "counterpartyType": "PERSON",
     "notes": "Loan"
+  },
+  {
+    "id": "haris-loan-aed",
+    "name": "Haris Loan",
+    "type": "LOAN_RECEIVABLE",
+    "currency": "AED",
+    "initialBalance": 1000.0,
+    "currentBalance": 1000.0,
+    "isCustodial": false,
+    "isKhumsExempt": false,
+    "country": "AE",
+    "subAccountName": "Haris",
+    "counterpartyType": "PERSON",
+    "notes": "Loan (dh1,000.00 added from Totals sheet)"
   },
   {
     "id": "marium-appa-loan-pkr",
@@ -600,6 +625,8 @@ export const DEFAULT_ACCOUNTS: Account[] = [
     "isCustodial": false,
     "isKhumsExempt": false,
     "country": "PK",
+    "subAccountName": "Marium Appa",
+    "counterpartyType": "FAMILY",
     "notes": "Loan"
   },
   {
@@ -904,7 +931,7 @@ export const DEFAULT_KHUMS_BENCHMARKS: KhumsSnapshot[] = [
   {
     "year": 2026,
     "cutoffDate": "2026-11-30",
-    "totalSavingsPKR": 22523962.24,
+    "totalSavingsPKR": 22599216.8,
     "unusedConsumables20PctPKR": 10000,
     "newUnusedItems25PctPKR": 20000,
     "householdLeftPKR": 10000,
@@ -912,13 +939,32 @@ export const DEFAULT_KHUMS_BENCHMARKS: KhumsSnapshot[] = [
     "wifeAndCustodialSubtractPKR": 0,
     "pendingLiabilitiesCCSubtractPKR": 0,
     "priorYearKhumsedCapitalPKR": 14242905.16,
-    "netKhumsableAmountPKR": 8321057.08,
-    "khumsCalculated20PctPKR": 1664211.42,
+    "netKhumsableAmountPKR": 8396311.64,
+    "khumsCalculated20PctPKR": 1679262.33,
     "extraVoluntaryPKR": 5000,
-    "khumsPayablePKR": 1669211.42,
+    "khumsPayablePKR": 1684262.33,
+    "khumsPaidPKR": 0,
+    "isLocked": true,
+    "notes": "2026 Locked Nov 30 (Includes dh1,000 Haris Loan; frozen past Nov 30 — pay remaining until 0)"
+  },
+  {
+    "year": 2027,
+    "cutoffDate": "2027-11-30",
+    "totalSavingsPKR": 22599216.8,
+    "unusedConsumables20PctPKR": 0,
+    "newUnusedItems25PctPKR": 0,
+    "householdLeftPKR": 0,
+    "loansGivenReceivablesPKR": 0,
+    "wifeAndCustodialSubtractPKR": 0,
+    "pendingLiabilitiesCCSubtractPKR": 1684262.33,
+    "priorYearKhumsedCapitalPKR": 20914954.47,
+    "netKhumsableAmountPKR": 0,
+    "khumsCalculated20PctPKR": 0,
+    "extraVoluntaryPKR": 0,
+    "khumsPayablePKR": 0,
     "khumsPaidPKR": 0,
     "isLocked": false,
-    "notes": "2026 Pending Khums (Deduplicated Totals Rs 22,523,962.24; all loans included in Totals)"
+    "notes": "2027 Active Cycle (Started Dec 1, 2026 — deducts unpaid 2026 Khums & prior purified capital)"
   }
 ];
 

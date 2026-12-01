@@ -27,8 +27,10 @@ import {
   DEFAULT_KEMATI
 } from './defaultData';
 import { convertBetweenCurrencies, convertToPKR } from '../services/fxService';
+import { syncKhumsRolloverIfNeeded } from '../services/khumsEngine';
 
 export const SHEET_BASELINE_MIGRATION_KEY = 'sheet_baseline_2026_11_30_v1';
+export const HARIS_LOAN_PATCH_KEY = 'sheet_patch_haris_loan_2026_12_01_v1';
 
 export interface AppSetting {
   key: string;
@@ -152,8 +154,60 @@ export async function resetToSheetBaseline(preserveCustomBills = true): Promise<
       }
 
       await db.app_settings.put({ key: SHEET_BASELINE_MIGRATION_KEY, value: new Date().toISOString() });
+      await db.app_settings.put({ key: HARIS_LOAN_PATCH_KEY, value: new Date().toISOString() });
     }
   );
+}
+
+/**
+ * Create a new account, sub-account (e.g., Loaned To person/company), or Others/Custom entry.
+ */
+export async function createNewAccount(params: {
+  name: string;
+  type: Account['type'];
+  currency: Account['currency'];
+  initialBalance: number;
+  country?: Account['country'];
+  isCustodial?: boolean;
+  isKhumsExempt?: boolean;
+  subAccountName?: string;
+  counterpartyType?: Account['counterpartyType'];
+  customCategoryLabel?: string;
+  dueDate?: string;
+  notes?: string;
+}): Promise<Account> {
+  const cleanName = params.name.trim();
+  const slug = cleanName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 32);
+  const id = `${slug || 'account'}-${params.currency.toLowerCase()}-${Date.now().toString(36)}`;
+  const bal = Math.round((Number(params.initialBalance) || 0) * 100) / 100;
+  const inferredCountry: Account['country'] =
+    params.country ||
+    (params.currency === 'PKR' ? 'PK' : params.currency === 'AED' ? 'AE' : 'INTL');
+
+  const account: Account = {
+    id,
+    name: cleanName,
+    type: params.type,
+    currency: params.currency,
+    initialBalance: bal,
+    currentBalance: bal,
+    isCustodial: Boolean(params.isCustodial || params.type === 'CUSTODIAL'),
+    isKhumsExempt: Boolean(params.isKhumsExempt || params.isCustodial || params.type === 'CUSTODIAL'),
+    country: inferredCountry,
+    subAccountName: params.subAccountName?.trim() || undefined,
+    counterpartyType: params.counterpartyType,
+    customCategoryLabel: params.customCategoryLabel?.trim() || undefined,
+    dueDate: params.dueDate?.trim() || undefined,
+    notes: params.notes?.trim() || undefined,
+    updatedAt: new Date().toISOString()
+  };
+
+  await db.accounts.add(account);
+  return account;
 }
 
 // Add or subtract an amount in any currency to an existing account (logs an audit transaction)
@@ -253,6 +307,38 @@ export async function initializeDatabase() {
     if (khumsCount === 0) {
       await db.khums_snapshots.bulkAdd(HISTORICAL_KHUMS_SNAPSHOTS);
     }
+
+    // Apply incremental Haris Loan + Nov 30 2026 Lock + 2027 rollover patch without wiping user data
+    const harisPatchDone = await db.app_settings.get(HARIS_LOAN_PATCH_KEY);
+    if (!harisPatchDone) {
+      const harisDef = DEFAULT_ACCOUNTS.find(a => a.id === 'haris-loan-aed');
+      if (harisDef && !(await db.accounts.get('haris-loan-aed'))) {
+        await db.accounts.add(harisDef);
+      }
+      for (const accId of ['ezzat-loan-pkr', 'qaim-loan-pkr', 'hani-loan-pkr', 'marium-appa-loan-pkr']) {
+        const def = DEFAULT_ACCOUNTS.find(a => a.id === accId);
+        if (def) {
+          await db.accounts.update(accId, {
+            subAccountName: def.subAccountName,
+            counterpartyType: def.counterpartyType
+          });
+        }
+      }
+      const bench2026 = HISTORICAL_KHUMS_SNAPSHOTS.find(s => s.year === 2026);
+      const bench2027 = HISTORICAL_KHUMS_SNAPSHOTS.find(s => s.year === 2027);
+      if (bench2026) {
+        const existing2026 = await db.khums_snapshots.get(2026);
+        await db.khums_snapshots.put({
+          ...bench2026,
+          khumsPaidPKR: existing2026?.khumsPaidPKR ?? bench2026.khumsPaidPKR,
+          isLocked: true
+        });
+      }
+      if (bench2027 && !(await db.khums_snapshots.get(2027))) {
+        await db.khums_snapshots.put(bench2027);
+      }
+      await db.app_settings.put({ key: HARIS_LOAN_PATCH_KEY, value: new Date().toISOString() });
+    }
   }
 
   // Initialize blocked OTP counter & settings
@@ -265,6 +351,8 @@ export async function initializeDatabase() {
   if (!cutoffSetting) {
     await db.app_settings.put({ key: 'customKhumsCutoffMonthDay', value: '11-30' });
   }
+
+  await syncKhumsRolloverIfNeeded();
 }
 
 // Security: Increment Blocked OTPs Protected Counter

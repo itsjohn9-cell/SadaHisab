@@ -9,7 +9,8 @@ export type AccountType =
   | 'CUSTODIAL' 
   | 'FOREIGN_CASH'
   | 'LOAN_RECEIVABLE'
-  | 'INVESTMENT';
+  | 'INVESTMENT'
+  | 'OTHER';
 
 export type DisplayCurrency = 'PKR' | 'AED' | 'USD';
 export type Currency = 'PKR' | 'AED' | 'USD' | 'GBP' | 'SAR' | 'MYR' | 'IQD' | 'KWD' | 'EUR' | string;
@@ -43,6 +44,10 @@ export interface Account {
   updatedAt?: string;
   travelNotes?: string; // e.g. "Taken to Dubai"
   reconciliationNotes?: string; // e.g. Foreign tab tracker 7,416.60 USD vs 6,716.33 USD
+  subAccountName?: string; // e.g. Loaned To ("Haris", "ABC Company"), or "Cashback / Travel"
+  counterpartyType?: 'PERSON' | 'COMPANY' | 'FAMILY' | 'INSTITUTION' | 'OTHER';
+  customCategoryLabel?: string; // Used when type is OTHER or custom tag
+  dueDate?: string; // Optional expected repayment/maturity date
 }
 
 export interface Transaction {
@@ -304,6 +309,7 @@ export interface AppSecuritySettings {
   googleDriveAccessToken?: string;
   googleDriveAutoSync?: boolean;
   googleDriveLastSync?: string;
+  blockScreenshots?: boolean; // Android FLAG_SECURE: false by default (screenshots allowed)
 }
 
 export interface ReceiptBlobRecord {

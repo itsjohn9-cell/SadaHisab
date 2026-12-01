@@ -43,6 +43,7 @@ export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
   const [timeoutMs, setTimeoutMs] = useState<number>(securitySettings.autoLockTimeoutMs || 300000);
   const [hasBiometrics, setHasBiometrics] = useState<boolean>(securitySettings.hasBiometrics);
   const [credentialId, setCredentialId] = useState<string | undefined>(securitySettings.biometricCredentialId);
+  const [blockScreenshots, setBlockScreenshots] = useState<boolean>(Boolean(securitySettings.blockScreenshots));
   const [biometricsSupported, setBiometricsSupported] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -59,6 +60,7 @@ export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
       setIsEnabled(securitySettings.isAppLockEnabled);
       setHasBiometrics(securitySettings.hasBiometrics);
       setCredentialId(securitySettings.biometricCredentialId);
+      setBlockScreenshots(Boolean(securitySettings.blockScreenshots));
       setPinLength(securitySettings.pinLength || 4);
 
       checkBiometricsSupported()
@@ -178,7 +180,8 @@ export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
       googleDriveClientId: securitySettings.googleDriveClientId,
       googleDriveAccessToken: securitySettings.googleDriveAccessToken,
       googleDriveAutoSync: securitySettings.googleDriveAutoSync,
-      googleDriveLastSync: securitySettings.googleDriveLastSync
+      googleDriveLastSync: securitySettings.googleDriveLastSync,
+      blockScreenshots
     };
 
     await saveSecuritySettings(newSettings);
@@ -195,8 +198,8 @@ export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
   const hasExistingPin = !!securitySettings.pinHash;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5 my-8">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] overflow-y-auto">
+      <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 shadow-2xl space-y-5 my-auto">
         
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
@@ -407,6 +410,25 @@ export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
 
             </div>
           )}
+
+          {/* Screenshot & Screen Recording Protection (Android FLAG_SECURE) */}
+          <div className="flex items-center justify-between bg-slate-950/80 border border-slate-800 p-3.5 rounded-2xl">
+            <div className="pr-3">
+              <h4 className="text-sm font-bold text-white">Block Screenshots &amp; Recording</h4>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Off by default so you can take screenshots freely. Turn on to block Android screenshots and app-switcher previews.
+              </p>
+            </div>
+            <label className="relative inline-flex items-center cursor-pointer shrink-0">
+              <input
+                type="checkbox"
+                checked={blockScreenshots}
+                onChange={(e) => setBlockScreenshots(e.target.checked)}
+                className="sr-only peer"
+              />
+              <div className="w-11 h-6 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600" />
+            </label>
+          </div>
 
           {/* Footer */}
           <div className="pt-3 border-t border-slate-800 flex justify-end space-x-2">

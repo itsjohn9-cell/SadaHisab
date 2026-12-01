@@ -48,6 +48,7 @@ interface DashboardViewProps {
   onQuickAccountEdit: (accountId: string) => void;
   onOpenPayKhums: () => void;
   onOpenPlusMenu: () => void;
+  onOpenNewAccount?: () => void;
   isPrivacyMasked: boolean;
   onTogglePrivacyMask: () => void;
 }
@@ -63,11 +64,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onQuickAccountEdit,
   onOpenPayKhums,
   onOpenPlusMenu,
+  onOpenNewAccount,
   isPrivacyMasked,
   onTogglePrivacyMask
 }) => {
   const [accountGroupFilter, setAccountGroupFilter] = useState<
-    'ALL' | 'PK' | 'AE' | 'INTL' | 'LOAN' | 'INVESTMENT' | 'CUSTODIAL'
+    'ALL' | 'PK' | 'AE' | 'INTL' | 'LOAN' | 'INVESTMENT' | 'CUSTODIAL' | 'OTHER'
   >('ALL');
   const [showZeroAccounts, setShowZeroAccounts] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -149,13 +151,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       if (!showZeroAccounts && Math.abs(acc.currentBalance || 0) < 0.005) {
         return false;
       }
-      if (q && !acc.name.toLowerCase().includes(q) && !acc.currency.toLowerCase().includes(q)) {
+      if (q && !acc.name.toLowerCase().includes(q) && !acc.currency.toLowerCase().includes(q) && !(acc.subAccountName || '').toLowerCase().includes(q)) {
         return false;
       }
       if (accountGroupFilter === 'ALL') return true;
       if (accountGroupFilter === 'CUSTODIAL') return acc.isCustodial;
       if (accountGroupFilter === 'LOAN') return acc.type === 'LOAN_RECEIVABLE';
       if (accountGroupFilter === 'INVESTMENT') return acc.type === 'INVESTMENT' || acc.type === 'PRIZE_BOND';
+      if (accountGroupFilter === 'OTHER') return acc.type === 'OTHER';
       return acc.country === accountGroupFilter && !acc.isCustodial;
     });
   }, [accounts, showZeroAccounts, searchQuery, accountGroupFilter]);
@@ -412,13 +415,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             <input
               type="text"
-              placeholder="Search account or currency..."
+              placeholder="Search account, loanee, currency..."
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              className="px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500"
+              className="w-full sm:w-auto min-w-0 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500"
             />
             <button
               type="button"
@@ -431,6 +434,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             >
               {showZeroAccounts ? 'Hiding $0 Off (Showing All)' : `Show 0-Balance (${accounts.length - nonZeroCount})`}
             </button>
+            {onOpenNewAccount && (
+              <button
+                type="button"
+                onClick={onOpenNewAccount}
+                className="flex items-center space-x-1 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>New Account</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenPlusMenu}
@@ -452,7 +465,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               { id: 'INTL', label: 'Global (USD/GBP)' },
               { id: 'LOAN', label: 'Loans Given' },
               { id: 'INVESTMENT', label: 'Shares / Bonds / Points' },
-              { id: 'CUSTODIAL', label: 'Custodial (Wife)' }
+              { id: 'CUSTODIAL', label: 'Custodial (Wife)' },
+              { id: 'OTHER', label: 'Others' }
             ] as const
           ).map(f => (
             <button
@@ -515,9 +529,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </div>
                 </div>
 
-                <div className="mt-3 pt-2 border-t border-slate-800/70 flex items-center justify-between">
-                  <span className="text-[10px] text-slate-500 truncate pr-2">
-                    {account.isCustodial ? 'Khums Exempt' : account.type.replace('_', ' ')}
+                <div className="mt-3 pt-2 border-t border-slate-800/70 flex items-center justify-between gap-2 min-w-0">
+                  <span className="text-[10px] text-slate-400 truncate">
+                    {account.type === 'LOAN_RECEIVABLE' && account.subAccountName
+                      ? `Loaned to: ${account.subAccountName}`
+                      : account.customCategoryLabel
+                      ? account.customCategoryLabel
+                      : account.subAccountName
+                      ? account.subAccountName
+                      : account.isCustodial
+                      ? 'Khums Exempt'
+                      : account.type.replace('_', ' ')}
                   </span>
                   <button
                     type="button"

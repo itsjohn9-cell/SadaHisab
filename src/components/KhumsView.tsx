@@ -3,9 +3,12 @@ import { KhumsSnapshot, Account, Transaction, FXRate, DisplayCurrency, Currency 
 import { formatCurrency, formatCurrencyMasked, formatDatePretty } from '../utils/formatters';
 import {
   computeKhums,
+  computeLockedPriorCapitalForYear,
   generateKhumsDraftFromAccounts,
+  getActiveKhumsYear,
   getKhumsPayablePKR,
   getKhumsRemainingPKR,
+  isCutoffCrossed,
   recordKhumsPayment,
   saveKhumsSnapshot
 } from '../services/khumsEngine';
@@ -47,7 +50,15 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
   isPrivacyMasked = false,
   focusPaySection = false
 }) => {
-  const [selectedYear, setSelectedYear] = useState<number>(2026);
+  const activeCycleYear = useMemo(() => getActiveKhumsYear(), []);
+  const pendingLockedYear = useMemo(() => {
+    const unpaid = [...khumsSnapshots]
+      .filter(s => getKhumsRemainingPKR(s) > 0)
+      .sort((a, b) => b.year - a.year);
+    return unpaid[0]?.year;
+  }, [khumsSnapshots]);
+
+  const [selectedYear, setSelectedYear] = useState<number>(() => pendingLockedYear || activeCycleYear);
   const [totalSavingsPKR, setTotalSavingsPKR] = useState<number>(0);
   const [unusedConsumables20PctPKR, setUnusedConsumables20PctPKR] = useState<number>(0);
   const [newUnusedItems25PctPKR, setNewUnusedItems25PctPKR] = useState<number>(0);
@@ -109,8 +120,15 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
   const availableYears = useMemo(() => {
     const yrs = new Set(khumsSnapshots.map(s => s.year));
     yrs.add(2026);
+    yrs.add(activeCycleYear);
     return Array.from(yrs).sort((a, b) => a - b);
-  }, [khumsSnapshots]);
+  }, [khumsSnapshots, activeCycleYear]);
+
+  const cutoffPassed = useMemo(() => isCutoffCrossed(selectedYear), [selectedYear]);
+  const priorCapitalFormula = useMemo(
+    () => computeLockedPriorCapitalForYear(selectedYear, khumsSnapshots),
+    [selectedYear, khumsSnapshots]
+  );
 
   useEffect(() => {
     const existing = khumsSnapshots.find(s => s.year === selectedYear);
@@ -122,17 +140,24 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
       setLoansGivenReceivablesPKR(existing.loansGivenReceivablesPKR || 0);
       setWifeAndCustodialSubtractPKR(existing.wifeAndCustodialSubtractPKR || 0);
       setPendingLiabilitiesCCSubtractPKR(existing.pendingLiabilitiesCCSubtractPKR || 0);
-      setPriorYearKhumsedCapitalPKR(existing.priorYearKhumsedCapitalPKR || 0);
+      setPriorYearKhumsedCapitalPKR(priorCapitalFormula.priorCapitalPKR || existing.priorYearKhumsedCapitalPKR || 0);
       setExtraVoluntaryPKR(existing.extraVoluntaryPKR || 0);
       setKhumsPaidPKR(existing.khumsPaidPKR || 0);
       setNotes(existing.notes || '');
-      setIsLocked(Boolean(existing.isLocked));
+      setIsLocked(Boolean(existing.isLocked || cutoffPassed));
     } else {
       handleAutoDraftFromAccounts(selectedYear, false);
     }
-  }, [selectedYear, khumsSnapshots]);
+  }, [selectedYear, khumsSnapshots, priorCapitalFormula.priorCapitalPKR, cutoffPassed]);
 
   const handleAutoDraftFromAccounts = async (year: number, forceRefresh = true) => {
+    if (isCutoffCrossed(year)) {
+      setSaveSuccessMessage(
+        `Nov 30, ${year} has passed — ${year} Khums value is permanently locked and unaffected by new deductions.`
+      );
+      setTimeout(() => setSaveSuccessMessage(null), 4000);
+      return;
+    }
     const draft = await generateKhumsDraftFromAccounts(year, forceRefresh);
     setTotalSavingsPKR(draft.totalSavingsPKR);
     setUnusedConsumables20PctPKR(draft.unusedConsumables20PctPKR);
@@ -269,27 +294,60 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
             <div>
               <h3 className="text-xl font-bold text-white">Khums {selectedYear} &amp; Payment Tracker</h3>
               <p className="text-xs text-purple-200/80 mt-1">
-                Synced with your Khums sheet (2016–2026). Pay in installments from any account and track remaining due until zero.
+                Active Cycle: <strong>{activeCycleYear}</strong> &bull; Once Nov 30 passes, prior year&apos;s due amount locks automatically and all payment fields stay active until Paid = 0.
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 bg-slate-950 p-1.5 rounded-xl border border-slate-800">
-            {availableYears.map(y => (
-              <button
-                key={y}
-                onClick={() => setSelectedYear(y)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition ${
-                  selectedYear === y
-                    ? 'bg-purple-600 text-white shadow-sm'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                {y}
-              </button>
-            ))}
+            {availableYears.map(y => {
+              const snap = khumsSnapshots.find(s => s.year === y);
+              const remY = snap ? getKhumsRemainingPKR(snap) : 0;
+              return (
+                <button
+                  key={y}
+                  onClick={() => setSelectedYear(y)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition flex items-center gap-1 ${
+                    selectedYear === y
+                      ? 'bg-purple-600 text-white shadow-sm'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <span>{y}</span>
+                  {remY > 0 && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-amber-400" title="Pending payment" />
+                  )}
+                  {y === activeCycleYear && (
+                    <span className="text-[9px] uppercase text-emerald-300 font-bold">New</span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
+
+        {(cutoffPassed || isLocked) && (
+          <div className="mt-3 p-3 rounded-xl bg-purple-950/60 border border-purple-700/50 text-xs text-purple-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center space-x-2">
+              <Lock className="h-4 w-4 text-purple-300 shrink-0" />
+              <span>
+                <strong>Nov 30, {selectedYear} Crossed — Khums Valuation Locked.</strong> Account withdrawals after Nov 30 do not change {selectedYear}&apos;s payable;{' '}
+                {remainingPKR > 0
+                  ? 'all payment & breakdown fields remain active until Remaining reaches 0.'
+                  : `${activeCycleYear} cycle is active.`}
+              </span>
+            </div>
+            {selectedYear !== activeCycleYear && (
+              <button
+                type="button"
+                onClick={() => setSelectedYear(activeCycleYear)}
+                className="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[11px] font-bold shrink-0"
+              >
+                Open {activeCycleYear} Cycle
+              </button>
+            )}
+          </div>
+        )}
 
         {saveSuccessMessage && (
           <div className="mt-4 p-3 bg-emerald-950/80 border border-emerald-800 text-emerald-300 rounded-xl text-xs font-semibold flex items-center space-x-2">
@@ -537,13 +595,20 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
             <h4 className="text-sm font-bold text-white uppercase tracking-wider">
               1. Wealth &amp; Additions (PKR)
             </h4>
-            <button
-              onClick={() => handleAutoDraftFromAccounts(selectedYear, true)}
-              className="flex items-center space-x-1 text-xs text-emerald-400 hover:text-emerald-300 font-semibold"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>Sync from Live Accounts</span>
-            </button>
+            {cutoffPassed || isLocked ? (
+              <span className="flex items-center space-x-1 text-xs text-purple-300 font-semibold">
+                <Lock className="h-3.5 w-3.5" />
+                <span>Frozen (Post Nov 30)</span>
+              </span>
+            ) : (
+              <button
+                onClick={() => handleAutoDraftFromAccounts(selectedYear, true)}
+                className="flex items-center space-x-1 text-xs text-emerald-400 hover:text-emerald-300 font-semibold"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>Sync from Live Accounts</span>
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -552,9 +617,10 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
               <input
                 type="number"
                 step="any"
+                disabled={cutoffPassed || isLocked}
                 value={totalSavingsPKR}
                 onChange={e => setTotalSavingsPKR(parseFloat(e.target.value) || 0)}
-                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-mono"
+                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-mono disabled:opacity-70"
               />
             </div>
             <div>
@@ -562,9 +628,10 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
               <input
                 type="number"
                 step="any"
+                disabled={cutoffPassed || isLocked}
                 value={unusedConsumables20PctPKR}
                 onChange={e => setUnusedConsumables20PctPKR(parseFloat(e.target.value) || 0)}
-                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-mono"
+                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-mono disabled:opacity-70"
               />
             </div>
             <div>
@@ -572,9 +639,10 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
               <input
                 type="number"
                 step="any"
+                disabled={cutoffPassed || isLocked}
                 value={newUnusedItems25PctPKR}
                 onChange={e => setNewUnusedItems25PctPKR(parseFloat(e.target.value) || 0)}
-                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-mono"
+                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-mono disabled:opacity-70"
               />
             </div>
             <div>
@@ -582,9 +650,10 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
               <input
                 type="number"
                 step="any"
+                disabled={cutoffPassed || isLocked}
                 value={householdLeftPKR}
                 onChange={e => setHouseholdLeftPKR(parseFloat(e.target.value) || 0)}
-                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-mono"
+                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-mono disabled:opacity-70"
               />
             </div>
             <div className="sm:col-span-2">
@@ -592,9 +661,10 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
               <input
                 type="number"
                 step="any"
+                disabled={cutoffPassed || isLocked}
                 value={loansGivenReceivablesPKR}
                 onChange={e => setLoansGivenReceivablesPKR(parseFloat(e.target.value) || 0)}
-                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-mono"
+                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-mono disabled:opacity-70"
               />
             </div>
           </div>
@@ -610,43 +680,53 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
               2. Deductions &amp; Paid Adjustment (PKR)
             </h4>
             <button
-              onClick={() => handleLockSnapshot(!isLocked)}
-              className="flex items-center space-x-1 text-xs font-semibold text-purple-300 hover:text-purple-200"
+              type="button"
+              disabled={cutoffPassed}
+              onClick={() => !cutoffPassed && handleLockSnapshot(!isLocked)}
+              className="flex items-center space-x-1 text-xs font-semibold text-purple-300 hover:text-purple-200 disabled:opacity-75 disabled:cursor-not-allowed"
+              title={cutoffPassed ? `Auto-locked after Nov 30, ${selectedYear}` : 'Toggle lock state'}
             >
-              {isLocked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
-              <span>{isLocked ? 'Locked' : 'Unlocked'}</span>
+              {isLocked || cutoffPassed ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+              <span>{cutoffPassed ? 'Locked (Post Nov 30)' : isLocked ? 'Locked' : 'Unlocked'}</span>
             </button>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="text-xs text-slate-300">Prior Year After-Khums Capital</label>
+              <label className="text-xs text-slate-300 flex items-center gap-1">
+                <Lock className="h-3 w-3 text-purple-400" />
+                <span>Prior Year After-Khums Capital (Locked)</span>
+              </label>
               <input
                 type="number"
                 step="any"
+                readOnly
+                disabled
                 value={priorYearKhumsedCapitalPKR}
-                onChange={e => setPriorYearKhumsedCapitalPKR(parseFloat(e.target.value) || 0)}
-                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-mono"
+                className="w-full mt-1 px-3 py-2 bg-slate-950/70 border border-purple-800/40 rounded-xl text-sm text-purple-200 font-mono cursor-not-allowed opacity-90"
               />
+              <p className="text-[10px] text-purple-300/80 mt-1">{priorCapitalFormula.formulaText}</p>
             </div>
             <div>
               <label className="text-xs text-slate-300">Wife / Custodial Deduct</label>
               <input
                 type="number"
                 step="any"
+                disabled={cutoffPassed || isLocked}
                 value={wifeAndCustodialSubtractPKR}
                 onChange={e => setWifeAndCustodialSubtractPKR(parseFloat(e.target.value) || 0)}
-                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-mono"
+                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-mono disabled:opacity-70"
               />
             </div>
             <div>
-              <label className="text-xs text-slate-300">Pending CC / Loans Taken</label>
+              <label className="text-xs text-slate-300">Pending CC / Prior Unpaid Khums</label>
               <input
                 type="number"
                 step="any"
+                disabled={cutoffPassed || isLocked}
                 value={pendingLiabilitiesCCSubtractPKR}
                 onChange={e => setPendingLiabilitiesCCSubtractPKR(parseFloat(e.target.value) || 0)}
-                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-mono"
+                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-mono disabled:opacity-70"
               />
             </div>
             <div>
@@ -654,9 +734,10 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
               <input
                 type="number"
                 step="any"
+                disabled={cutoffPassed || isLocked}
                 value={extraVoluntaryPKR}
                 onChange={e => setExtraVoluntaryPKR(parseFloat(e.target.value) || 0)}
-                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-mono"
+                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-mono disabled:opacity-70"
               />
             </div>
             <div>
@@ -671,7 +752,7 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
             </div>
             <div className="flex items-end">
               <button
-                onClick={() => handleLockSnapshot(isLocked)}
+                onClick={() => handleLockSnapshot(cutoffPassed ? true : isLocked)}
                 className="w-full flex items-center justify-center space-x-1.5 py-2 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition"
               >
                 <Save className="h-3.5 w-3.5" />
@@ -695,7 +776,7 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center space-x-2">
             <History className="h-4 w-4 text-purple-400" />
-            <h4 className="text-base font-bold text-white">Khums History (2016–2026)</h4>
+            <h4 className="text-base font-bold text-white">Khums History (2016–{activeCycleYear})</h4>
           </div>
           <span className="text-xs text-slate-400">Tap any year to inspect or pay</span>
         </div>
@@ -748,13 +829,13 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
                         {formatCurrencyMasked(toDisplay(rem), primaryCurrency, isPrivacyMasked)}
                       </td>
                       <td className="py-2.5 px-3 text-center">
-                        {rem > 0 && !k.isLocked ? (
+                        {rem > 0 ? (
                           <span className="px-2 py-0.5 rounded text-[10px] font-sans font-semibold bg-amber-950 text-amber-300 border border-amber-800">
-                            Pending
+                            {k.isLocked ? 'Locked · Pending Pay' : 'Pending'}
                           </span>
                         ) : (
                           <span className="px-2 py-0.5 rounded text-[10px] font-sans font-semibold bg-emerald-950 text-emerald-300 border border-emerald-800">
-                            {k.isLocked ? 'Locked' : 'Paid'}
+                            {k.year === activeCycleYear ? 'Active' : k.isLocked ? 'Paid · Locked' : 'Paid'}
                           </span>
                         )}
                       </td>

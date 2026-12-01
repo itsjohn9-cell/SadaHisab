@@ -39,6 +39,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [currency, setCurrency] = useState<Currency>('PKR');
   const [date, setDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [category, setCategory] = useState<string>('Household');
+  const [customCategory, setCustomCategory] = useState<string>('');
   const [merchantOrRecipient, setMerchantOrRecipient] = useState<string>('');
   const [sourceAccountId, setSourceAccountId] = useState<string>('');
   const [destinationAccountId, setDestinationAccountId] = useState<string>('');
@@ -101,6 +102,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       noteSuffix = ` (Entered as ${amount} ${currency})`;
     }
 
+    const resolvedCategory =
+      category === 'Others' && customCategory.trim() ? customCategory.trim() : category.trim() || 'Misc';
+
     const newTx: Transaction = {
       id: `tx-${Date.now()}`,
       date,
@@ -110,7 +114,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       currency: finalCurrency,
       convertedAmountPKR: convertedPKR,
       fxRateUsed,
-      category: category.trim() || 'Misc',
+      category: resolvedCategory,
       merchantOrRecipient: merchantOrRecipient.trim() || undefined,
       sourceAccountId: type !== 'INCOME' ? sourceAccountId : undefined,
       destinationAccountId: type === 'TRANSFER' || type === 'INCOME' ? destinationAccountId : undefined,
@@ -125,6 +129,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     await db.transactions.add(newTx);
     await recalculateAllAccountBalances();
     setAmount(0);
+    setCustomCategory('');
     setMerchantOrRecipient('');
     setDescription('');
     onSuccess();
@@ -134,8 +139,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 my-8">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] overflow-y-auto">
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 shadow-2xl space-y-4 my-auto">
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
           <h3 className="text-lg font-bold text-white tracking-tight">Log Expense, Income or Transfer</h3>
           <button onClick={onClose} className="p-1 rounded-lg text-slate-400 hover:text-white">
@@ -256,25 +261,36 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             </div>
             <div>
               <label className="text-xs text-slate-400">Category / Label</label>
-              <input
-                type="text"
-                list="sada-categories"
-                required
-                placeholder="e.g. Grocery, Donation, Khums"
+              <select
                 value={category}
                 onChange={e => setCategory(e.target.value)}
-                className="w-full mt-1 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
-              />
-              <datalist id="sada-categories">
+                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500"
+              >
                 {DEFAULT_EXPENSE_CATEGORIES.map(c => (
-                  <option key={c} value={c} />
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
                 ))}
-              </datalist>
+              </select>
             </div>
           </div>
 
+          {category === 'Others' && (
+            <div>
+              <label className="text-xs text-slate-400">Custom Category Name (Others)</label>
+              <input
+                type="text"
+                required
+                placeholder="Type custom category..."
+                value={customCategory}
+                onChange={e => setCustomCategory(e.target.value)}
+                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-emerald-700/60 rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+          )}
+
           <div className="flex flex-wrap gap-1.5">
-            {['Grocery', 'Bill Payment', 'Donation', 'Khums', 'Petrol', 'School', 'Household', 'Family'].map(c => (
+            {['Grocery', 'Bill Payment', 'Donation', 'Khums', 'Petrol', 'School', 'Household', 'Family', 'Others'].map(c => (
               <button
                 key={c}
                 type="button"

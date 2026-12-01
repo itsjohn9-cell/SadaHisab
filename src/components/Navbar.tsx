@@ -115,27 +115,27 @@ export const Navbar: React.FC<NavbarProps> = ({
   ];
 
   return (
-    <header className="sticky top-0 z-40 bg-slate-900/95 backdrop-blur-md border-b border-slate-800">
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16 gap-2">
+    <header className="sticky top-0 z-40 w-full max-w-full overflow-x-hidden bg-slate-900/95 backdrop-blur-md border-b border-slate-800 safe-top">
+      <div className="max-w-7xl mx-auto pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] sm:px-6 lg:px-8">
+        <div className="flex items-center justify-between min-h-[3.5rem] sm:h-16 py-1.5 gap-1.5 min-w-0">
           {/* Brand */}
           <div
-            className="flex items-center space-x-2.5 cursor-pointer shrink-0"
+            className="flex items-center space-x-2 cursor-pointer min-w-0 flex-1 lg:flex-initial"
             onClick={() => setActiveTab('dashboard')}
           >
-            <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-400 p-0.5 shadow-md flex items-center justify-center">
+            <div className="h-8 w-8 sm:h-9 sm:w-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-400 p-0.5 shadow-md flex items-center justify-center shrink-0">
               <div className="h-full w-full bg-slate-950 rounded-[10px] flex items-center justify-center">
                 <Scale className="h-4 w-4 text-emerald-400" />
               </div>
             </div>
-            <div>
-              <div className="flex items-center space-x-1.5">
-                <span className="font-bold text-base text-white tracking-tight">Sada Hisab</span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded font-mono font-semibold bg-emerald-950 text-emerald-400 border border-emerald-800 hidden sm:inline">
+            <div className="min-w-0">
+              <div className="flex items-center space-x-1.5 min-w-0">
+                <span className="font-bold text-sm sm:text-base text-white tracking-tight truncate">Sada Hisab</span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded font-mono font-semibold bg-emerald-950 text-emerald-400 border border-emerald-800 hidden sm:inline shrink-0">
                   سادہ حساب
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400 hidden md:block">Simple Totals, Bills & Khums</p>
+              <p className="text-[11px] text-slate-400 hidden md:block">Simple Totals, Bills &amp; Khums</p>
             </div>
           </div>
 
@@ -163,14 +163,14 @@ export const Navbar: React.FC<NavbarProps> = ({
           </nav>
 
           {/* Right Controls: Display Currency (PKR | AED | USD), Privacy, Lock, + Add */}
-          <div className="flex items-center space-x-1.5 sm:space-x-2 shrink-0">
-            <div className="flex items-center bg-slate-950 p-0.5 rounded-xl border border-slate-800 text-xs font-bold">
+          <div className="flex items-center space-x-1 sm:space-x-2 shrink-0">
+            <div className="flex items-center bg-slate-950 p-0.5 rounded-xl border border-slate-800 text-[11px] sm:text-xs font-bold">
               {(['PKR', 'AED', 'USD'] as DisplayCurrency[]).map(cur => (
                 <button
                   key={cur}
                   type="button"
                   onClick={() => setPrimaryCurrency(cur)}
-                  className={`px-2 sm:px-2.5 py-1 rounded-lg transition ${
+                  className={`px-1.5 sm:px-2.5 py-1 rounded-lg transition ${
                     primaryCurrency === cur
                       ? 'bg-emerald-600 text-white shadow-sm'
                       : 'text-slate-400 hover:text-slate-200'
@@ -195,7 +195,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={onTogglePrivacyMask}
-              className={`p-2 rounded-xl border transition ${
+              className={`p-1.5 sm:p-2 rounded-xl border transition ${
                 isPrivacyMasked
                   ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
                   : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'
@@ -208,7 +208,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={onOpenSecurityModal}
-              className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition"
+              className="p-1.5 sm:p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition"
               title="App Lock & Security"
             >
               <Lock className="h-4 w-4" />
@@ -217,32 +217,34 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={onOpenPlusMenu}
-              className="flex items-center space-x-1 px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs sm:text-sm font-bold shadow-md transition"
-              title="Add Amount, Expense, Bill, or Khums Payment"
+              className="flex items-center space-x-1 px-2 sm:px-3 py-1.5 sm:py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs sm:text-sm font-bold shadow-md transition"
+              title="Add Account, Amount, Expense, Bill, or Khums Payment"
             >
               <Plus className="h-4 w-4" />
-              <span>Add</span>
+              <span className="hidden sm:inline">Add</span>
             </button>
           </div>
         </div>
 
-        {/* Mobile Bottom-Style Sub-Nav */}
-        <div className="flex lg:hidden items-center justify-between overflow-x-auto py-2 space-x-1 border-t border-slate-800/60 no-scrollbar text-xs">
+        {/* Mobile Symmetrical 5-Column Sub-Nav (fits screen width cleanly with no horizontal shift) */}
+        <div className="grid grid-cols-5 lg:hidden gap-1 py-1.5 border-t border-slate-800/60 text-[10px]">
           {navItems.map(item => (
             <button
               key={item.id}
               onClick={() => setActiveTab(item.id)}
-              className={`flex items-center space-x-1 px-2.5 py-1.5 rounded-lg whitespace-nowrap font-semibold transition ${
-                item.active ? 'bg-slate-800 text-emerald-400' : 'text-slate-400'
+              className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-lg font-semibold transition min-w-0 relative ${
+                item.active ? 'bg-slate-800 text-emerald-400' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              {item.icon}
-              <span>{item.label}</span>
-              {item.badge !== undefined && (
-                <span className="px-1 text-[9px] rounded-full bg-amber-500/20 text-amber-300">
-                  {item.badge}
-                </span>
-              )}
+              <div className="relative">
+                {item.icon}
+                {item.badge !== undefined && (
+                  <span className="absolute -top-1.5 -right-2.5 px-1 text-[8px] leading-tight rounded-full bg-amber-500 text-slate-950 font-extrabold">
+                    {item.badge}
+                  </span>
+                )}
+              </div>
+              <span className="truncate w-full text-center mt-0.5">{item.label === 'Backup & Sync' ? 'Backup' : item.label === 'Bills & Ledger' ? 'Bills' : item.label}</span>
             </button>
           ))}
         </div>

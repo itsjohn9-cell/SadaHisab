@@ -1042,6 +1042,27 @@ export async function importTotalsCsvText(csvText: string): Promise<{ updatedCou
         updatedAt: new Date().toISOString()
       });
       updatedCount++;
+    } else {
+      const lower = rawName.toLowerCase();
+      const isLoan = lower.includes('loan') || (row[0] || '').toLowerCase().includes('loan');
+      const isCard = lower.includes('credit card');
+      const isCustodial = lower.includes('wife');
+      await db.accounts.add({
+        id: `${lower.replace(/[^a-z0-9]+/g, '-').slice(0, 32)}-${rawCur.toLowerCase()}-${Date.now().toString(36)}`,
+        name: rawName,
+        type: isLoan ? 'LOAN_RECEIVABLE' : isCard ? 'CREDIT_CARD' : isCustodial ? 'CUSTODIAL' : 'BANK',
+        currency: rawCur,
+        initialBalance: balance,
+        currentBalance: balance,
+        isCustodial,
+        isKhumsExempt: isCustodial || isCard,
+        country: rawCur === 'PKR' ? 'PK' : rawCur === 'AED' ? 'AE' : 'INTL',
+        subAccountName: isLoan ? rawName.replace(/\bloan\b/i, '').trim() : undefined,
+        counterpartyType: isLoan ? 'PERSON' : undefined,
+        updatedAt: new Date().toISOString(),
+        notes: 'Imported from Totals CSV'
+      });
+      updatedCount++;
     }
   }
 

@@ -350,16 +350,32 @@ export async function decryptBackupVault(vaultJsonString: string, passphrase: st
   return dec.decode(decrypted);
 }
 
+// Apply or remove native Android FLAG_SECURE screenshot blocking
+export function applyNativeScreenshotProtection(block: boolean): void {
+  try {
+    const bridge = (window as any)?.SadaNativeSecurity;
+    if (bridge && typeof bridge.setBlockScreenshots === 'function') {
+      bridge.setBlockScreenshots(Boolean(block));
+    }
+  } catch (e) {
+    console.warn('[Security] Failed to sync screenshot setting:', e);
+  }
+}
+
 // Security Settings DB Access
 export async function getSecuritySettings(): Promise<AppSecuritySettings> {
   const setting = await db.app_settings.get('security_settings');
   if (setting && setting.value) {
-    return setting.value;
+    return {
+      blockScreenshots: false,
+      ...setting.value
+    };
   }
   return {
     isAppLockEnabled: false,
     hasBiometrics: false,
-    autoLockTimeoutMs: 300000 // 5 minutes
+    autoLockTimeoutMs: 300000, // 5 minutes
+    blockScreenshots: false
   };
 }
 
@@ -368,6 +384,7 @@ export async function saveSecuritySettings(settings: AppSecuritySettings): Promi
     key: 'security_settings',
     value: settings
   });
+  applyNativeScreenshotProtection(Boolean(settings.blockScreenshots));
 }
 
 // Backup reminder checker (14 days)

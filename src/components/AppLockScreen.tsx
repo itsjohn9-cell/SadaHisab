@@ -158,7 +158,7 @@ export const AppLockScreen: React.FC<AppLockScreenProps> = ({
 
   if (isInitialSetup && setupStep === 'BIOMETRICS') {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950 p-4 select-none">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950 p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] overflow-y-auto select-none">
         <div className="max-w-xs w-full bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl space-y-6 text-center">
           <div className="h-16 w-16 mx-auto rounded-3xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
             <Fingerprint className="h-8 w-8" />
@@ -191,7 +191,7 @@ export const AppLockScreen: React.FC<AppLockScreenProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950 p-4 select-none">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950 p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] overflow-y-auto select-none">
       <div className={`max-w-xs w-full bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl space-y-5 text-center ${
         isShaking ? 'animate-bounce' : ''
       }`}>

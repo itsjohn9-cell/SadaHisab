@@ -2,6 +2,56 @@ import { db, recalculateAllAccountBalances } from '../db/db';
 import { Currency, KhumsSnapshot, Transaction } from '../types';
 import { convertBetweenCurrencies, convertToPKR, getFXRateFor } from './fxService';
 
+export function getLocalISODate(now = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function isCutoffCrossed(year: number, cutoffMonthDay = '11-30', now = new Date()): boolean {
+  const today = getLocalISODate(now);
+  return today > `${year}-${cutoffMonthDay}`;
+}
+
+export function getActiveKhumsYear(cutoffMonthDay = '11-30', now = new Date()): number {
+  const y = now.getFullYear();
+  return isCutoffCrossed(y, cutoffMonthDay, now) ? y + 1 : y;
+}
+
+export function computeLockedPriorCapitalForYear(
+  year: number,
+  snapshots: KhumsSnapshot[]
+): { priorCapitalPKR: number; formulaText: string } {
+  const priors = snapshots
+    .filter(s => s.year < year)
+    .sort((a, b) => b.year - a.year);
+  if (priors.length === 0) {
+    return { priorCapitalPKR: 0, formulaText: 'First cycle (no prior year capital)' };
+  }
+  const prev = priors[0];
+  const existingThisYear = snapshots.find(s => s.year === year);
+
+  // Historical audited pre-2026 sheet rows carry exact formula outputs from the workbook
+  if (year <= 2026 && existingThisYear && typeof existingThisYear.priorYearKhumsedCapitalPKR === 'number') {
+    const ded = Math.max(getKhumsPayablePKR(prev), prev.khumsPaidPKR || 0);
+    return {
+      priorCapitalPKR: existingThisYear.priorYearKhumsedCapitalPKR,
+      formulaText: `Locked from ${prev.year}: Savings (${Math.round(prev.totalSavingsPKR).toLocaleString()}) − Khums (${Math.round(ded).toLocaleString()})`
+    };
+  }
+
+  const prevKhumsCharge = Math.max(getKhumsPayablePKR(prev), prev.khumsPaidPKR || 0);
+  const netLeftAfterKhums = Math.max(
+    0,
+    Math.round((prev.totalSavingsPKR - prevKhumsCharge) * 100) / 100
+  );
+  return {
+    priorCapitalPKR: netLeftAfterKhums,
+    formulaText: `Locked Formula (${prev.year} Savings − ${prev.year} Khums)`
+  };
+}
+
 export interface KhumsInputParameters {
   year: number;
   cutoffDate: string; // YYYY-11-30
@@ -96,9 +146,16 @@ export function getKhumsRemainingPKR(snapshot: KhumsSnapshot): number {
   return remaining > 0.5 ? Math.round(remaining * 100) / 100 : 0;
 }
 
-// Generate live estimation for any year based on live account balances
+// Generate live estimation for an open year, OR preserve frozen post-Nov-30 locked snapshots
 export async function generateKhumsDraftFromAccounts(year: number, forceRefresh = false): Promise<KhumsSnapshot> {
-  const existing = await db.khums_snapshots.get(year);
+  const allSnapshots = await db.khums_snapshots.toArray();
+  const existing = allSnapshots.find(s => s.year === year);
+  const cutoffCrossed = isCutoffCrossed(year);
+
+  // Once Nov 30 is crossed or snapshot is locked, never let future account deductions overwrite Khums due
+  if (existing && (existing.isLocked || cutoffCrossed)) {
+    return existing.isLocked ? existing : { ...existing, isLocked: true };
+  }
   if (existing && !forceRefresh) {
     return existing;
   }
@@ -125,33 +182,22 @@ export async function generateKhumsDraftFromAccounts(year: number, forceRefresh 
     }
   }
 
-  // Add back any Khums payments already logged for this cycle so paying Khums from an account
-  // doesn't shrink the year's closing wealth base while reducing remaining due.
+  // Add back any Khums payments specifically tagged to THIS cycle (so paying this cycle's own Khums
+  // doesn't alter its own closing base). Do NOT add back prior-year Khums payments.
   const khumsTxsForYear = txs.filter(
     t =>
       t.type === 'EXPENSE' &&
       (t.category || '').toLowerCase() === 'khums' &&
-      (t.billingMonth?.startsWith(String(year)) || t.date?.startsWith(String(year)))
+      (t.billingMonth === String(year) || (!t.billingMonth && t.date?.startsWith(String(year))))
   );
   const khumsPaidFromTxsPKR = khumsTxsForYear.reduce((sum, t) => sum + (t.convertedAmountPKR || 0), 0);
 
-  const priorRecords = await db.khums_snapshots
-    .where('year')
-    .below(year)
-    .reverse()
-    .sortBy('year');
+  // Deduct unpaid Khums remaining from earlier locked years so unpaid 2026 dues aren't double-taxed in 2027
+  const unpaidPriorKhumsPKR = allSnapshots
+    .filter(s => s.year < year)
+    .reduce((sum, s) => sum + getKhumsRemainingPKR(s), 0);
 
-  let priorCapital = existing?.priorYearKhumsedCapitalPKR || 0;
-  if (!existing && priorRecords.length > 0) {
-    const latestPrior = priorRecords[0];
-    priorCapital = Math.max(
-      0,
-      latestPrior.totalSavingsPKR -
-        latestPrior.wifeAndCustodialSubtractPKR -
-        latestPrior.pendingLiabilitiesCCSubtractPKR -
-        (latestPrior.khumsPaidPKR || 0)
-    );
-  }
+  const { priorCapitalPKR } = computeLockedPriorCapitalForYear(year, allSnapshots);
 
   return computeKhums({
     year,
@@ -162,13 +208,37 @@ export async function generateKhumsDraftFromAccounts(year: number, forceRefresh 
     householdLeftPKR: existing?.householdLeftPKR ?? 0,
     loansGivenReceivablesPKR: existing?.loansGivenReceivablesPKR ?? 0,
     wifeAndCustodialSubtractPKR: Math.round(wifeAndCustodialPKR * 100) / 100,
-    pendingLiabilitiesCCSubtractPKR: Math.round(ccLiabilityPKR * 100) / 100,
-    priorYearKhumsedCapitalPKR: Math.round(priorCapital * 100) / 100,
+    pendingLiabilitiesCCSubtractPKR: Math.round((ccLiabilityPKR + unpaidPriorKhumsPKR) * 100) / 100,
+    priorYearKhumsedCapitalPKR: priorCapitalPKR,
     extraVoluntaryPKR: existing?.extraVoluntaryPKR ?? 0,
     khumsPaidPKR: existing ? existing.khumsPaidPKR : Math.round(khumsPaidFromTxsPKR * 100) / 100,
-    isLocked: existing?.isLocked ?? false,
-    notes: existing?.notes || `Calculated Nov 30 ${year} snapshot`
+    isLocked: cutoffCrossed || (existing?.isLocked ?? false),
+    notes: existing?.notes || `Active cycle (Nov 30, ${year})`
   });
+}
+
+/**
+ * Lock any snapshot whose Nov 30 cutoff has passed and ensure the new cycle (e.g., 2027) has started.
+ */
+export async function syncKhumsRolloverIfNeeded(): Promise<void> {
+  const snapshots = await db.khums_snapshots.toArray();
+  const activeYear = getActiveKhumsYear();
+
+  for (const snap of snapshots) {
+    if (isCutoffCrossed(snap.year) && !snap.isLocked) {
+      await db.khums_snapshots.put({
+        ...snap,
+        isLocked: true,
+        notes: snap.notes || `Locked automatically after Nov 30, ${snap.year}`
+      });
+    }
+  }
+
+  const hasActiveYear = snapshots.some(s => s.year === activeYear);
+  if (!hasActiveYear) {
+    const freshDraft = await generateKhumsDraftFromAccounts(activeYear, true);
+    await db.khums_snapshots.put(freshDraft);
+  }
 }
 
 export async function saveKhumsSnapshot(snapshot: KhumsSnapshot): Promise<void> {
@@ -235,6 +305,16 @@ export async function recordKhumsPayment(params: {
     khumsPaidPKR: updatedPaid
   };
   await db.khums_snapshots.put(updatedSnapshot);
+
+  // If the new active cycle (e.g. 2027) has already started and is unlocked, keep its draft synced
+  const activeYear = getActiveKhumsYear();
+  if (activeYear > year) {
+    const activeSnap = await db.khums_snapshots.get(activeYear);
+    if (activeSnap && !activeSnap.isLocked && !isCutoffCrossed(activeYear)) {
+      const updatedActiveDraft = await generateKhumsDraftFromAccounts(activeYear, true);
+      await db.khums_snapshots.put(updatedActiveDraft);
+    }
+  }
 
   return {
     amountPKR,

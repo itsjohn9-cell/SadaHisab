@@ -26,16 +26,26 @@
   background: rgba(100, 116, 139, 1);
 }
 
-/* Mobile Safe Area Insets for notch and gesture navigation bars */
+/* Mobile Safe Area Insets for notch and gesture/capacitive navigation bars */
 .safe-top {
-  padding-top: max(env(safe-area-inset-top), 0.5rem);
+  padding-top: max(env(safe-area-inset-top, 0px), 0px);
 }
 .safe-bottom {
-  padding-bottom: max(env(safe-area-inset-bottom), 0.75rem);
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 0.75rem);
+}
+.safe-x {
+  padding-left: max(env(safe-area-inset-left, 0px), 0.75rem);
+  padding-right: max(env(safe-area-inset-right, 0px), 0.75rem);
 }
 
-/* Prevent unwanted elastic rubber banding on mobile pull */
-html, body {
+/* Prevent horizontal overflow / left shift and elastic rubber banding on mobile */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+html, body, #root {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
   overscroll-behavior-y: contain;
   -webkit-tap-highlight-color: transparent;
 }

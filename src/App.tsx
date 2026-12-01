@@ -17,7 +17,8 @@ import { fetchLiveFXRates } from './services/fxService';
 import {
   getSecuritySettings,
   saveSecuritySettings,
-  checkBackupRecency
+  checkBackupRecency,
+  applyNativeScreenshotProtection
 } from './services/cryptoSecurity';
 import { getKhumsRemainingPKR } from './services/khumsEngine';
 import {
@@ -214,6 +215,7 @@ export const App: React.FC = () => {
       await refreshAllData();
       const sec = await getSecuritySettings();
       setSecuritySettings(sec);
+      applyNativeScreenshotProtection(Boolean(sec.blockScreenshots));
       setIsLocked(true);
       setIsLoading(false);
 
@@ -312,7 +314,7 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col selection:bg-emerald-500 selection:text-white relative">
+    <div className="min-h-dvh w-full max-w-full overflow-x-hidden bg-slate-950 text-slate-100 flex flex-col selection:bg-emerald-500 selection:text-white relative">
       {isLocked && (
         <AppLockScreen
           securitySettings={securitySettings}
@@ -366,13 +368,13 @@ export const App: React.FC = () => {
       {/* Floating + Action Button */}
       <button
         onClick={() => openPlusMenu('MENU')}
-        className="fixed bottom-[calc(1.5rem+env(safe-area-inset-bottom,0px))] right-4 sm:right-6 z-40 p-4 bg-gradient-to-tr from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white rounded-full shadow-2xl shadow-emerald-600/40 hover:scale-105 active:scale-95 transition-all border-2 border-emerald-400/40"
-        title="Quick Add Amount, Expense, Bill, or Khums Payment"
+        className="fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))] right-[calc(1rem+env(safe-area-inset-right,0px))] sm:right-6 z-40 p-3.5 sm:p-4 bg-gradient-to-tr from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white rounded-full shadow-2xl shadow-emerald-600/40 hover:scale-105 active:scale-95 transition-all border-2 border-emerald-400/40"
+        title="Quick Add Account, Amount, Expense, Bill, or Khums Payment"
       >
         <Plus className="w-6 h-6" />
       </button>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <main className="flex-1 w-full max-w-7xl mx-auto pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] sm:px-6 lg:px-8 pt-4 pb-28 sm:pb-12">
         {backupReminder.needsReminder && !dismissedReminder && (
           <BackupReminderBanner
             daysSinceLastBackup={backupReminder.daysSinceLastBackup}
@@ -408,6 +410,7 @@ export const App: React.FC = () => {
               setActiveTab('khums');
             }}
             onOpenPlusMenu={() => openPlusMenu('MENU')}
+            onOpenNewAccount={() => openPlusMenu('NEW_ACCOUNT')}
             isPrivacyMasked={isPrivacyMasked}
             onTogglePrivacyMask={handleTogglePrivacyMask}
           />
@@ -490,7 +493,7 @@ export const App: React.FC = () => {
         )}
       </main>
 
-      <footer className="border-t border-slate-900 bg-slate-950 py-4 text-center text-xs text-slate-500">
+      <footer className="border-t border-slate-900 bg-slate-950 py-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] text-center text-xs text-slate-500">
         <p>Sada Hisab &bull; Local-First Accounts, Bills &amp; Khums</p>
       </footer>
 
