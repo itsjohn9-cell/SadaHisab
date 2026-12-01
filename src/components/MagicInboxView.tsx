@@ -33,7 +33,7 @@ import {
 import { applyKhumsPaymentToSnapshot } from '../services/khumsEngine';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
-import { convertToPKR, getSupportedEntryCurrencies } from '../services/fxService';
+import { convertBetweenCurrencies, convertToPKR, getSupportedEntryCurrencies } from '../services/fxService';
 import { formatCurrency, formatDatePretty } from '../utils/formatters';
 import {
   ShieldCheck,
@@ -368,6 +368,66 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
     onRefreshData();
   };
 
+  const pickDefaultDestinationId = (
+    direction: TransactionType,
+    sourceId: string | undefined,
+    rawText: string
+  ): string | undefined => {
+    if (direction !== 'CREDIT_CARD_PAYMENT' && direction !== 'TRANSFER') return undefined;
+    const lower = (rawText || '').toLowerCase();
+    if (direction === 'CREDIT_CARD_PAYMENT') {
+      const ccAccounts = accounts.filter(a => a.type === 'CREDIT_CARD' && a.id !== sourceId);
+      if (lower.includes('amazon')) {
+        const amazon = ccAccounts.find(a => a.id.includes('amazon') || a.name.toLowerCase().includes('amazon'));
+        if (amazon) return amazon.id;
+      }
+      if (lower.includes('switch')) {
+        const sw = ccAccounts.find(a => a.id === 'e-islamic-aed' || a.name.toLowerCase().includes('switch'));
+        if (sw) return sw.id;
+      }
+      if (lower.includes('mashriq') || lower.includes('mashreq')) {
+        const mq = ccAccounts.find(a => a.id.includes('mashriq'));
+        if (mq) return mq.id;
+      }
+      return ccAccounts[0]?.id || accounts.find(a => a.id !== sourceId)?.id;
+    }
+    return accounts.find(a => a.id !== sourceId && a.type !== 'CREDIT_CARD')?.id || accounts.find(a => a.id !== sourceId)?.id;
+  };
+
+  const resolveTransactionAccounts = async (item: StagedInboxItem) => {
+    if (item.direction === 'INCOME') {
+      return {
+        sourceAccountId: undefined,
+        destinationAccountId: item.inferredAccountId,
+        destinationAmount: undefined,
+        category: item.category
+      };
+    }
+    if (item.direction === 'CREDIT_CARD_PAYMENT' || item.direction === 'TRANSFER') {
+      const srcId = item.inferredAccountId || accounts[0]?.id;
+      const dstId = item.destinationAccountId || pickDefaultDestinationId(item.direction, srcId, item.rawText);
+      const srcAcc = accounts.find(a => a.id === srcId);
+      const dstAcc = accounts.find(a => a.id === dstId);
+      let destAmt = item.destinationAmount;
+      if (dstAcc && srcAcc && dstAcc.currency !== (item.currency || srcAcc.currency) && (!destAmt || destAmt <= 0)) {
+        const conv = await convertBetweenCurrencies(item.amount, item.currency || srcAcc.currency, dstAcc.currency);
+        destAmt = conv.convertedAmount;
+      }
+      return {
+        sourceAccountId: srcId,
+        destinationAccountId: dstId,
+        destinationAmount: destAmt,
+        category: item.direction === 'CREDIT_CARD_PAYMENT' ? 'Credit Card Payment' : 'Transfer'
+      };
+    }
+    return {
+      sourceAccountId: item.inferredAccountId,
+      destinationAccountId: undefined,
+      destinationAmount: undefined,
+      category: item.category
+    };
+  };
+
   // Post single staged item to Ledger
   const handleCommitSingle = async (item: StagedInboxItem) => {
     if (item.isOTPBlocked) return;
@@ -406,7 +466,11 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
 
     const converted = await convertToPKR(item.amount, item.currency);
     const countsAsKhums =
-      Boolean(item.isKhumsPayment) || item.category.toLowerCase() === 'khums';
+      item.direction !== 'CREDIT_CARD_PAYMENT' &&
+      item.direction !== 'TRANSFER' &&
+      item.direction !== 'INCOME' &&
+      (Boolean(item.isKhumsPayment) || item.category.toLowerCase() === 'khums');
+    const resolved = await resolveTransactionAccounts(item);
 
     const newTx: Transaction = {
       id: `sms-tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -416,17 +480,12 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
       currency: item.currency,
       convertedAmountPKR: converted.amountPKR,
       fxRateUsed: converted.fxRate,
-      category: countsAsKhums ? 'Khums' : item.category,
+      category: countsAsKhums ? 'Khums' : resolved.category,
       subCategory: item.subCategory,
       merchantOrRecipient: item.merchantOrRecipient,
-      sourceAccountId:
-        item.direction === 'INCOME' || item.direction === 'CREDIT_CARD_PAYMENT'
-          ? undefined
-          : item.inferredAccountId,
-      destinationAccountId:
-        item.direction === 'INCOME' || item.direction === 'CREDIT_CARD_PAYMENT'
-          ? item.inferredAccountId
-          : undefined,
+      sourceAccountId: resolved.sourceAccountId,
+      destinationAccountId: resolved.destinationAccountId,
+      destinationAmount: resolved.destinationAmount,
       beneficiaryPhone: item.beneficiaryPhone,
       paymentChannel: item.paymentChannel,
       fuelDetails: item.fuelDetails,
@@ -463,7 +522,11 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
       const item = readyItems[i];
       const converted = await convertToPKR(item.amount, item.currency);
       const countsAsKhums =
-        Boolean(item.isKhumsPayment) || item.category.toLowerCase() === 'khums';
+        item.direction !== 'CREDIT_CARD_PAYMENT' &&
+        item.direction !== 'TRANSFER' &&
+        item.direction !== 'INCOME' &&
+        (Boolean(item.isKhumsPayment) || item.category.toLowerCase() === 'khums');
+      const resolved = await resolveTransactionAccounts(item);
       const newTx: Transaction = {
         id: `sms-bulk-${Date.now()}-${i}`,
         date: item.date,
@@ -472,17 +535,12 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
         currency: item.currency,
         convertedAmountPKR: converted.amountPKR,
         fxRateUsed: converted.fxRate,
-        category: countsAsKhums ? 'Khums' : item.category,
+        category: countsAsKhums ? 'Khums' : resolved.category,
         subCategory: item.subCategory,
         merchantOrRecipient: item.merchantOrRecipient,
-        sourceAccountId:
-          item.direction === 'INCOME' || item.direction === 'CREDIT_CARD_PAYMENT'
-            ? undefined
-            : item.inferredAccountId,
-        destinationAccountId:
-          item.direction === 'INCOME' || item.direction === 'CREDIT_CARD_PAYMENT'
-            ? item.inferredAccountId
-            : undefined,
+        sourceAccountId: resolved.sourceAccountId,
+        destinationAccountId: resolved.destinationAccountId,
+        destinationAmount: resolved.destinationAmount,
         beneficiaryPhone: item.beneficiaryPhone,
         paymentChannel: item.paymentChannel,
         fuelDetails: item.fuelDetails,
@@ -902,7 +960,24 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                             <button
                               key={opt.id}
                               type="button"
-                              onClick={() => handleUpdateField(item.id, { direction: opt.id })}
+                              onClick={() => {
+                                const nextDir = opt.id;
+                                const nextDest =
+                                  nextDir === 'CREDIT_CARD_PAYMENT' || nextDir === 'TRANSFER'
+                                    ? item.destinationAccountId ||
+                                      pickDefaultDestinationId(nextDir, item.inferredAccountId, item.rawText)
+                                    : undefined;
+                                handleUpdateField(item.id, {
+                                  direction: nextDir,
+                                  destinationAccountId: nextDest,
+                                  category:
+                                    nextDir === 'CREDIT_CARD_PAYMENT'
+                                      ? 'Credit Card Payment'
+                                      : nextDir === 'TRANSFER'
+                                      ? 'Transfer'
+                                      : item.category
+                                });
+                              }}
                               className={`py-1 rounded text-[10px] font-semibold transition ${
                                 item.direction === opt.id
                                   ? opt.id === 'INCOME' || opt.id === 'CREDIT_CARD_PAYMENT'
@@ -956,47 +1031,158 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <div>
-                          <label className="text-[10px] text-slate-400 block mb-1">Account</label>
-                          <select
-                            value={item.inferredAccountId || ''}
-                            onChange={e => {
-                              handleUpdateField(item.id, { inferredAccountId: e.target.value });
-                              if (item.cardLast4) {
-                                setRememberCardIds(prev => ({ ...prev, [item.id]: true }));
+                      {item.direction === 'CREDIT_CARD_PAYMENT' || item.direction === 'TRANSFER' ? (
+                        (() => {
+                          const srcAcc = accounts.find(a => a.id === item.inferredAccountId);
+                          const effectiveDestId =
+                            item.destinationAccountId ||
+                            pickDefaultDestinationId(item.direction, item.inferredAccountId, item.rawText) ||
+                            '';
+                          const dstAcc = accounts.find(a => a.id === effectiveDestId);
+                          const isCCPay = item.direction === 'CREDIT_CARD_PAYMENT';
+                          const destOptions = isCCPay
+                            ? [
+                                ...accounts.filter(a => a.type === 'CREDIT_CARD' && a.id !== item.inferredAccountId),
+                                ...accounts.filter(a => a.type !== 'CREDIT_CARD' && a.id !== item.inferredAccountId)
+                              ]
+                            : accounts.filter(a => a.id !== item.inferredAccountId);
+                          const crossCurrency = Boolean(dstAcc && srcAcc && dstAcc.currency !== (item.currency || srcAcc.currency));
+                          return (
+                            <div className="space-y-2">
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <div>
+                                  <label className="text-[10px] text-slate-400 block mb-1">
+                                    {isCCPay ? 'Paid From (Source Bank/Wallet)' : 'From Account'}
+                                  </label>
+                                  <select
+                                    value={item.inferredAccountId || ''}
+                                    onChange={e => {
+                                      handleUpdateField(item.id, { inferredAccountId: e.target.value });
+                                      if (item.cardLast4) {
+                                        setRememberCardIds(prev => ({ ...prev, [item.id]: true }));
+                                      }
+                                    }}
+                                    className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
+                                  >
+                                    {accounts.map(acc => (
+                                      <option key={acc.id} value={acc.id}>
+                                        {acc.name}
+                                        {acc.cardLast4 ? ` (*${acc.cardLast4})` : ''} ({acc.currency})
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <div>
+                                  <label className="text-[10px] text-slate-400 block mb-1">
+                                    {isCCPay ? 'To Credit Card (Destination)' : 'To Account (Destination)'}
+                                  </label>
+                                  <select
+                                    value={effectiveDestId}
+                                    onChange={e =>
+                                      handleUpdateField(item.id, {
+                                        destinationAccountId: e.target.value,
+                                        destinationAmount: undefined
+                                      })
+                                    }
+                                    className="w-full px-2 py-1.5 bg-slate-900 border border-emerald-700/60 rounded-lg text-white"
+                                  >
+                                    {destOptions.map(acc => (
+                                      <option key={acc.id} value={acc.id}>
+                                        {acc.name}
+                                        {acc.type === 'CREDIT_CARD' ? ' [Card]' : ''} ({acc.currency})
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              </div>
+                              {crossCurrency && dstAcc && (
+                                <div>
+                                  <label className="text-[10px] text-cyan-300 block mb-1">
+                                    Amount Credited in {dstAcc.currency} (Optional — auto-converted if blank)
+                                  </label>
+                                  <input
+                                    type="number"
+                                    step="any"
+                                    value={item.destinationAmount ?? ''}
+                                    placeholder={`Auto-convert to ${dstAcc.currency}`}
+                                    onChange={e =>
+                                      handleUpdateField(item.id, {
+                                        destinationAmount: e.target.value ? parseFloat(e.target.value) : undefined
+                                      })
+                                    }
+                                    className="w-full px-2.5 py-1.5 bg-slate-900 border border-cyan-700/60 rounded-lg text-white font-mono"
+                                  />
+                                </div>
+                              )}
+                              <div className="text-[10px] text-emerald-300 bg-emerald-950/30 border border-emerald-800/40 rounded-lg px-2.5 py-1.5">
+                                {isCCPay
+                                  ? 'Subtracts from Source & reduces Credit Card pending — Net Total stays identical (no double counting).'
+                                  : 'Internal Transfer — subtracts from Source & adds to Destination (Net Total unchanged).'}
+                              </div>
+                            </div>
+                          );
+                        })()
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <label className="text-[10px] text-slate-400 block mb-1">
+                              {item.direction === 'INCOME'
+                                ? 'Deposit To Account'
+                                : item.direction === 'CREDIT_CARD_SWIPE'
+                                ? 'Credit Card'
+                                : 'Pay From Account'}
+                            </label>
+                            <select
+                              value={item.inferredAccountId || ''}
+                              onChange={e => {
+                                handleUpdateField(item.id, { inferredAccountId: e.target.value });
+                                if (item.cardLast4) {
+                                  setRememberCardIds(prev => ({ ...prev, [item.id]: true }));
+                                }
+                              }}
+                              className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
+                            >
+                              {(item.direction === 'CREDIT_CARD_SWIPE'
+                                ? [
+                                    ...accounts.filter(a => a.type === 'CREDIT_CARD'),
+                                    ...accounts.filter(a => a.type !== 'CREDIT_CARD')
+                                  ]
+                                : accounts
+                              ).map(acc => (
+                                <option key={acc.id} value={acc.id}>
+                                  {acc.name}
+                                  {acc.cardLast4 ? ` (*${acc.cardLast4})` : ''} ({acc.currency})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-slate-400 block mb-1">Category</label>
+                            <select
+                              value={
+                                INBOX_CATEGORIES.includes(item.category) ? item.category : 'Others'
                               }
-                            }}
-                            className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
-                          >
-                            {accounts.map(acc => (
-                              <option key={acc.id} value={acc.id}>
-                                {acc.name}
-                                {acc.cardLast4 ? ` (*${acc.cardLast4})` : ''} ({acc.currency})
-                              </option>
-                            ))}
-                          </select>
+                              onChange={e => handleUpdateField(item.id, { category: e.target.value })}
+                              className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
+                            >
+                              {INBOX_CATEGORIES.map(cat => (
+                                <option key={cat} value={cat}>
+                                  {cat}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
                         </div>
-                        <div>
-                          <label className="text-[10px] text-slate-400 block mb-1">Category</label>
-                          <select
-                            value={
-                              INBOX_CATEGORIES.includes(item.category) ? item.category : 'Others'
-                            }
-                            onChange={e => handleUpdateField(item.id, { category: e.target.value })}
-                            className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
-                          >
-                            {INBOX_CATEGORIES.map(cat => (
-                              <option key={cat} value={cat}>
-                                {cat}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
+                      )}
 
                       <div>
-                        <label className="text-[10px] text-slate-400 block mb-1">Merchant / Payee</label>
+                        <label className="text-[10px] text-slate-400 block mb-1">
+                          {item.direction === 'INCOME'
+                            ? 'Received From / Source'
+                            : item.direction === 'CREDIT_CARD_PAYMENT' || item.direction === 'TRANSFER'
+                            ? 'Reference / Note'
+                            : 'Merchant / Payee'}
+                        </label>
                         <input
                           type="text"
                           value={item.merchantOrRecipient}
@@ -1006,6 +1192,48 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                           className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
                         />
                       </div>
+
+                      {(item.category === 'Petrol' || item.category === 'Fuel') &&
+                        (item.direction === 'EXPENSE' || item.direction === 'CREDIT_CARD_SWIPE') && (
+                          <div className="grid grid-cols-2 gap-2 bg-slate-900/70 border border-slate-800 rounded-lg p-2">
+                            <div>
+                              <label className="text-[10px] text-slate-400 block mb-1">Fuel Liters (optional)</label>
+                              <input
+                                type="number"
+                                step="0.01"
+                                value={item.fuelDetails?.liters ?? ''}
+                                placeholder="e.g. 42.5"
+                                onChange={e =>
+                                  handleUpdateField(item.id, {
+                                    fuelDetails: {
+                                      ...item.fuelDetails,
+                                      liters: e.target.value ? parseFloat(e.target.value) : undefined
+                                    }
+                                  })
+                                }
+                                className="w-full px-2 py-1 bg-slate-950 border border-slate-700 rounded text-white font-mono"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] text-slate-400 block mb-1">Price / Liter (optional)</label>
+                              <input
+                                type="number"
+                                step="0.01"
+                                value={item.fuelDetails?.pricePerLiter ?? ''}
+                                placeholder="e.g. 2.74"
+                                onChange={e =>
+                                  handleUpdateField(item.id, {
+                                    fuelDetails: {
+                                      ...item.fuelDetails,
+                                      pricePerLiter: e.target.value ? parseFloat(e.target.value) : undefined
+                                    }
+                                  })
+                                }
+                                className="w-full px-2 py-1 bg-slate-950 border border-slate-700 rounded text-white font-mono"
+                              />
+                            </div>
+                          </div>
+                        )}
 
                       {item.cardLast4 && item.inferredAccountId && (
                         <div className="space-y-1.5">
@@ -1164,21 +1392,23 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                         )}
                       </div>
 
-                      <label className="flex items-center space-x-2 text-[11px] text-purple-200 bg-purple-950/30 border border-purple-800/50 rounded-lg px-2.5 py-1.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(item.isKhumsPayment) || item.category.toLowerCase() === 'khums'}
-                          onChange={e =>
-                            handleUpdateField(item.id, {
-                              isKhumsPayment: e.target.checked,
-                              category: e.target.checked ? 'Khums' : item.category
-                            })
-                          }
-                          className="rounded border-purple-700 bg-slate-900 text-purple-500"
-                        />
-                        <Scale className="h-3.5 w-3.5 text-purple-400" />
-                        <span>Count as Khums Payment (updates Remaining Due)</span>
-                      </label>
+                      {(item.direction === 'EXPENSE' || item.direction === 'CREDIT_CARD_SWIPE') && (
+                        <label className="flex items-center space-x-2 text-[11px] text-purple-200 bg-purple-950/30 border border-purple-800/50 rounded-lg px-2.5 py-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(item.isKhumsPayment) || item.category.toLowerCase() === 'khums'}
+                            onChange={e =>
+                              handleUpdateField(item.id, {
+                                isKhumsPayment: e.target.checked,
+                                category: e.target.checked ? 'Khums' : item.category
+                              })
+                            }
+                            className="rounded border-purple-700 bg-slate-900 text-purple-500"
+                          />
+                          <Scale className="h-3.5 w-3.5 text-purple-400" />
+                          <span>Count as Khums Payment (updates Remaining Due)</span>
+                        </label>
+                      )}
 
                       <div className="text-[10px] text-slate-500 font-mono bg-slate-900/70 p-2 rounded border border-slate-800 break-words">
                         SMS: {item.rawText}
@@ -1339,21 +1569,23 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                         )}
                       </div>
 
-                      <label className="flex items-center space-x-2 text-[11px] text-purple-200 bg-purple-950/30 border border-purple-800/50 rounded-lg px-2.5 py-1.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(item.isKhumsPayment) || item.category.toLowerCase() === 'khums'}
-                          onChange={e =>
-                            handleUpdateField(item.id, {
-                              isKhumsPayment: e.target.checked,
-                              category: e.target.checked ? 'Khums' : item.category
-                            })
-                          }
-                          className="rounded border-purple-700 bg-slate-900 text-purple-500"
-                        />
-                        <Scale className="h-3.5 w-3.5 text-purple-400" />
-                        <span>Count as Khums Payment (updates Remaining Due)</span>
-                      </label>
+                      {(item.direction === 'EXPENSE' || item.direction === 'CREDIT_CARD_SWIPE') && (
+                        <label className="flex items-center space-x-2 text-[11px] text-purple-200 bg-purple-950/30 border border-purple-800/50 rounded-lg px-2.5 py-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(item.isKhumsPayment) || item.category.toLowerCase() === 'khums'}
+                            onChange={e =>
+                              handleUpdateField(item.id, {
+                                isKhumsPayment: e.target.checked,
+                                category: e.target.checked ? 'Khums' : item.category
+                              })
+                            }
+                            className="rounded border-purple-700 bg-slate-900 text-purple-500"
+                          />
+                          <Scale className="h-3.5 w-3.5 text-purple-400" />
+                          <span>Count as Khums Payment (updates Remaining Due)</span>
+                        </label>
+                      )}
                     </div>
                   )}
 
