@@ -83,6 +83,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
   const [statusBanner, setStatusBanner] = useState<{ type: 'success' | 'warning'; text: string } | null>(null);
   const [coordinatorGroups, setCoordinatorGroups] = useState<CoordinatorGroup[]>([]);
   const stagedSectionRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const supportedCurrencies = getSupportedEntryCurrencies();
 
@@ -175,6 +176,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
       if (added.length > 0) {
         const zeroCount = added.filter(i => i.amount <= 0).length;
         setInputText('');
+        if (textareaRef.current) textareaRef.current.value = '';
         if (zeroCount > 0) {
           notifyStatus(
             `Staged ${added.length} item(s). ${zeroCount} need manual amount entry — edit below & tap Approve & Post.`,
@@ -190,6 +192,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
         }, 80);
       } else if (blocked.length > 0) {
         setInputText('');
+        if (textareaRef.current) textareaRef.current.value = '';
         notifyStatus('Blocked OTP / verification code — nothing saved to ledger.', 'warning');
         setTimeout(() => {
           stagedSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -206,8 +209,18 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
   };
 
   useEffect(() => {
+    const syncDomInput = () => {
+      const domVal = textareaRef.current?.value ?? '';
+      setInputText(prev => (prev === domVal ? prev : domVal));
+    };
+    const timer = setInterval(syncDomInput, 250);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
     if (initialPastedText && initialPastedText.trim()) {
       setInputText(initialPastedText);
+      if (textareaRef.current) textareaRef.current.value = initialPastedText;
       void handleParseText(initialPastedText, 'MANUAL_PASTE');
     }
   }, [initialPastedText]);
@@ -218,6 +231,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
         const clip = await navigator.clipboard.readText();
         if (clip && clip.trim()) {
           setInputText(clip);
+          if (textareaRef.current) textareaRef.current.value = clip;
           await handleParseText(clip, 'MANUAL_PASTE');
           return;
         }
@@ -251,6 +265,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
         break;
     }
     setInputText(sample);
+    if (textareaRef.current) textareaRef.current.value = sample;
     void handleParseText(sample, 'MANUAL_PASTE');
   };
 
@@ -352,8 +367,14 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
       category: item.category,
       subCategory: item.subCategory,
       merchantOrRecipient: item.merchantOrRecipient,
-      sourceAccountId: item.direction === 'INCOME' ? undefined : item.inferredAccountId,
-      destinationAccountId: item.direction === 'INCOME' ? item.inferredAccountId : undefined,
+      sourceAccountId:
+        item.direction === 'INCOME' || item.direction === 'CREDIT_CARD_PAYMENT'
+          ? undefined
+          : item.inferredAccountId,
+      destinationAccountId:
+        item.direction === 'INCOME' || item.direction === 'CREDIT_CARD_PAYMENT'
+          ? item.inferredAccountId
+          : undefined,
       beneficiaryPhone: item.beneficiaryPhone,
       paymentChannel: item.paymentChannel,
       fuelDetails: item.fuelDetails,
@@ -392,8 +413,14 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
         category: item.category,
         subCategory: item.subCategory,
         merchantOrRecipient: item.merchantOrRecipient,
-        sourceAccountId: item.direction === 'INCOME' ? undefined : item.inferredAccountId,
-        destinationAccountId: item.direction === 'INCOME' ? item.inferredAccountId : undefined,
+        sourceAccountId:
+          item.direction === 'INCOME' || item.direction === 'CREDIT_CARD_PAYMENT'
+            ? undefined
+            : item.inferredAccountId,
+        destinationAccountId:
+          item.direction === 'INCOME' || item.direction === 'CREDIT_CARD_PAYMENT'
+            ? item.inferredAccountId
+            : undefined,
         beneficiaryPhone: item.beneficiaryPhone,
         paymentChannel: item.paymentChannel,
         fuelDetails: item.fuelDetails,
@@ -571,10 +598,14 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
         </div>
 
         <textarea
+          ref={textareaRef}
           rows={4}
           placeholder="Paste one or more bank SMS messages here (blank line between multiple SMS), then tap Parse Text..."
-          value={inputText}
+          defaultValue={initialPastedText}
+          onInput={e => setInputText((e.target as HTMLTextAreaElement).value)}
           onChange={e => setInputText(e.target.value)}
+          onPaste={() => setTimeout(() => setInputText(textareaRef.current?.value ?? ''), 30)}
+          onCompositionEnd={() => setInputText(textareaRef.current?.value ?? '')}
           className="w-full p-3.5 bg-slate-950 border border-slate-800 rounded-xl text-xs sm:text-sm text-slate-200 font-mono placeholder-slate-600 focus:outline-none focus:border-emerald-500"
         />
 
@@ -595,8 +626,11 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => void handleParseText(inputText, 'MANUAL_PASTE')}
-              disabled={isParsing || !inputText.trim()}
+              onClick={() => {
+                const raw = textareaRef.current?.value || inputText;
+                void handleParseText(raw, 'MANUAL_PASTE');
+              }}
+              disabled={isParsing}
               className="flex items-center space-x-1.5 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white rounded-xl font-semibold transition"
             >
               <Sparkles className="h-3.5 w-3.5" />
@@ -787,6 +821,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                             <option value="EXPENSE">Expense</option>
                             <option value="INCOME">Income</option>
                             <option value="CREDIT_CARD_SWIPE">Credit Card Swipe</option>
+                            <option value="CREDIT_CARD_PAYMENT">Credit Card Payment</option>
                             <option value="TRANSFER">Transfer</option>
                           </select>
                         </div>

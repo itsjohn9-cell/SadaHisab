@@ -154,8 +154,13 @@ export async function parseSMSMessage(
     };
   }
 
-  // Fetch active merchant adaptive rules from local database
-  const merchantRules: MerchantRule[] = await db.merchant_rules.toArray();
+  // Fetch active merchant adaptive rules from local database safely
+  let merchantRules: MerchantRule[] = [];
+  try {
+    merchantRules = await db.merchant_rules.toArray();
+  } catch {
+    merchantRules = [];
+  }
 
   let currency: Currency = 'PKR';
   let amount = 0;
@@ -170,18 +175,24 @@ export async function parseSMSMessage(
 
   const lower = trimmed.toLowerCase();
 
+  // Strip available-limit / balance-remaining clauses so we extract the actual transaction/payment amount first
+  const textWithoutAvailBalance = trimmed.replace(
+    /(?:avail(?:able)?\.?\s*(?:cr\.?\s*)?(?:limit|bal(?:ance)?)\s*(?:is|:)?\s*(?:[A-Za-z$£€]{1,7}\s*)?[0-9][0-9,]*(?:\.[0-9]{1,3})?)/gi,
+    ' '
+  );
+
   // 2. Extract Amount & Currency
   // Matches: AED 365.87, Dhs. 250, Dirhams 150, AED: 250, PKR. 12,525, Rs: 1,500, $1,800, 365.87 AED, 250 Dhs
   const CURRENCY_TOKEN =
     '(?:AED\\.?|Dirhams?|Dhs\\.?|dh|dn|PKR\\.?|Rs\\.?|Rupees?|USD\\.?|\\$|GBP\\.?|£|SAR\\.?|MYR\\.?|IQD\\.?|EUR\\.?|€)';
-  const amountPrefixMatch = trimmed.match(
+  const amountPrefixMatch = textWithoutAvailBalance.match(
     new RegExp(`${CURRENCY_TOKEN}\\s*:?\\s*([0-9][0-9,]*(?:\\.[0-9]{1,3})?)`, 'i')
   );
-  const amountSuffixMatch = trimmed.match(
+  const amountSuffixMatch = textWithoutAvailBalance.match(
     new RegExp(`([0-9][0-9,]*(?:\\.[0-9]{1,3})?)\\s*:?\\s*${CURRENCY_TOKEN}\\b`, 'i')
   );
-  const amountKeywordFallback = trimmed.match(
-    /(?:amount(?:\s+of)?|charged|debited(?:\s+for)?|credited(?:\s+with)?|spent|paid|transferred|withdrawn)\s*(?:is|:)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i
+  const amountKeywordFallback = textWithoutAvailBalance.match(
+    /(?:amount(?:\s+of)?|charged|debited(?:\s+for)?|credited(?:\s+with)?|spent|paid|transferred|withdrawn|payment(?:\s+of)?)\s*(?:is|:)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i
   );
 
   const chosenAmountMatch = amountPrefixMatch || amountSuffixMatch || amountKeywordFallback;
@@ -192,10 +203,32 @@ export async function parseSMSMessage(
       currency = mapCurrencyToken(chosenAmountMatch[0].toLowerCase());
       confidence = amount > 0 ? 'MEDIUM' : 'LOW';
     }
+  } else {
+    // Still detect currency if "available limit is AED 8,000" appears
+    const currencyOnlyMatch = trimmed.match(new RegExp(CURRENCY_TOKEN, 'i'));
+    if (currencyOnlyMatch) {
+      currency = mapCurrencyToken(currencyOnlyMatch[0].toLowerCase());
+    }
   }
 
-  // 3. Determine Direction (Income, Expense, Transfer)
-  if (
+  // 3. Determine Direction (CC Payment, Income, Expense, Transfer)
+  const isCreditCardPaymentMsg =
+    (lower.includes('credit card') || lower.includes('cr.card') || lower.includes('card ending')) &&
+    (lower.includes('payment') ||
+      lower.includes('received through online') ||
+      lower.includes('received via') ||
+      lower.includes('towards your card'));
+
+  if (isCreditCardPaymentMsg) {
+    direction = 'CREDIT_CARD_PAYMENT';
+    category = 'Credit Card Payment';
+    const cardNumMatch = trimmed.match(/ending\s*(\d{4})/i);
+    merchant = cardNumMatch ? `Credit Card Payment (*${cardNumMatch[1]})` : 'Credit Card Payment';
+    confidence = 'HIGH';
+    ruleApplied = 'CREDIT_CARD_PAYMENT_PARSER';
+    if (currency === 'AED') inferredAccountId = 'adcb-lulu-credit-card-aed';
+    else if (currency === 'PKR') inferredAccountId = 'credit-card-scb-pkr';
+  } else if (
     lower.includes('credited') ||
     lower.includes('received') ||
     lower.includes('deposit') ||

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   parseSMSMessage
 } from '../services/smsParser';
@@ -26,7 +26,8 @@ import {
   Fuel,
   ClipboardPaste,
   Edit3,
-  Inbox
+  Inbox,
+  Sparkles
 } from 'lucide-react';
 
 interface QuickPasteModalProps {
@@ -40,6 +41,7 @@ interface QuickPasteModalProps {
 const MODAL_CATEGORIES = Array.from(
   new Set([
     ...DEFAULT_EXPENSE_CATEGORIES,
+    'Credit Card Payment',
     'Credit Card Expense',
     'Transport',
     'Salary',
@@ -55,47 +57,84 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
   initialPastedText = '',
   onSuccess
 }) => {
-  const [text, setText] = useState(initialPastedText);
   const [parsed, setParsed] = useState<ParsedSMSResult | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [clipboardHint, setClipboardHint] = useState<string | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const lastParsedTextRef = useRef<string>('');
 
   const supportedCurrencies = getSupportedEntryCurrencies();
 
-  const handleParse = async (val: string) => {
-    if (!val.trim()) {
-      setParsed(null);
-      setIsEditing(false);
-      return;
-    }
-    setIsProcessing(true);
-    setClipboardHint(null);
-    const res = await parseSMSMessage(val, accounts);
-    setParsed(res);
-    setIsEditing(!res.isOTPBlocked && res.amount <= 0);
-    setIsProcessing(false);
-  };
+  const handleParse = useCallback(
+    async (val: string) => {
+      const trimmed = val.trim();
+      lastParsedTextRef.current = val;
+      if (!trimmed) {
+        setParsed(null);
+        setIsEditing(false);
+        return;
+      }
+      setIsProcessing(true);
+      setClipboardHint(null);
+      try {
+        const res = await parseSMSMessage(val, accounts);
+        setParsed(res);
+        setIsEditing(!res.isOTPBlocked && res.amount <= 0);
+      } catch (err) {
+        console.warn('[QuickPaste] Parse failed, opening manual draft:', err);
+        setParsed({
+          rawText: trimmed,
+          isOTPBlocked: false,
+          date: new Date().toISOString().split('T')[0],
+          amount: 0,
+          currency: 'AED',
+          direction: 'EXPENSE',
+          inferredAccountId: accounts[0]?.id,
+          merchantOrRecipient: trimmed.slice(0, 45),
+          category: 'Misc',
+          confidence: 'LOW',
+          ruleApplied: 'Manual Entry'
+        });
+        setIsEditing(true);
+      } finally {
+        setIsProcessing(false);
+      }
+    },
+    [accounts]
+  );
 
+  // Sync DOM textarea even when Android/Samsung IME or clipboard mutates .value without firing onChange
   useEffect(() => {
     if (!isOpen) return;
+    if (textareaRef.current) {
+      textareaRef.current.value = initialPastedText || '';
+    }
     if (initialPastedText && initialPastedText.trim()) {
-      setText(initialPastedText);
       void handleParse(initialPastedText);
     } else {
-      setText('');
+      lastParsedTextRef.current = '';
       setParsed(null);
       setIsEditing(false);
       setClipboardHint(null);
     }
-  }, [isOpen, initialPastedText]);
+
+    const timer = setInterval(() => {
+      const domVal = textareaRef.current?.value ?? '';
+      if (domVal !== lastParsedTextRef.current) {
+        void handleParse(domVal);
+      }
+    }, 250);
+
+    return () => clearInterval(timer);
+  }, [isOpen, initialPastedText, handleParse]);
 
   const handlePasteClipboard = async () => {
     try {
       if (navigator.clipboard && navigator.clipboard.readText) {
         const clip = await navigator.clipboard.readText();
         if (clip && clip.trim()) {
-          setText(clip);
+          if (textareaRef.current) textareaRef.current.value = clip;
           await handleParse(clip);
           return;
         }
@@ -105,39 +144,54 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
     } catch {
       // Clipboard read may be blocked by WebView permissions
     }
-    setClipboardHint('Long-press inside the box below and tap Paste.');
+    setClipboardHint('Long-press inside the box below, tap Paste, then tap Parse SMS.');
+  };
+
+  const handleManualParseClick = () => {
+    const domVal = textareaRef.current?.value ?? '';
+    if (!domVal.trim()) {
+      setClipboardHint('Paste or type an SMS message above first.');
+      return;
+    }
+    void handleParse(domVal);
   };
 
   const handleCommit = async () => {
     if (!parsed || parsed.isOTPBlocked || parsed.amount <= 0) return;
 
-    const converted = await convertToPKR(parsed.amount, parsed.currency);
+    try {
+      const converted = await convertToPKR(parsed.amount, parsed.currency);
+      const isDestCreditOnly =
+        parsed.direction === 'INCOME' || parsed.direction === 'CREDIT_CARD_PAYMENT';
 
-    const tx: Transaction = {
-      id: `quick-sms-${Date.now()}`,
-      date: parsed.date,
-      type: parsed.direction,
-      amount: parsed.amount,
-      currency: parsed.currency,
-      convertedAmountPKR: converted.amountPKR,
-      fxRateUsed: converted.fxRate,
-      category: parsed.category,
-      subCategory: parsed.subCategory,
-      merchantOrRecipient: parsed.merchantOrRecipient,
-      sourceAccountId: parsed.direction === 'INCOME' ? undefined : parsed.inferredAccountId,
-      destinationAccountId: parsed.direction === 'INCOME' ? parsed.inferredAccountId : undefined,
-      beneficiaryPhone: parsed.beneficiaryPhone,
-      paymentChannel: parsed.paymentChannel,
-      fuelDetails: parsed.fuelDetails,
-      description: `Quick paste from SMS: ${parsed.merchantOrRecipient}`,
-      status: 'CONFIRMED',
-      sourceChannel: 'SMS'
-    };
+      const tx: Transaction = {
+        id: `quick-sms-${Date.now()}`,
+        date: parsed.date,
+        type: parsed.direction,
+        amount: parsed.amount,
+        currency: parsed.currency,
+        convertedAmountPKR: converted.amountPKR,
+        fxRateUsed: converted.fxRate,
+        category: parsed.category,
+        subCategory: parsed.subCategory,
+        merchantOrRecipient: parsed.merchantOrRecipient,
+        sourceAccountId: isDestCreditOnly ? undefined : parsed.inferredAccountId,
+        destinationAccountId: isDestCreditOnly ? parsed.inferredAccountId : undefined,
+        beneficiaryPhone: parsed.beneficiaryPhone,
+        paymentChannel: parsed.paymentChannel,
+        fuelDetails: parsed.fuelDetails,
+        description: `Quick paste from SMS: ${parsed.merchantOrRecipient}`,
+        status: 'CONFIRMED',
+        sourceChannel: 'SMS'
+      };
 
-    await db.transactions.add(tx);
-    await recalculateAllAccountBalances();
-    onSuccess(`Posted ${formatCurrency(parsed.amount, parsed.currency)} to Ledger!`);
-    onClose();
+      await db.transactions.add(tx);
+      await recalculateAllAccountBalances();
+      onSuccess(`Posted ${formatCurrency(parsed.amount, parsed.currency)} to Ledger!`);
+      onClose();
+    } catch (err: any) {
+      setClipboardHint(err?.message || 'Could not save transaction. Check fields and retry.');
+    }
   };
 
   const handleSaveToReviewQueue = () => {
@@ -178,25 +232,36 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
 
         {/* Input box */}
         <div className="space-y-2">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
             <label className="text-xs text-slate-400">Paste bank SMS text:</label>
-            <button
-              type="button"
-              onClick={() => void handlePasteClipboard()}
-              className="flex items-center space-x-1 px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 rounded-lg text-[11px] font-semibold"
-            >
-              <ClipboardPaste className="h-3 w-3" />
-              <span>Paste Clipboard</span>
-            </button>
+            <div className="flex items-center space-x-1.5">
+              <button
+                type="button"
+                onClick={() => void handlePasteClipboard()}
+                className="flex items-center space-x-1 px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 rounded-lg text-[11px] font-semibold"
+              >
+                <ClipboardPaste className="h-3 w-3" />
+                <span>Paste Clipboard</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleManualParseClick}
+                className="flex items-center space-x-1 px-2.5 py-1 bg-emerald-700/80 hover:bg-emerald-600 text-white border border-emerald-600 rounded-lg text-[11px] font-semibold"
+              >
+                <Sparkles className="h-3 w-3" />
+                <span>Parse SMS</span>
+              </button>
+            </div>
           </div>
           <textarea
+            ref={textareaRef}
             rows={3}
             placeholder="e.g. Your ADCB Cr.Card was used for AED 365.87 at Lulu on 04/11/2026..."
-            value={text}
-            onChange={e => {
-              setText(e.target.value);
-              void handleParse(e.target.value);
-            }}
+            defaultValue={initialPastedText}
+            onInput={e => void handleParse((e.target as HTMLTextAreaElement).value)}
+            onChange={e => void handleParse(e.target.value)}
+            onPaste={() => setTimeout(() => void handleParse(textareaRef.current?.value ?? ''), 40)}
+            onCompositionEnd={() => void handleParse(textareaRef.current?.value ?? '')}
             className="w-full p-3 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
           />
           {clipboardHint && <p className="text-[11px] text-amber-300">{clipboardHint}</p>}
@@ -219,7 +284,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
           <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800">
                     {parsed.direction.replace(/_/g, ' ')}
                   </span>
@@ -287,6 +352,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                       <option value="EXPENSE">Expense</option>
                       <option value="INCOME">Income</option>
                       <option value="CREDIT_CARD_SWIPE">Credit Card Swipe</option>
+                      <option value="CREDIT_CARD_PAYMENT">Credit Card Payment</option>
                       <option value="TRANSFER">Transfer</option>
                     </select>
                   </div>
@@ -303,7 +369,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
-                    <label className="text-[10px] text-slate-400 block mb-1">Account</label>
+                    <label className="text-[10px] text-slate-400 block mb-1">Account / Card</label>
                     <select
                       value={parsed.inferredAccountId || ''}
                       onChange={e => setParsed({ ...parsed, inferredAccountId: e.target.value })}
