@@ -852,7 +852,7 @@ export async function exportJSONBackup(): Promise<string> {
     db.coordinator_groups.toArray(),
     db.kemati_records.toArray(),
     db.card_mappings.toArray(),
-    db.app_settings.toArray(),
+    db.app_settings.filter(s => s.key !== 'auto_backup_latest_json').toArray(),
     db.custom_parser_rules.toArray(),
     db.custom_assets.toArray(),
     db.receipt_blobs.toArray()
@@ -882,6 +882,45 @@ export async function exportJSONBackup(): Promise<string> {
   };
 
   return JSON.stringify(backupObj, null, 2);
+}
+
+/**
+ * Automatically snapshots full JSON backup (excluding recursive snapshot key) once every 24h.
+ */
+export async function runAutoBackupIfDue(): Promise<{ ran: boolean; timestamp?: string }> {
+  try {
+    const lastEntry = await db.app_settings.get('last_auto_backup_date');
+    const lastMs = lastEntry?.value ? new Date(String(lastEntry.value)).getTime() : 0;
+    if (lastMs && Date.now() - lastMs < 24 * 60 * 60 * 1000) {
+      return { ran: false };
+    }
+    const json = await exportJSONBackup();
+    const nowIso = new Date().toISOString();
+    await db.app_settings.bulkPut([
+      { key: 'auto_backup_latest_json', value: json },
+      { key: 'last_auto_backup_date', value: nowIso },
+      { key: 'last_backup_date', value: nowIso }
+    ]);
+    return { ran: true, timestamp: nowIso };
+  } catch {
+    return { ran: false };
+  }
+}
+
+export async function getLatestAutoBackup(): Promise<{ json: string; timestamp: string } | null> {
+  try {
+    const [snapshot, ts] = await Promise.all([
+      db.app_settings.get('auto_backup_latest_json'),
+      db.app_settings.get('last_auto_backup_date')
+    ]);
+    if (!snapshot?.value) return null;
+    return {
+      json: String(snapshot.value),
+      timestamp: ts?.value ? String(ts.value) : ''
+    };
+  } catch {
+    return null;
+  }
 }
 
 // Restore JSON Database Backup

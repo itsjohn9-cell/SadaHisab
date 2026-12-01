@@ -31,7 +31,12 @@ import {
 } from './services/featureFlags';
 import { Navbar, NavTabType } from './components/Navbar';
 import { startLiveBridgeListener, broadcastBudgetSnapshot, broadcastFXRates } from './services/liveBridgeSync';
-import { autoSyncGoogleSheetInBackground } from './services/googleSheetSync';
+import {
+  autoSyncGoogleSheetInBackground,
+  getGoogleSheetConfig,
+  getSheetOutboxCount
+} from './services/googleSheetSync';
+import { runAutoBackupIfDue } from './services/excelHealer';
 import { parseSsoHashOnBoot, getActivePassportSession } from './services/sada-bridge';
 import { DashboardView } from './components/DashboardView';
 import { BillsAndLedgerView } from './components/BillsAndLedgerView';
@@ -130,6 +135,10 @@ export const App: React.FC = () => {
   });
   const [dismissedReminder, setDismissedReminder] = useState<boolean>(false);
 
+  // 2-Way Sheet Sync Badge State
+  const [sheetSyncStatus, setSheetSyncStatus] = useState<'IDLE' | 'SYNCING' | 'SUCCESS' | 'ERROR'>(() => getGoogleSheetConfig().syncStatus);
+  const [sheetOutboxCount, setSheetOutboxCount] = useState<number>(() => getSheetOutboxCount());
+
   // Discreet Privacy Mode (Always masked on launch)
   const [isPrivacyMasked, setIsPrivacyMasked] = useState<boolean>(true);
 
@@ -205,10 +214,13 @@ export const App: React.FC = () => {
     window.addEventListener('sadacash-shortcut-action', handleShortcutAction);
 
     const runAutoSheetSync = () => {
+      setSheetSyncStatus('SYNCING');
       autoSyncGoogleSheetInBackground().then(res => {
+        setSheetSyncStatus(getGoogleSheetConfig().syncStatus);
+        setSheetOutboxCount(getSheetOutboxCount());
         if (res.changed) {
           refreshAllData();
-          showToast(`Synced from Google Sheet (${res.importedCount} new, ${res.updatedCount} updated).`);
+          showToast(`Synced from Google Sheet (${res.importedCount} new, ${res.updatedCount} updated, ${res.deletedCount} deleted).`);
         }
       });
     };
@@ -247,6 +259,8 @@ export const App: React.FC = () => {
       setRosterItems(roster);
       setSecuritySettings(sec);
       setBackupReminder(bRecency);
+      setSheetSyncStatus(getGoogleSheetConfig().syncStatus);
+      setSheetOutboxCount(getSheetOutboxCount());
 
       const totalBalancePKR = accs.reduce((sum, a) => sum + (a.currency === 'PKR' ? a.currentBalance : 0), 0);
       const totalAED = accs.filter(a => a.currency === 'AED').reduce((sum, a) => sum + a.currentBalance, 0);
@@ -270,6 +284,7 @@ export const App: React.FC = () => {
     async function init() {
       setIsLoading(true);
       await initializeDatabase();
+      await runAutoBackupIfDue();
       await refreshAllData();
       const sec = await getSecuritySettings();
       setSecuritySettings(sec);
@@ -422,6 +437,20 @@ export const App: React.FC = () => {
         onTogglePrivacyMask={handleTogglePrivacyMask}
         khumsPendingBadge={khumsPendingBadge}
         needsReviewCount={needsReviewCount}
+        sheetSyncStatus={sheetSyncStatus}
+        sheetOutboxCount={sheetOutboxCount}
+        onSyncSheetNow={async () => {
+          setSheetSyncStatus('SYNCING');
+          const res = await autoSyncGoogleSheetInBackground(true);
+          setSheetSyncStatus(getGoogleSheetConfig().syncStatus);
+          setSheetOutboxCount(getSheetOutboxCount());
+          if (res.changed) {
+            await refreshAllData();
+            showToast(`Synced: ${res.importedCount} new, ${res.updatedCount} updated, ${res.deletedCount} deleted.`);
+          } else {
+            showToast(getGoogleSheetConfig().lastSyncMessage || 'Google Sheet is up to date.');
+          }
+        }}
       />
 
       {toastMessage && (

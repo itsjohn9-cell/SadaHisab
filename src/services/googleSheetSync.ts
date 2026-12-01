@@ -746,11 +746,13 @@ export async function pullFromGoogleSheet(sheetName: string = 'Transactions'): P
   success: boolean;
   importedCount: number;
   updatedCount?: number;
+  deletedCount?: number;
   duplicateCount: number;
   message: string;
 }> {
   const config = getGoogleSheetConfig();
   const sheetId = config.sheetId || DEFAULT_SHEET_ID;
+  saveGoogleSheetConfig({ syncStatus: 'SYNCING' });
 
   let csvText = '';
 
@@ -791,12 +793,18 @@ export async function pullFromGoogleSheet(sheetName: string = 'Transactions'): P
   }
 
   if (!fetched || !csvText) {
+    const errMsg = `Google Sheet is private. Open the Google Sheet > File > Share > "Publish to web" (CSV), or paste the Apps Script Web App URL in settings.`;
+    saveGoogleSheetConfig({
+      syncStatus: 'ERROR',
+      lastSyncMessage: errMsg
+    });
     return {
       success: false,
       importedCount: 0,
       updatedCount: 0,
+      deletedCount: 0,
       duplicateCount: 0,
-      message: `Google Sheet is private. Open the Google Sheet > File > Share > "Publish to web" (CSV), or paste the Apps Script Web App URL in settings.`
+      message: errMsg
     };
   }
 
@@ -805,12 +813,34 @@ export async function pullFromGoogleSheet(sheetName: string = 'Transactions'): P
 }
 
 /**
- * Process parsed Google Sheet rows with intelligent dynamic header detection, 2-way Tx ID updates, and insert into IndexedDB
+ * Collects Tx IDs currently waiting in the offline outbox so Sheet pulls never overwrite unsent local edits.
+ */
+function getPendingOutboxTxIds(): Set<string> {
+  const ids = new Set<string>();
+  try {
+    if (typeof localStorage === 'undefined') return ids;
+    const raw = localStorage.getItem(SHEET_OUTBOX_KEY);
+    if (!raw) return ids;
+    const list = JSON.parse(raw);
+    if (Array.isArray(list)) {
+      for (const item of list) {
+        if (item && typeof item.txId === 'string' && item.txId.trim()) {
+          ids.add(item.txId.trim());
+        }
+      }
+    }
+  } catch {}
+  return ids;
+}
+
+/**
+ * Process parsed Google Sheet rows with intelligent dynamic header detection, 2-way Tx ID updates/deletions, and insert into IndexedDB
  */
 export async function processGoogleSheetRows(rows: any[][]): Promise<{
   success: boolean;
   importedCount: number;
   updatedCount: number;
+  deletedCount: number;
   duplicateCount: number;
   message: string;
 }> {
@@ -821,6 +851,7 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
       success: true,
       importedCount: 0,
       updatedCount: 0,
+      deletedCount: 0,
       duplicateCount: 0,
       message: 'Connected to Google Sheet successfully! The sheet is currently fresh or has only headers.'
     };
@@ -847,7 +878,8 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
     multiplierNote: -1,
     notes: -1,
     khums: -1,
-    txId: -1
+    txId: -1,
+    status: -1
   };
 
   for (let r = 0; r < Math.min(cleanRows.length, 6); r++) {
@@ -878,6 +910,7 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
       colMap.notes = row.findIndex(c => c.includes('note') || c.includes('comment') || c.includes('desc'));
       colMap.khums = row.findIndex(c => c === 'khums');
       colMap.txId = row.findIndex(c => c === 'tx id' || c === 'txid');
+      colMap.status = row.findIndex(c => c === 'status' || c === 'deleted');
       break;
     }
   }
@@ -904,9 +937,11 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
   const existingTx = await db.transactions.toArray();
   const existingById = new Map<string, Transaction>();
   for (const t of existingTx) existingById.set(t.id, t);
+  const pendingOutboxTxIds = getPendingOutboxTxIds();
   const accounts = await db.accounts.toArray();
   let importedCount = 0;
   let updatedCount = 0;
+  let deletedCount = 0;
   let duplicateCount = 0;
 
   for (let i = headerRowIdx + 1; i < cleanRows.length; i++) {
@@ -968,6 +1003,29 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
     const destinationAmount = !isNaN(rawDestAmt) && rawDestAmt > 0 ? rawDestAmt : undefined;
     const khumsFlag = colMap.khums !== -1 && String(row[colMap.khums] || '').trim().toLowerCase() === 'yes';
     const rowTxId = colMap.txId !== -1 && row[colMap.txId] ? String(row[colMap.txId]).trim() : '';
+    const rawStatus = colMap.status !== -1 && row[colMap.status] !== undefined ? String(row[colMap.status]).trim().toLowerCase() : '';
+    const isMarkedDeleted =
+      rawStatus === 'deleted' ||
+      rawStatus === 'delete' ||
+      rawStatus === 'yes' ||
+      rawStatus === 'true' ||
+      notes.trim().toUpperCase().startsWith('[DELETED]');
+
+    // Safe Sheet -> App deletion: only delete when explicitly marked Deleted/DELETED and not pending in local outbox
+    if (isMarkedDeleted) {
+      if (rowTxId && existingById.has(rowTxId) && !pendingOutboxTxIds.has(rowTxId)) {
+        await db.transactions.delete(rowTxId);
+        existingById.delete(rowTxId);
+        deletedCount++;
+      }
+      continue;
+    }
+
+    // Conflict guard: do not overwrite locally edited/queued Tx ID until outbox flushes
+    if (rowTxId && pendingOutboxTxIds.has(rowTxId)) {
+      duplicateCount++;
+      continue;
+    }
 
     const accountId = mapAccountNameToId(rawAccountName, accounts, currency);
     const destAccountId = rawDestAccountName ? mapAccountNameToId(rawDestAccountName, accounts, currency) : undefined;
@@ -1060,22 +1118,23 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
     importedCount++;
   }
 
-  if (importedCount > 0 || updatedCount > 0) {
+  if (importedCount > 0 || updatedCount > 0 || deletedCount > 0) {
     await recalculateAllAccountBalances();
   }
 
   saveGoogleSheetConfig({
     lastSyncTimestamp: new Date().toISOString(),
     syncStatus: 'SUCCESS',
-    lastSyncMessage: `Synced Sheet: ${importedCount} imported, ${updatedCount} updated (${duplicateCount} unchanged).`
+    lastSyncMessage: `Synced Sheet: ${importedCount} imported, ${updatedCount} updated, ${deletedCount} deleted (${duplicateCount} unchanged).`
   });
 
   return {
     success: true,
     importedCount,
     updatedCount,
+    deletedCount,
     duplicateCount,
-    message: `Google Sheet synced: ${importedCount} new, ${updatedCount} updated, ${duplicateCount} unchanged.`
+    message: `Synced Sheet: ${importedCount} imported, ${updatedCount} updated, ${deletedCount} deleted (${duplicateCount} unchanged).`
   };
 }
 
@@ -1323,23 +1382,25 @@ export async function autoSyncGoogleSheetInBackground(force = false): Promise<{
   changed: boolean;
   importedCount: number;
   updatedCount: number;
+  deletedCount: number;
 }> {
   const now = Date.now();
   if (!force && now - lastAutoPullAt < 60_000) {
-    return { changed: false, importedCount: 0, updatedCount: 0 };
+    return { changed: false, importedCount: 0, updatedCount: 0, deletedCount: 0 };
   }
   lastAutoPullAt = now;
   try {
     await flushSheetOutbox();
     const res = await pullFromGoogleSheet('Transactions');
-    const changed = (res.importedCount || 0) > 0 || (res.updatedCount || 0) > 0;
+    const changed = (res.importedCount || 0) > 0 || (res.updatedCount || 0) > 0 || (res.deletedCount || 0) > 0;
     return {
       changed,
       importedCount: res.importedCount || 0,
-      updatedCount: res.updatedCount || 0
+      updatedCount: res.updatedCount || 0,
+      deletedCount: res.deletedCount || 0
     };
   } catch {
-    return { changed: false, importedCount: 0, updatedCount: 0 };
+    return { changed: false, importedCount: 0, updatedCount: 0, deletedCount: 0 };
   }
 }
 

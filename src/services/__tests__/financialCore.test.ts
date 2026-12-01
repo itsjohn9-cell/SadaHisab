@@ -10,7 +10,7 @@ import {
 import { getKhumsPayablePKR, getKhumsRemainingPKR } from '../khumsEngine';
 import { parseSMSMessage } from '../smsParser';
 import { convertCurrencySync, getSyncFXRate } from '../fxService';
-import { exportJSONBackup, restoreJSONBackup } from '../excelHealer';
+import { exportJSONBackup, restoreJSONBackup, runAutoBackupIfDue, getLatestAutoBackup } from '../excelHealer';
 import { buildSheetRowForTransaction, ORGANIZED_SHEET_HEADERS, processGoogleSheetRows } from '../googleSheetSync';
 import { KhumsSnapshot } from '../../types';
 
@@ -403,5 +403,68 @@ describe('SadaHisab Financial Core', () => {
     expect(updated?.subCategory).toBe('Restaurant');
     const acc = await db.accounts.get('al-habib-pkr');
     expect(acc?.currentBalance).toBe(9250); // 10000 - 750
+  });
+
+  it('deletes existing transaction when marked [DELETED] in Google Sheet and runs 24h auto-backup', async () => {
+    await db.accounts.add({
+      id: 'al-habib-pkr',
+      name: 'Al Habib - Rs',
+      type: 'BANK',
+      currency: 'PKR',
+      initialBalance: 10000,
+      currentBalance: 9500,
+      isCustodial: false,
+      isKhumsExempt: false,
+      country: 'PK'
+    });
+    await db.transactions.add({
+      id: 'tx-del-1',
+      date: '2026-12-01',
+      type: 'EXPENSE',
+      amount: 500,
+      currency: 'PKR',
+      convertedAmountPKR: 500,
+      fxRateUsed: 1,
+      category: 'Grocery',
+      merchantOrRecipient: 'Imtiaz',
+      sourceAccountId: 'al-habib-pkr',
+      status: 'CONFIRMED'
+    });
+
+    const delRes = await processGoogleSheetRows([
+      ORGANIZED_SHEET_HEADERS,
+      [
+        '2026-12-01',
+        'EXPENSE',
+        'Grocery',
+        '',
+        'Imtiaz',
+        '',
+        'Cash',
+        'Al Habib - Rs (PKR)',
+        '',
+        500,
+        'PKR',
+        '',
+        500,
+        '2026-12',
+        'No',
+        '[DELETED]',
+        'tx-del-1'
+      ]
+    ]);
+    expect(delRes.deletedCount).toBe(1);
+    expect(await db.transactions.get('tx-del-1')).toBeUndefined();
+    const accAfterDel = await db.accounts.get('al-habib-pkr');
+    expect(accAfterDel?.currentBalance).toBe(10000);
+
+    await db.app_settings.clear();
+    const firstBackup = await runAutoBackupIfDue();
+    expect(firstBackup.ran).toBe(true);
+    const secondBackup = await runAutoBackupIfDue();
+    expect(secondBackup.ran).toBe(false);
+    const latest = await getLatestAutoBackup();
+    expect(latest).not.toBeNull();
+    expect(latest?.json).not.toContain('auto_backup_latest_json');
   });
 });

@@ -43,6 +43,9 @@ interface NavbarProps {
   onTogglePrivacyMask: () => void;
   khumsPendingBadge?: boolean;
   needsReviewCount?: number;
+  sheetSyncStatus?: 'IDLE' | 'SYNCING' | 'SUCCESS' | 'ERROR';
+  sheetOutboxCount?: number;
+  onSyncSheetNow?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -57,7 +60,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   isPrivacyMasked,
   onTogglePrivacyMask,
   khumsPendingBadge = false,
-  needsReviewCount = 0
+  needsReviewCount = 0,
+  sheetSyncStatus = 'IDLE',
+  sheetOutboxCount = 0,
+  onSyncSheetNow
 }) => {
   const isMoreSubTab = [
     'more',
@@ -181,6 +187,43 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </button>
               ))}
             </div>
+
+            {onSyncSheetNow && (
+              <button
+                type="button"
+                onClick={onSyncSheetNow}
+                disabled={sheetSyncStatus === 'SYNCING'}
+                className={`hidden sm:inline-flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold transition ${
+                  sheetSyncStatus === 'ERROR'
+                    ? 'bg-rose-500/15 text-rose-300 border-rose-500/40 hover:bg-rose-500/25'
+                    : sheetOutboxCount > 0
+                    ? 'bg-amber-500/15 text-amber-300 border-amber-500/40 hover:bg-amber-500/25'
+                    : 'bg-slate-800 hover:bg-slate-700 text-emerald-300 border-slate-700'
+                }`}
+                title="2-Way Google Sheet Sync (click to sync now)"
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    sheetSyncStatus === 'SYNCING'
+                      ? 'bg-cyan-400 animate-ping'
+                      : sheetSyncStatus === 'ERROR'
+                      ? 'bg-rose-400'
+                      : sheetOutboxCount > 0
+                      ? 'bg-amber-400'
+                      : 'bg-emerald-400'
+                  }`}
+                />
+                <span>
+                  {sheetSyncStatus === 'SYNCING'
+                    ? 'Syncing'
+                    : sheetSyncStatus === 'ERROR'
+                    ? 'Sync Err'
+                    : sheetOutboxCount > 0
+                    ? `Pending (${sheetOutboxCount})`
+                    : 'Synced'}
+                </span>
+              </button>
+            )}
 
             <button
               type="button"
