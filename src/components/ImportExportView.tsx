@@ -37,11 +37,13 @@ import { generateExecutiveHtmlDossier } from '../services/exportExecutiveReport'
 interface ImportExportViewProps {
   onRefreshData: () => void;
   onOpenGoogleSheetModal?: () => void;
+  onOpenReports?: () => void;
 }
 
 export const ImportExportView: React.FC<ImportExportViewProps> = ({
   onRefreshData,
-  onOpenGoogleSheetModal
+  onOpenGoogleSheetModal,
+  onOpenReports
 }) => {
   const [isProcessing, setIsProcessing] = useState(false);
   const [healingSummary, setHealingSummary] = useState<ExcelHealingSummary | null>(null);
@@ -297,21 +299,30 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
     <div className="space-y-6">
       
       {/* Header Banner */}
-      <div className="bg-gradient-to-r from-emerald-950/40 via-slate-900 to-slate-900 border border-emerald-900/50 rounded-2xl p-5 sm:p-6 shadow-xl">
+      <div className="bg-white dark:bg-gradient-to-r dark:from-emerald-950/40 dark:via-slate-900 dark:to-slate-900 border border-slate-200 dark:border-emerald-900/50 rounded-2xl p-5 sm:p-6 shadow-sm dark:shadow-xl">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-center space-x-3.5">
-            <div className="h-12 w-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 shrink-0">
+            <div className="h-12 w-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
               <FileSpreadsheet className="h-6 w-6" />
             </div>
             <div>
-              <h3 className="text-xl font-bold text-white tracking-tight">Import, Export & Cryptographic Vault</h3>
-              <p className="text-xs text-slate-400 mt-1">
-                Drag-and-drop legacy Excel workbooks or AES-256-GCM encrypted <code className="text-emerald-400">.khumsvault</code> backups.
+              <h3 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">Backup, Statements &amp; Cloud Sync</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                Download CSV/Excel/PDF statements, sync with Google Sheets, or restore <code className="text-emerald-700 dark:text-emerald-400">.khumsvault</code> backups.
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {onOpenReports && (
+              <button
+                onClick={onOpenReports}
+                className="flex items-center space-x-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-md transition"
+              >
+                <FileText className="h-4 w-4" />
+                <span>Reports &amp; Statements</span>
+              </button>
+            )}
             {onOpenGoogleSheetModal && (
               <button
                 onClick={onOpenGoogleSheetModal}

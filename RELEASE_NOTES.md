@@ -1,6 +1,5 @@
-v2.1.0 (ADCB Banking Theme & Visual Overhaul):
-- New Banking Light Mode (pearl-white canvas & elevated cards) + Executive Dark Mode switcher in the header and Settings.
-- Upgraded typography with Plus Jakarta Sans + JetBrains Mono tabular numerals.
-- Redesigned ADCB-inspired Hero Balance Card, translucent Quick Action Dock, and metallic swipeable bank/credit cards with EMV chip graphics.
-- Updated Android & PWA app launcher icons to match the new Sada Hisab geometric fintech logo.
-- Existing user data, 2-way Google Sheet sync, Khums, OCR, and Smart Text preserved 100%.
+v2.2.0 (Readability Fix, Unified Settings, Statements & Google Sheet Sync Upgrade):
+- Fixed Light Mode text contrast globally (eliminated white-on-white & low-contrast pastel text across all views, modals, and inputs).
+- Unified Settings & Tools Hub in the More tab (Theme, Currency, Privacy Mask, Management Center, Card Registry, Reports, Google Sheet Sync, PIN & App Lock).
+- Modernized Reports & Statement Downloads with Account filter, quick Period presets (This Month, Last 3 Months, Khums Year, Calendar Year, All Time), 1-tap CSV Statement download, Excel (.xlsx), and Print/PDF.
+- Upgraded Google Sheet Sync to also publish styled Accounts_Live and Monthly_Summary tabs alongside Transactions.

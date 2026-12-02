@@ -569,6 +569,7 @@ export const App: React.FC = () => {
           <ImportExportView
             onRefreshData={refreshAllData}
             onOpenGoogleSheetModal={() => setIsGoogleSheetModalOpen(true)}
+            onOpenReports={() => setActiveTab('reports')}
           />
         )}
 
@@ -583,6 +584,13 @@ export const App: React.FC = () => {
             onLaunchFeature={handleLaunchOptionalFeature}
             needsReviewCount={needsReviewCount}
             stagedInboxCount={stagedInboxCount}
+            primaryCurrency={primaryCurrency}
+            setPrimaryCurrency={setPrimaryCurrency}
+            isPrivacyMasked={isPrivacyMasked}
+            onTogglePrivacyMask={handleTogglePrivacyMask}
+            onOpenSecurityModal={() => setIsSecurityModalOpen(true)}
+            onOpenGoogleSheetModal={() => setIsGoogleSheetModalOpen(true)}
+            onNavigateTab={setActiveTab}
           />
         )}
 

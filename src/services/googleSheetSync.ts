@@ -720,9 +720,34 @@ function doPost(e) {
       if (payload.headers && payload.headers.length > 0) {
         sheet.clearContents();
         sheet.appendRow(payload.headers);
+        sheet.getRange(1, 1, 1, payload.headers.length)
+          .setBackground("#064E3B")
+          .setFontColor("#FFFFFF")
+          .setFontWeight("bold");
+        sheet.setFrozenRows(1);
       }
       if (payload.rows.length > 0) {
         sheet.getRange(sheet.getLastRow() + 1, 1, payload.rows.length, payload.rows[0].length).setValues(payload.rows);
+      }
+      if (payload.accountRows && payload.accountRows.length > 0) {
+        var accSheet = ss.getSheetByName("Accounts_Live") || ss.insertSheet("Accounts_Live");
+        accSheet.clearContents();
+        accSheet.getRange(1, 1, payload.accountRows.length, payload.accountRows[0].length).setValues(payload.accountRows);
+        accSheet.getRange(1, 1, 1, payload.accountRows[0].length)
+          .setBackground("#0F172A")
+          .setFontColor("#FFFFFF")
+          .setFontWeight("bold");
+        accSheet.setFrozenRows(1);
+      }
+      if (payload.monthlySummaryRows && payload.monthlySummaryRows.length > 0) {
+        var moSheet = ss.getSheetByName("Monthly_Summary") || ss.insertSheet("Monthly_Summary");
+        moSheet.clearContents();
+        moSheet.getRange(1, 1, payload.monthlySummaryRows.length, payload.monthlySummaryRows[0].length).setValues(payload.monthlySummaryRows);
+        moSheet.getRange(1, 1, 1, payload.monthlySummaryRows[0].length)
+          .setBackground("#065F46")
+          .setFontColor("#FFFFFF")
+          .setFontWeight("bold");
+        moSheet.setFrozenRows(1);
       }
     }
     
@@ -1486,6 +1511,30 @@ export async function pushAllToGoogleSheet(): Promise<{
   const sorted = [...transactions].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   const rows = sorted.map(tx => buildSheetRowForTransaction(tx, accMap));
 
+  const accountRows: any[][] = [
+    ['Account Name', 'Type', 'Currency', 'Current Balance', 'Custodial'],
+    ...[...accounts]
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map(a => [a.name, a.type, a.currency, Number((a.currentBalance || 0).toFixed(2)), a.isCustodial ? 'Yes' : 'No'])
+  ];
+
+  const monthTotals = new Map<string, { inflow: number; outflow: number }>();
+  for (const tx of transactions) {
+    if (!tx.date) continue;
+    const m = tx.date.slice(0, 7);
+    const cur = monthTotals.get(m) || { inflow: 0, outflow: 0 };
+    const pkr = tx.convertedAmountPKR || tx.amount || 0;
+    if (tx.type === 'INCOME') cur.inflow += pkr;
+    else if (tx.type === 'EXPENSE' || tx.type === 'CREDIT_CARD_SWIPE') cur.outflow += pkr;
+    monthTotals.set(m, cur);
+  }
+  const monthlySummaryRows: any[][] = [
+    ['Month', 'Inflow (PKR)', 'Outflow (PKR)', 'Net Savings (PKR)'],
+    ...[...monthTotals.entries()]
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([m, v]) => [m, Math.round(v.inflow), Math.round(v.outflow), Math.round(v.inflow - v.outflow)])
+  ];
+
   try {
     await fetch(url, {
       method: 'POST',
@@ -1494,7 +1543,9 @@ export async function pushAllToGoogleSheet(): Promise<{
       body: JSON.stringify({
         action: 'SYNC_SNAPSHOT',
         headers: ORGANIZED_SHEET_HEADERS,
-        rows
+        rows,
+        accountRows,
+        monthlySummaryRows
       })
     });
     // Clear outbox after full snapshot sync

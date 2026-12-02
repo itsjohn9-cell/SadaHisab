@@ -35,7 +35,8 @@ import {
 export const AdvancedReportsView: React.FC = () => {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
-  const [periodType, setPeriodType] = useState<'KHUMS_YEAR' | 'CALENDAR_YEAR' | 'CUSTOM'>('KHUMS_YEAR');
+  const [periodType, setPeriodType] = useState<'THIS_MONTH' | 'LAST_3M' | 'KHUMS_YEAR' | 'CALENDAR_YEAR' | 'ALL_TIME' | 'CUSTOM'>('KHUMS_YEAR');
+  const [selectedAccountId, setSelectedAccountId] = useState<string>('ALL');
   const [baseCurrency, setBaseCurrency] = useState<'PKR' | 'AED'>('PKR');
   
   // Custom Date range state
@@ -58,25 +59,42 @@ export const AdvancedReportsView: React.FC = () => {
   }, []);
 
   // Update dates when period type changes
-  const handlePeriodChange = (type: 'KHUMS_YEAR' | 'CALENDAR_YEAR' | 'CUSTOM') => {
+  const handlePeriodChange = (type: 'THIS_MONTH' | 'LAST_3M' | 'KHUMS_YEAR' | 'CALENDAR_YEAR' | 'ALL_TIME' | 'CUSTOM') => {
     setPeriodType(type);
-    const yr = new Date().getFullYear();
-    if (type === 'KHUMS_YEAR') {
+    const now = new Date();
+    const yr = now.getFullYear();
+    const mo = String(now.getMonth() + 1).padStart(2, '0');
+    if (type === 'THIS_MONTH') {
+      const lastDay = new Date(yr, now.getMonth() + 1, 0).getDate();
+      setStartDate(`${yr}-${mo}-01`);
+      setEndDate(`${yr}-${mo}-${String(lastDay).padStart(2, '0')}`);
+    } else if (type === 'LAST_3M') {
+      const d = new Date(yr, now.getMonth() - 2, 1);
+      setStartDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`);
+      setEndDate(now.toISOString().split('T')[0]);
+    } else if (type === 'KHUMS_YEAR') {
       setStartDate(`${yr - 1}-12-01`);
       setEndDate(`${yr}-11-30`);
     } else if (type === 'CALENDAR_YEAR') {
       setStartDate(`${yr}-01-01`);
       setEndDate(`${yr}-12-31`);
+    } else if (type === 'ALL_TIME') {
+      setStartDate('2020-01-01');
+      setEndDate('2099-12-31');
     }
   };
 
-  // Filtered transactions for the selected range
+  // Filtered transactions for the selected range & account
   const periodTxs = useMemo(() => {
     return transactions.filter(t => {
       if (!t.date) return false;
-      return t.date >= startDate && t.date <= endDate;
+      if (t.date < startDate || t.date > endDate) return false;
+      if (selectedAccountId !== 'ALL') {
+        return t.sourceAccountId === selectedAccountId || t.destinationAccountId === selectedAccountId;
+      }
+      return true;
     });
-  }, [transactions, startDate, endDate]);
+  }, [transactions, startDate, endDate, selectedAccountId]);
 
   // Aggregate cash flow
   const {
@@ -142,6 +160,36 @@ export const AdvancedReportsView: React.FC = () => {
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleExportCSV = () => {
+    const accMap = new Map(accounts.map(a => [a.id, a.name]));
+    const headers = ['Date', 'Type', 'Account', 'Merchant / Recipient', 'Category', 'Amount', 'Currency', 'PKR Equivalent', 'Description'];
+    const escapeCsv = (val: unknown) => {
+      const s = String(val ?? '');
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const rows = [...periodTxs]
+      .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
+      .map(t => [
+        t.date,
+        t.type,
+        (t.sourceAccountId ? accMap.get(t.sourceAccountId) || t.sourceAccountId : ''),
+        t.merchantOrRecipient,
+        t.category,
+        t.amount,
+        t.currency,
+        t.convertedAmountPKR || t.amount,
+        t.description || ''
+      ]);
+    const csv = [headers, ...rows].map(r => r.map(escapeCsv).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Sada_Hisab_Statement_${startDate}_to_${endDate}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleExportExcel = () => {
@@ -256,52 +304,62 @@ export const AdvancedReportsView: React.FC = () => {
           </button>
 
           <button
+            onClick={handleExportCSV}
+            className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm"
+          >
+            <Download className="w-4 h-4" />
+            Statement (.csv)
+          </button>
+
+          <button
             onClick={handleExportExcel}
             className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm"
           >
             <Download className="w-4 h-4" />
-            Export Multi-Tab Excel (.xlsx)
+            Excel (.xlsx)
           </button>
         </div>
       </div>
 
-      {/* Period Selection Bar */}
-      <div className="bg-slate-50 p-4 rounded-xl border border-slate-200/80 flex flex-col md:flex-row md:items-center justify-between gap-4 print:hidden">
-        <div className="flex items-center gap-2">
+      {/* Period & Account Selection Bar */}
+      <div className="bg-slate-50 dark:bg-slate-900/70 p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 flex flex-col gap-3 print:hidden">
+        <div className="flex flex-wrap items-center gap-2">
           <Calendar className="w-4 h-4 text-slate-500" />
-          <span className="text-xs font-bold text-slate-700">Fiscal Period:</span>
-          <div className="flex items-center gap-1">
-            <button
-              onClick={() => handlePeriodChange('KHUMS_YEAR')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                periodType === 'KHUMS_YEAR'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              Khums Year (Dec 1 – Nov 30)
-            </button>
-            <button
-              onClick={() => handlePeriodChange('CALENDAR_YEAR')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                periodType === 'CALENDAR_YEAR'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              Calendar Year (Jan 1 – Dec 31)
-            </button>
-            <button
-              onClick={() => handlePeriodChange('CUSTOM')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                periodType === 'CUSTOM'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              Custom Range
-            </button>
+          <span className="text-xs font-bold text-slate-700 dark:text-slate-200">Period:</span>
+          <div className="flex flex-wrap items-center gap-1">
+            {([
+              ['THIS_MONTH', 'This Month'],
+              ['LAST_3M', 'Last 3 Months'],
+              ['KHUMS_YEAR', 'Khums Year'],
+              ['CALENDAR_YEAR', 'Calendar Year'],
+              ['ALL_TIME', 'All Time'],
+              ['CUSTOM', 'Custom']
+            ] as const).map(([key, label]) => (
+              <button
+                key={key}
+                onClick={() => handlePeriodChange(key)}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                  periodType === key
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
+          <select
+            value={selectedAccountId}
+            onChange={e => setSelectedAccountId(e.target.value)}
+            className="ml-auto px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200"
+          >
+            <option value="ALL">All Accounts ({accounts.length})</option>
+            {accounts.map(a => (
+              <option key={a.id} value={a.id}>
+                {a.name} ({a.currency})
+              </option>
+            ))}
+          </select>
         </div>
 
         {/* Date Inputs */}

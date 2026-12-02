@@ -18,10 +18,16 @@ import {
   FolderTree,
   Scale,
   Sun,
-  Moon
+  Moon,
+  Lock,
+  Eye,
+  EyeOff,
+  FileSpreadsheet,
+  BarChart3,
+  Download
 } from 'lucide-react';
 import { AppThemeMode, applyAppTheme, getAppTheme } from '../services/themeService';
-import { Account, Transaction } from '../types';
+import { Account, DisplayCurrency, Transaction } from '../types';
 import { db } from '../db/db';
 import { CardRegistryModal } from './CardRegistryModal';
 import { ManagementCenterModal } from './ManagementCenterModal';
@@ -41,6 +47,13 @@ interface MoreFeaturesViewProps {
   onLaunchFeature: (key: OptionalFeatureKey, targetTab?: NavTabType) => void;
   needsReviewCount: number;
   stagedInboxCount?: number;
+  primaryCurrency?: DisplayCurrency;
+  setPrimaryCurrency?: (c: DisplayCurrency) => void;
+  isPrivacyMasked?: boolean;
+  onTogglePrivacyMask?: () => void;
+  onOpenSecurityModal?: () => void;
+  onOpenGoogleSheetModal?: () => void;
+  onNavigateTab?: (tab: NavTabType) => void;
 }
 
 export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({
@@ -49,7 +62,14 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({
   onDismissUnusedNudge,
   onLaunchFeature,
   needsReviewCount,
-  stagedInboxCount = 0
+  stagedInboxCount = 0,
+  primaryCurrency = 'AED',
+  setPrimaryCurrency,
+  isPrivacyMasked = false,
+  onTogglePrivacyMask,
+  onOpenSecurityModal,
+  onOpenGoogleSheetModal,
+  onNavigateTab
 }) => {
   const unusedOver30Days = getUnusedEnabledFeatures(featureState);
 
@@ -98,80 +118,179 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm dark:shadow-none">
-        <div>
-          <h3 className="text-lg font-bold text-slate-900 dark:text-white">More Tools, Theme &amp; Auto-Read Settings</h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Switch between Banking Light and Executive Dark themes, disable unused tools, or manage Android auto-capture.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <div className="inline-flex items-center bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-bold">
-            <button
-              type="button"
-              onClick={() => { applyAppTheme('light'); setThemeMode('light'); }}
-              className={`px-2.5 py-1.5 rounded-lg flex items-center space-x-1 transition ${
-                themeMode === 'light'
-                  ? 'bg-white text-emerald-700 shadow-sm border border-slate-200'
-                  : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-              }`}
-            >
-              <Sun className="h-3.5 w-3.5" />
-              <span>Light</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => { applyAppTheme('dark'); setThemeMode('dark'); }}
-              className={`px-2.5 py-1.5 rounded-lg flex items-center space-x-1 transition ${
-                themeMode === 'dark'
-                  ? 'bg-slate-800 text-amber-300 shadow-sm border border-slate-700'
-                  : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-              }`}
-            >
-              <Moon className="h-3.5 w-3.5" />
-              <span>Dark</span>
-            </button>
+      {/* Unified ADCB-Style Settings & Preferences Hub */}
+      <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-5 shadow-sm dark:shadow-none">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
+          <div>
+            <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">Settings, Reports &amp; Tools</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Manage appearance, currency, security, Google Sheet sync, statement downloads, and optional modules.
+            </p>
           </div>
           <button
             type="button"
-            onClick={() => setIsManagementOpen(true)}
-            className="px-3.5 py-2 bg-purple-950/70 hover:bg-purple-900/70 text-purple-200 border border-purple-700/60 rounded-xl text-xs font-bold transition flex items-center space-x-1.5"
-          >
-            <FolderTree className="h-4 w-4 text-purple-400" />
-            <span>Management Center</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsCardRegistryOpen(true)}
-            className="px-3.5 py-2 bg-cyan-950/70 hover:bg-cyan-900/70 text-cyan-200 border border-cyan-700/60 rounded-xl text-xs font-bold transition flex items-center space-x-1.5"
-          >
-            <CreditCard className="h-4 w-4 text-cyan-400" />
-            <span>Card Registry ({cardCount})</span>
-          </button>
-          <button
-            type="button"
             onClick={() => onLaunchFeature('magic_inbox', 'magic-inbox')}
-            className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition flex items-center space-x-1.5"
+            className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition flex items-center space-x-1.5 self-start sm:self-auto"
           >
             <BellRing className="h-4 w-4" />
             <span>
-              Open Auto-SMS &amp; Inbox
-              {stagedInboxCount > 0 ? ` (${stagedInboxCount} waiting)` : ''}
+              Auto-SMS &amp; Inbox
+              {stagedInboxCount > 0 ? ` (${stagedInboxCount})` : ''}
             </span>
           </button>
-          {isNativeAndroid && (
-            <button
-              type="button"
-              onClick={() => platformBridge.openNotificationAccessSettings()}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition ${
-                hasNotifAccess
-                  ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/60'
-                  : 'bg-amber-600 hover:bg-amber-500 text-white border-amber-500'
-              }`}
-            >
-              {hasNotifAccess ? 'Notification Auto-Read: ON' : 'Grant Notification Access'}
-            </button>
-          )}
+        </div>
+
+        {/* Grouped Banking Settings Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* 1. Appearance & Display */}
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4 space-y-3">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Appearance &amp; Display
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">App Theme</span>
+              <div className="inline-flex items-center bg-white dark:bg-slate-900 p-0.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => { applyAppTheme('light'); setThemeMode('light'); }}
+                  className={`px-2.5 py-1 rounded-md flex items-center space-x-1 transition ${
+                    themeMode === 'light'
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <Sun className="h-3.5 w-3.5" />
+                  <span>Light</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { applyAppTheme('dark'); setThemeMode('dark'); }}
+                  className={`px-2.5 py-1 rounded-md flex items-center space-x-1 transition ${
+                    themeMode === 'dark'
+                      ? 'bg-slate-800 text-amber-300 shadow-sm'
+                      : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <Moon className="h-3.5 w-3.5" />
+                  <span>Dark</span>
+                </button>
+              </div>
+            </div>
+
+            {setPrimaryCurrency && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">Display Currency</span>
+                <div className="inline-flex items-center bg-white dark:bg-slate-900 p-0.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-bold">
+                  {(['AED', 'PKR', 'USD'] as DisplayCurrency[]).map(cur => (
+                    <button
+                      key={cur}
+                      type="button"
+                      onClick={() => setPrimaryCurrency(cur)}
+                      className={`px-2.5 py-1 rounded-md transition ${
+                        primaryCurrency === cur
+                          ? 'bg-emerald-600 text-white shadow-sm'
+                          : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      {cur}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {onTogglePrivacyMask && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">Balance Privacy Mask</span>
+                <button
+                  type="button"
+                  onClick={onTogglePrivacyMask}
+                  className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center space-x-1.5"
+                >
+                  {isPrivacyMasked ? <EyeOff className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" /> : <Eye className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />}
+                  <span>{isPrivacyMasked ? 'Hidden' : 'Visible'}</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* 2. Accounts, Sync, Reports & Security */}
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4 space-y-2.5">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Banking Administration &amp; Reports
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setIsManagementOpen(true)}
+                className="px-3 py-2 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold transition flex items-center space-x-1.5"
+              >
+                <FolderTree className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
+                <span className="truncate">Management Center</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsCardRegistryOpen(true)}
+                className="px-3 py-2 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold transition flex items-center space-x-1.5"
+              >
+                <CreditCard className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
+                <span className="truncate">Cards ({cardCount})</span>
+              </button>
+              {onNavigateTab && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('reports')}
+                  className="px-3 py-2 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold transition flex items-center space-x-1.5"
+                >
+                  <BarChart3 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span className="truncate">Reports &amp; Charts</span>
+                </button>
+              )}
+              {onNavigateTab && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('backup')}
+                  className="px-3 py-2 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold transition flex items-center space-x-1.5"
+                >
+                  <Download className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                  <span className="truncate">Statements &amp; Export</span>
+                </button>
+              )}
+              {onOpenGoogleSheetModal && (
+                <button
+                  type="button"
+                  onClick={onOpenGoogleSheetModal}
+                  className="px-3 py-2 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold transition flex items-center space-x-1.5"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span className="truncate">Google Sheet Sync</span>
+                </button>
+              )}
+              {onOpenSecurityModal && (
+                <button
+                  type="button"
+                  onClick={onOpenSecurityModal}
+                  className="px-3 py-2 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold transition flex items-center space-x-1.5"
+                >
+                  <Lock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span className="truncate">PIN &amp; App Lock</span>
+                </button>
+              )}
+            </div>
+            {isNativeAndroid && (
+              <button
+                type="button"
+                onClick={() => platformBridge.openNotificationAccessSettings()}
+                className={`w-full px-3 py-2 rounded-xl text-xs font-bold border transition ${
+                  hasNotifAccess
+                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700/60'
+                    : 'bg-amber-600 hover:bg-amber-500 text-white border-amber-500'
+                }`}
+              >
+                {hasNotifAccess ? 'Android Notification Auto-Read: ON' : 'Grant Android Notification Access'}
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
