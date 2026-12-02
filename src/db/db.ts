@@ -46,6 +46,7 @@ export const CARREFOUR_POINTS_PATCH_KEY = 'carrefour_points_type_patch_2026_12_0
 export const CC_RENAME_AND_SHARE_AUDIT_KEY = 'cc_rename_share_audit_2026_12_02_v1';
 export const SHARES_ALEC_HOLDINGS_PATCH_KEY = 'shares_alec_holdings_2026_12_02_v1';
 export const E_ISLAMIC_CASHBACK_366_PATCH_KEY = 'e_islamic_cashback_366_2026_12_02_v1';
+export const KHUMS_2026_SHARES_UPDATE_KEY = 'khums_2026_shares_1700k_2026_12_02_v1';
 export const PUBLIC_ONBOARDING_COMPLETED_KEY = 'v2_onboarding_completed';
 
 export interface AppSetting {
@@ -896,6 +897,30 @@ export async function initializeDatabase(): Promise<{ needsOnboarding: boolean }
       await recalculateAllAccountBalances();
     }
     await db.app_settings.put({ key: E_ISLAMIC_CASHBACK_366_PATCH_KEY, value: nowIso });
+  }
+
+  const khums2026Updated = await db.app_settings.get(KHUMS_2026_SHARES_UPDATE_KEY);
+  if (!khums2026Updated) {
+    const nowIso = new Date().toISOString();
+    const bench2026 = HISTORICAL_KHUMS_SNAPSHOTS.find(s => s.year === 2026);
+    const bench2027 = HISTORICAL_KHUMS_SNAPSHOTS.find(s => s.year === 2027);
+    if (bench2026) {
+      const existing2026 = await db.khums_snapshots.get(2026);
+      await db.khums_snapshots.put({
+        ...bench2026,
+        khumsPaidPKR: existing2026?.khumsPaidPKR ?? bench2026.khumsPaidPKR,
+        isLocked: true
+      });
+    }
+    if (bench2027) {
+      const existing2027 = await db.khums_snapshots.get(2027);
+      await db.khums_snapshots.put({
+        ...(existing2027 || bench2027),
+        pendingLiabilitiesCCSubtractPKR: bench2027.pendingLiabilitiesCCSubtractPKR,
+        priorYearKhumsedCapitalPKR: bench2027.priorYearKhumsedCapitalPKR
+      });
+    }
+    await db.app_settings.put({ key: KHUMS_2026_SHARES_UPDATE_KEY, value: nowIso });
   }
 
   // Initialize blocked OTP counter & settings
