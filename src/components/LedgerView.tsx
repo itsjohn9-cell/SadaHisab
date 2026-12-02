@@ -271,7 +271,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   };
 
   const handleDeleteRow = async (tx: Transaction) => {
-    if (await requestAppConfirm('Are you sure you want to delete this transaction record?')) return;
+    if (!(await requestAppConfirm('Are you sure you want to delete this transaction record?'))) return;
     await db.transactions.delete(tx.id);
     if (tx.receiptBlobId) await deleteReceiptBlob(tx.receiptBlobId);
     for (const att of tx.attachments || []) {

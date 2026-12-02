@@ -38,6 +38,30 @@ export async function loadGsiScript(): Promise<void> {
   });
 }
 
+const GDRIVE_AUTO_BACKUP_KEY = 'sada_gdrive_auto_backup_v1';
+let cachedDriveToken: { token: string; expiresAt: number } | null = null;
+
+export function getCachedGDriveAccessToken(): string | null {
+  if (cachedDriveToken && Date.now() < cachedDriveToken.expiresAt - 60_000) {
+    return cachedDriveToken.token;
+  }
+  return null;
+}
+
+export function getGDriveAutoBackupEnabled(): boolean {
+  try {
+    return localStorage.getItem(GDRIVE_AUTO_BACKUP_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function setGDriveAutoBackupEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(GDRIVE_AUTO_BACKUP_KEY, enabled ? 'true' : 'false');
+  } catch {}
+}
+
 /**
  * Requests an OAuth2 access token for Google Drive (drive.file scope)
  */
@@ -53,6 +77,11 @@ export async function requestGDriveToken(clientId: string): Promise<string> {
           if (response.error) {
             reject(new Error(response.error_description || response.error));
           } else if (response.access_token) {
+            const expiresInSec = Number(response.expires_in || 3600);
+            cachedDriveToken = {
+              token: response.access_token,
+              expiresAt: Date.now() + expiresInSec * 1000
+            };
             resolve(response.access_token);
           } else {
             reject(new Error('No access token received from Google Auth.'));

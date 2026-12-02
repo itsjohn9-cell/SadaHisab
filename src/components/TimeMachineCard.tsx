@@ -57,7 +57,7 @@ export const TimeMachineCard: React.FC<TimeMachineCardProps> = ({ onRestored }) 
 
   const handleRestore = async (snapshot: TimeMachineSnapshot) => {
     const confirmMsg = `Are you sure you want to restore to snapshot "${snapshot.label}" from ${new Date(snapshot.timestamp).toLocaleString()}?\n\nThis will restore ${snapshot.transactionsCount} transactions and ${snapshot.accountsCount} accounts.`;
-    if (await requestAppConfirm(confirmMsg)) return;
+    if (!(await requestAppConfirm(confirmMsg))) return;
 
     try {
       const ok = await platformBridge.restoreTimeMachineSnapshot(snapshot.id);
@@ -75,7 +75,7 @@ export const TimeMachineCard: React.FC<TimeMachineCardProps> = ({ onRestored }) 
   };
 
   const handleDelete = async (id: string, label: string) => {
-    if (await requestAppConfirm(`Delete snapshot "${label}"?`)) return;
+    if (!(await requestAppConfirm(`Delete snapshot "${label}"?`))) return;
     await platformBridge.deleteTimeMachineSnapshot(id);
     await loadSnapshots();
   };

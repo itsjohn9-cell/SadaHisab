@@ -26,8 +26,22 @@ import {
   KeyRound,
   X,
   Shield,
-  FileText
+  FileText,
+  Cloud,
+  RefreshCw
 } from 'lucide-react';
+import {
+  downloadGDriveBackup,
+  GDriveBackupFile,
+  getCachedGDriveAccessToken,
+  getGDriveAutoBackupEnabled,
+  getSavedGoogleOAuthClientId,
+  listGDriveBackups,
+  requestGDriveToken,
+  saveGoogleOAuthClientId,
+  setGDriveAutoBackupEnabled,
+  uploadBackupToGDrive
+} from '../services/googleDriveSync';
 import { db, resetToSheetBaseline } from '../db/db';
 import { importTotalsCsvText } from '../services/googleSheetSync';
 import { Transaction } from '../types';
@@ -59,9 +73,85 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
   const [confirmPassphrase, setConfirmPassphrase] = useState<string>('');
   const [pendingVaultFileContent, setPendingVaultFileContent] = useState<string | null>(null);
 
+  // Google Drive Cloud Auto-Backup & Restore
+  const [gdriveClientId, setGdriveClientId] = useState<string>(() => getSavedGoogleOAuthClientId());
+  const [gdriveToken, setGdriveToken] = useState<string | null>(() => getCachedGDriveAccessToken());
+  const [gdriveAutoBackup, setGdriveAutoBackup] = useState<boolean>(() => getGDriveAutoBackupEnabled());
+  const [gdriveFiles, setGdriveFiles] = useState<GDriveBackupFile[]>([]);
+  const [isGdriveBusy, setIsGdriveBusy] = useState<boolean>(false);
+
+  const handleConnectGDrive = async () => {
+    const cid = gdriveClientId.trim();
+    if (!cid) {
+      showAppToast('Please paste your Google OAuth 2.0 Client ID first.', 'warning');
+      return;
+    }
+    saveGoogleOAuthClientId(cid);
+    setIsGdriveBusy(true);
+    try {
+      const token = await requestGDriveToken(cid);
+      setGdriveToken(token);
+      const files = await listGDriveBackups(token);
+      setGdriveFiles(files);
+      showAppToast(`Connected to Google Drive (${files.length} backup(s) found).`, 'success');
+    } catch (err: any) {
+      showAppToast(`Google Drive auth failed: ${err?.message || 'Unknown error'}`, 'error');
+    } finally {
+      setIsGdriveBusy(false);
+    }
+  };
+
+  const handleBackupToGDrive = async () => {
+    if (!gdriveToken) {
+      showAppToast('Connect Google Drive first to upload a cloud backup.', 'warning');
+      return;
+    }
+    setIsGdriveBusy(true);
+    try {
+      const json = await exportJSONBackup();
+      const res = await uploadBackupToGDrive(tokenOrFallback(gdriveToken), json);
+      if (res.success) {
+        markBackupCompleted();
+        const files = await listGDriveBackups(gdriveToken);
+        setGdriveFiles(files);
+        showAppToast(`Cloud backup uploaded: ${res.fileName}`, 'success');
+      } else {
+        showAppToast(res.error || 'Google Drive upload failed.', 'error');
+      }
+    } catch (err: any) {
+      showAppToast(`Upload failed: ${err?.message || 'Unknown error'}`, 'error');
+    } finally {
+      setIsGdriveBusy(false);
+    }
+  };
+
+  const tokenOrFallback = (t: string) => t;
+
+  const handleRestoreFromGDrive = async (file: GDriveBackupFile) => {
+    if (!gdriveToken) return;
+    if (!(await requestAppConfirm(`Restore full vault from Google Drive "${file.name}"? This replaces current local data.`))) {
+      return;
+    }
+    setIsGdriveBusy(true);
+    try {
+      const content = await downloadGDriveBackup(gdriveToken, file.id);
+      const res = await restoreJSONBackup(content);
+      if (res.success) {
+        showAppToast('Full cloud vault restored successfully!', 'success');
+        onRefreshData();
+      } else {
+        showAppToast(res.message || 'Restore failed.', 'error');
+      }
+    } catch (err: any) {
+      showAppToast(`Cloud restore failed: ${err?.message || 'Unknown error'}`, 'error');
+    } finally {
+      setIsGdriveBusy(false);
+    }
+  };
+
   // Discard all cloned duplicate monthly block transactions
   const handleDiscardAllDuplicates = async () => {
-    if (await requestAppConfirm('Discard all duplicate cloned block rows (Jan 2025 rows 49–64 and Oct 2026 rows 671–705)? This prevents double-counting monthly expenses.')) {
+    if (!(await requestAppConfirm('Discard all duplicate cloned block rows (Jan 2025 rows 49–64 and Oct 2026 rows 671–705)? This prevents double-counting monthly expenses.'))) {
       return;
     }
     const duplicateTxs = await db.transactions.filter((t: Transaction) => Boolean(t.isSampleData)).toArray();
@@ -336,7 +426,7 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
 
             <button
               onClick={async () => {
-                if (await requestAppConfirm('Reset all account balances, transactions, and Khums to your Google Sheet baseline (keeping your monthly bills/labels)?')) {
+                if (!(await requestAppConfirm('Reset all account balances, transactions, and Khums to your Google Sheet baseline (keeping your monthly bills/labels)?'))) {
                   return;
                 }
                 await resetToSheetBaseline(true);
@@ -620,6 +710,101 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
           </div>
 
         </div>
+      </div>
+
+      {/* Google Drive Cloud Auto-Backup & Multi-Device Restore */}
+      <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-sm dark:shadow-xl space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start space-x-3">
+            <div className="h-10 w-10 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-500 shrink-0">
+              <Cloud className="h-5 w-5" />
+            </div>
+            <div>
+              <h4 className="text-base font-bold text-slate-900 dark:text-white">
+                Google Drive Cloud Vault (Auto-Backup &amp; New Phone Restore)
+              </h4>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Backs up your full JSON vault (all 60 accounts, transactions, time/slip metadata, receipt photos/PDFs, cards, and settings) to <code className="text-cyan-600 dark:text-cyan-400">SadaCash_Backups/</code>.
+              </p>
+            </div>
+          </div>
+
+          <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer shrink-0">
+            <input
+              type="checkbox"
+              checked={gdriveAutoBackup}
+              onChange={e => {
+                const next = e.target.checked;
+                setGdriveAutoBackup(next);
+                setGDriveAutoBackupEnabled(next);
+                showAppToast(
+                  next ? '24h Google Drive Auto-Backup enabled.' : '24h Google Drive Auto-Backup paused.',
+                  'info'
+                );
+              }}
+              className="rounded border-slate-400 text-emerald-600"
+            />
+            <span>Auto-Backup (24h)</span>
+          </label>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="text"
+            value={gdriveClientId}
+            onChange={e => setGdriveClientId(e.target.value)}
+            placeholder="Google OAuth 2.0 Client ID (xxxxx.apps.googleusercontent.com)"
+            className="flex-1 px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white font-mono"
+          />
+          <button
+            type="button"
+            onClick={handleConnectGDrive}
+            disabled={isGdriveBusy}
+            className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-45 text-white rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5 shrink-0"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isGdriveBusy ? 'animate-spin' : ''}`} />
+            <span>{gdriveToken ? 'Refresh Drive' : 'Connect Google Drive'}</span>
+          </button>
+          {gdriveToken && (
+            <button
+              type="button"
+              onClick={handleBackupToGDrive}
+              disabled={isGdriveBusy}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5 shrink-0"
+            >
+              <UploadCloud className="h-3.5 w-3.5" />
+              <span>Backup Now to Drive</span>
+            </button>
+          )}
+        </div>
+
+        {gdriveFiles.length > 0 && (
+          <div className="space-y-1.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+              Available Cloud Backups ({gdriveFiles.length})
+            </div>
+            <div className="divide-y divide-slate-200 dark:divide-slate-800 max-h-44 overflow-y-auto">
+              {gdriveFiles.map(file => (
+                <div key={file.id} className="py-2 flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-slate-900 dark:text-white truncate">{file.name}</div>
+                    <div className="text-[10px] text-slate-500 font-mono">
+                      {new Date(file.createdTime).toLocaleString()}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleRestoreFromGDrive(file)}
+                    disabled={isGdriveBusy}
+                    className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-emerald-600 hover:text-white text-slate-800 dark:text-slate-200 font-semibold transition shrink-0"
+                  >
+                    1-Tap Restore
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Rolling 10-Snapshot Time Machine */}

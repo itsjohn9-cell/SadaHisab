@@ -902,6 +902,17 @@ export async function runAutoBackupIfDue(): Promise<{ ran: boolean; timestamp?: 
       { key: 'last_auto_backup_date', value: nowIso },
       { key: 'last_backup_date', value: nowIso }
     ]);
+    try {
+      const {
+        getCachedGDriveAccessToken,
+        getGDriveAutoBackupEnabled,
+        uploadBackupToGDrive
+      } = await import('./googleDriveSync');
+      const token = getCachedGDriveAccessToken();
+      if (getGDriveAutoBackupEnabled() && token) {
+        await uploadBackupToGDrive(token, json, `SadaHisab_AutoBackup_${nowIso.slice(0, 10)}.json`);
+      }
+    } catch {}
     return { ran: true, timestamp: nowIso };
   } catch {
     return { ran: false };

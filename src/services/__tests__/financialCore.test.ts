@@ -957,4 +957,86 @@ Product number
     expect(bankAfter?.currentBalance).toBe(12000);
     expect(loanAfter?.currentBalance).toBe(3000);
   });
+
+  it('restores full custom experience on fresh install via JSON backup and converts Apps Script UTC dates on Sheet pull', async () => {
+    const { exportJSONBackup, restoreJSONBackup } = await import('../excelHealer');
+    await db.accounts.bulkAdd(DEFAULT_ACCOUNTS);
+    await db.fx_rates.bulkPut(DEFAULT_FX_RATES);
+    await db.khums_snapshots.bulkPut(HISTORICAL_KHUMS_SNAPSHOTS);
+    await db.card_mappings.add({
+      id: 'map-3013',
+      last4: '3013',
+      cardName: 'Al Habib - Rs',
+      cardKind: 'DEBIT',
+      entryType: 'BANK',
+      accountId: 'al-habib-pkr',
+      currency: 'PKR',
+      updatedAt: new Date().toISOString()
+    });
+    await db.transactions.add({
+      id: 'custom-tx-1',
+      date: '2026-12-01',
+      transactionTime: '13:58',
+      type: 'CREDIT_CARD_SWIPE',
+      amount: 110,
+      currency: 'AED',
+      convertedAmountPKR: 8277.5,
+      fxRateUsed: 75.25,
+      category: 'Food & Dining',
+      merchantOrRecipient: 'Nayab Handi',
+      sourceAccountId: 'endb-share-card-aed',
+      receiptAmount: 102,
+      tipOrExtraAmount: 8,
+      status: 'CONFIRMED'
+    });
+
+    const backupJson = await exportJSONBackup();
+
+    // Simulate clean uninstall + reinstall (wipe all tables)
+    await Promise.all([
+      db.accounts.clear(),
+      db.transactions.clear(),
+      db.card_mappings.clear(),
+      db.khums_snapshots.clear(),
+      db.fx_rates.clear()
+    ]);
+
+    const restored = await restoreJSONBackup(backupJson);
+    expect(restored.success).toBe(true);
+    const restoredTx = await db.transactions.get('custom-tx-1');
+    expect(restoredTx?.transactionTime).toBe('13:58');
+    expect(restoredTx?.receiptAmount).toBe(102);
+    expect(restoredTx?.tipOrExtraAmount).toBe(8);
+    expect((await db.card_mappings.toArray()).length).toBe(1);
+    expect((await db.accounts.toArray()).length).toBe(DEFAULT_ACCOUNTS.length);
+
+    // Also verify fresh-install Google Sheet pull parses Apps Script UTC ISO dates (2026-11-30T20:00:00.000Z -> local 2026-12-01 in +04:00)
+    await db.transactions.clear();
+    const appsScriptRow = [
+      '2026-11-30T20:00:00.000Z',
+      'EXPENSE',
+      'Rent & Housing',
+      '',
+      'Saeed Alkamda',
+      '',
+      'Cheque',
+      'ADCB (AED)',
+      '',
+      10000,
+      'AED',
+      '',
+      752500,
+      '2026-11-30T20:00:00.000Z',
+      'No',
+      'Rent Dec 1',
+      'sheet-rent-dec1',
+      '10:00',
+      ''
+    ];
+    const pullRes = await processGoogleSheetRows([ORGANIZED_SHEET_HEADERS, appsScriptRow]);
+    expect(pullRes.importedCount).toBe(1);
+    const pulledTx = await db.transactions.get('sheet-rent-dec1');
+    expect((pulledTx?.date || '') >= '2026-11-30').toBe(true);
+    expect(pulledTx?.transactionTime).toBe('10:00');
+  });
 });

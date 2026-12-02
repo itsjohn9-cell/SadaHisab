@@ -1397,7 +1397,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               <button
                 type="button"
                 onClick={async () => {
-                  if (await requestAppConfirm('Delete this transaction and recalculate account balances?')) return;
+                  if (!(await requestAppConfirm('Delete this transaction and recalculate account balances?'))) return;
                   await db.transactions.delete(editingTransaction.id);
                   if (editingTransaction.receiptBlobId) await deleteReceiptBlob(editingTransaction.receiptBlobId);
                   for (const att of editingTransaction.attachments || []) {
