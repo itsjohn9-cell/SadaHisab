@@ -68,9 +68,27 @@ html.light [class*="bg-teal-950"]:not(.keep-dark):not(.keep-dark *),
 html.light [class*="bg-teal-900"]:not(.keep-dark):not(.keep-dark *) {
   background-color: #F0FDFA !important;
 }
+html.light [class*="bg-pink-950"]:not(.keep-dark):not(.keep-dark *),
+html.light [class*="bg-pink-900"]:not(.keep-dark):not(.keep-dark *) {
+  background-color: #FDF2F8 !important;
+}
+html.light [class*="bg-purple-800"]:not(.keep-dark),
+html.light [class*="border-purple-800"]:not(.keep-dark) {
+  border-color: #E9D5FF !important;
+}
 
-/* Text readability in Light Mode */
-html.light .text-white:not(.keep-dark):not(.keep-dark *):not([class*="bg-emerald-6"]):not([class*="bg-emerald-5"]):not([class*="bg-cyan-6"]):not([class*="bg-cyan-5"]):not([class*="bg-indigo-6"]):not([class*="bg-indigo-5"]):not([class*="bg-rose-6"]):not([class*="bg-rose-5"]):not([class*="bg-amber-6"]):not([class*="bg-amber-5"]):not([class*="bg-purple-6"]):not([class*="bg-purple-5"]):not([class*="bg-teal-6"]):not([class*="bg-teal-5"]):not([class*="bg-blue-6"]):not([class*="bg-blue-5"]):not([class*="bg-pink-6"]):not([class*="bg-red-6"]):not([class*="bg-green-6"]):not([class*="bg-gradient-"]) {
+/* Convert legacy dark gradient header banners (without .keep-dark) into crisp Pearl White cards */
+html.light [class*="bg-gradient-"][class*="-950"]:not(.keep-dark):not(.keep-dark *):not([class*="-600"]):not([class*="-500"]),
+html.light [class*="bg-gradient-"][class*="-900"]:not(.keep-dark):not(.keep-dark *):not([class*="-600"]):not([class*="-500"]),
+html.light [class*="bg-gradient-"][class*="-800"]:not(.keep-dark):not(.keep-dark *):not([class*="-600"]):not([class*="-500"]) {
+  background-image: none !important;
+  background-color: #FFFFFF !important;
+  border-color: #E2E8F0 !important;
+  box-shadow: 0 1px 3px 0 rgba(15, 23, 42, 0.05), 0 1px 2px -1px rgba(15, 23, 42, 0.03) !important;
+}
+
+/* Text readability in Light Mode (low specificity via :where so buttons/keep-dark win cleanly) */
+html.light :where(.text-white):not(.keep-dark):not(.keep-dark *):not([class*="bg-emerald-6"]):not([class*="bg-emerald-5"]):not([class*="bg-cyan-6"]):not([class*="bg-cyan-5"]):not([class*="bg-indigo-6"]):not([class*="bg-indigo-5"]):not([class*="bg-rose-6"]):not([class*="bg-rose-5"]):not([class*="bg-amber-6"]):not([class*="bg-amber-5"]):not([class*="bg-purple-6"]):not([class*="bg-purple-5"]):not([class*="bg-teal-6"]):not([class*="bg-teal-5"]):not([class*="bg-blue-6"]):not([class*="bg-blue-5"]):not([class*="bg-pink-6"]):not([class*="bg-red-6"]):not([class*="bg-green-6"]) {
   color: #0F172A !important;
 }
 html.light [class*="bg-emerald-6"] .text-white,
@@ -82,7 +100,9 @@ html.light [class*="bg-amber-6"] .text-white,
 html.light [class*="bg-purple-6"] .text-white,
 html.light [class*="bg-teal-6"] .text-white,
 html.light [class*="bg-blue-6"] .text-white,
-html.light [class*="bg-gradient-"] .text-white {
+html.light [class*="bg-gradient-"][class*="-600"] .text-white,
+html.light [class*="bg-gradient-"][class*="-500"] .text-white,
+html.light .keep-dark .text-white {
   color: #FFFFFF !important;
 }
 html.light .text-slate-100:not(.keep-dark *),

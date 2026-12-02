@@ -680,9 +680,121 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
         </div>
       </div>
 
-      {/* Transactions Table */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
-        <div className="overflow-x-auto">
+      {/* Transactions Feed: ADCB Mobile Card List (< md) + Full Table (md+) */}
+      <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm dark:shadow-xl">
+        {/* Mobile ADCB-Style Transaction List (Zero Horizontal Scroll) */}
+        <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800/70">
+          {filteredTransactions.length === 0 ? (
+            <div className="py-12 px-4 text-center text-slate-500">
+              <p className="text-sm font-medium">No transactions found matching your criteria</p>
+              <p className="text-xs mt-1">Adjust your filters or add a new transaction above.</p>
+            </div>
+          ) : (
+            filteredTransactions.map(tx => {
+              const sourceAcc = tx.sourceAccountId ? accountMap.get(tx.sourceAccountId) : undefined;
+              const destAcc = tx.destinationAccountId ? accountMap.get(tx.destinationAccountId) : undefined;
+              const attCount =
+                (tx.attachments?.length || 0) +
+                (tx.receiptBlobId && !(tx.attachments || []).some(a => a.id === tx.receiptBlobId) ? 1 : 0);
+              const hasAttachmentOrList = Boolean(attCount > 0 || tx.receiptThumbnail || tx.itemizedList);
+              const isIn = tx.type === 'INCOME' || tx.type === 'CREDIT_CARD_PAYMENT';
+              const isOut = tx.type === 'EXPENSE' || tx.type === 'CREDIT_CARD_SWIPE';
+              return (
+                <div
+                  key={`mob-${tx.id}`}
+                  className={`p-3.5 space-y-2 transition ${
+                    tx.status === 'NEEDS_REVIEW' ? 'bg-amber-50/70 dark:bg-amber-950/10' : ''
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-start space-x-2.5 min-w-0 flex-1">
+                      <MerchantAvatar
+                        title={tx.merchantOrRecipient}
+                        category={tx.category}
+                        type={tx.type}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                          {tx.merchantOrRecipient || tx.category}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                          {formatDatePretty(tx.date)} &bull; {tx.category}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1 mt-1">
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium truncate max-w-[140px]">
+                            {(sourceAcc || destAcc)?.name || 'Direct'}
+                          </span>
+                          {tx.status === 'NEEDS_REVIEW' && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 font-bold">
+                              Review
+                            </span>
+                          )}
+                          {hasAttachmentOrList && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewTx(tx)}
+                              className="inline-flex items-center space-x-1 text-[10px] px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-700/60 font-semibold"
+                            >
+                              <Paperclip className="h-2.5 w-2.5" />
+                              <span>{attCount > 0 ? `${attCount} File` : 'Receipt'}</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <div
+                        className={`text-xs font-extrabold font-mono tabular-nums ${
+                          isIn ? 'text-emerald-700 dark:text-emerald-400' : isOut ? 'text-rose-700 dark:text-rose-300' : 'text-cyan-700 dark:text-cyan-300'
+                        }`}
+                      >
+                        {isIn ? '+' : isOut ? '-' : ''}
+                        {formatCurrencyMasked(tx.amount, tx.currency, isPrivacyMasked)}
+                      </div>
+                      {tx.currency !== 'PKR' && (
+                        <div className="text-[10px] text-slate-400 font-mono">
+                          ≈ {formatCurrencyMasked(tx.convertedAmountPKR, 'PKR', isPrivacyMasked)}
+                        </div>
+                      )}
+                      <div className="flex items-center justify-end space-x-1 mt-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setEditingTx(tx)}
+                          className="p-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                          title="Edit"
+                        >
+                          <Pencil className="h-3 w-3" />
+                        </button>
+                        {tx.status === 'NEEDS_REVIEW' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleConfirmRow(tx.id)}
+                            className="p-1 rounded-lg bg-emerald-100 dark:bg-emerald-600/20 text-emerald-700 dark:text-emerald-400"
+                            title="Verify"
+                          >
+                            <Check className="h-3 w-3" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteRow(tx)}
+                          className="p-1 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400"
+                          title="Delete"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop Table View (md+) */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-950/80 border-b border-slate-800 text-slate-400 font-semibold">
               <tr>

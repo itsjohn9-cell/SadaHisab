@@ -121,8 +121,12 @@ export const BillScannerModal: React.FC<BillScannerModalProps> = ({
 
       setExtractedBill(extractedData);
       
-      // Auto assign inferred account
-      const defAcc = accounts.find(a => a.currency === extractedData.currency) || accounts[0];
+      // Auto assign inferred spendable account (never default expenses to Shares/Investment/Loans)
+      const spendable = accounts.filter(a => ['BANK', 'DIGITAL_WALLET', 'CASH', 'CREDIT_CARD'].includes(a.type));
+      const defAcc =
+        spendable.find(a => a.currency === extractedData.currency) ||
+        spendable[0] ||
+        accounts[0];
       setTargetAccount(defAcc?.id || 'al-habib-pkr');
 
       // Check Tier 1 & Tier 2 Anti-Duplication

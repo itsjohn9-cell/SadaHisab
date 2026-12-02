@@ -2063,45 +2063,75 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        {/* Totals by Holding Category (Bank, With Family, With Friend, Loan, Cash in Wallet, Cash at Home, Wallets, Transit, Points, etc.) */}
-        <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
-              Totals by Category (Click to Filter • Change Category on Any Card)
+        {/* Totals by Category (Swipeable strip on mobile, clean grid on desktop) */}
+        <div className="bg-white dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-2xl p-3 space-y-2 shadow-sm dark:shadow-none">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider">
+              Categories (Tap to Filter)
             </span>
-            {holdingCategoryFilter !== 'ALL' && (
-              <button
-                type="button"
-                onClick={() => setHoldingCategoryFilter('ALL')}
-                className="text-[11px] text-emerald-400 hover:text-emerald-300 font-semibold"
-              >
-                Clear Category Filter
-              </button>
-            )}
+            <div className="flex items-center space-x-2">
+              {transactions.some(
+                t => t.merchantOrRecipient === 'DEWA Edited E2E' || t.id === 'bill-1796171357770'
+              ) && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const testTxs = transactions.filter(
+                      t => t.merchantOrRecipient === 'DEWA Edited E2E' || t.id === 'bill-1796171357770'
+                    );
+                    if (testTxs.length === 0) return;
+                    await db.transactions.bulkDelete(testTxs.map(t => t.id));
+                    await recalculateAllAccountBalances();
+                    onRefreshData?.();
+                  }}
+                  className="text-[10px] px-2 py-0.5 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-700/60 font-bold"
+                >
+                  Clean Test Rows
+                </button>
+              )}
+              {holdingCategoryFilter !== 'ALL' && (
+                <button
+                  type="button"
+                  onClick={() => setHoldingCategoryFilter('ALL')}
+                  className="text-[11px] text-emerald-700 dark:text-emerald-400 hover:underline font-semibold"
+                >
+                  Clear Filter
+                </button>
+              )}
+            </div>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-            {holdingCategoryTotals.map(cat => (
-              <button
-                key={cat.category}
-                type="button"
-                onClick={() =>
-                  setHoldingCategoryFilter(prev => (prev === cat.category ? 'ALL' : cat.category))
-                }
-                className={`p-2 rounded-lg border text-left transition ${
-                  holdingCategoryFilter === cat.category
-                    ? 'bg-emerald-950/70 border-emerald-500/70'
-                    : 'bg-slate-900/80 border-slate-800 hover:border-slate-700'
-                }`}
-              >
-                <div className="text-[10px] text-slate-400 flex items-center justify-between">
-                  <span className="truncate font-semibold text-slate-200">{cat.category}</span>
-                  <span className="font-mono text-slate-500">({cat.count})</span>
-                </div>
-                <div className="text-xs font-extrabold font-mono text-white mt-0.5 truncate">
-                  {formatCurrencyMasked(toDisplay(cat.totalPKR), primaryCurrency, isPrivacyMasked)}
-                </div>
-              </button>
-            ))}
+          <div className="flex gap-2 overflow-x-auto pb-1 sm:grid sm:grid-cols-3 lg:grid-cols-6 sm:overflow-visible">
+            {holdingCategoryTotals.map(cat => {
+              const isCreditCard = cat.category === 'Credit Card';
+              const subtitle = isCreditCard ? (cat.totalPKR < 0 ? 'In Favor' : cat.totalPKR > 0 ? 'Pending' : '') : '';
+              return (
+                <button
+                  key={cat.category}
+                  type="button"
+                  onClick={() =>
+                    setHoldingCategoryFilter(prev => (prev === cat.category ? 'ALL' : cat.category))
+                  }
+                  className={`shrink-0 min-w-[140px] sm:min-w-0 p-2.5 rounded-xl border text-left transition ${
+                    holdingCategoryFilter === cat.category
+                      ? 'bg-emerald-50 dark:bg-emerald-950/70 border-emerald-500/70 shadow-sm'
+                      : 'bg-slate-50/70 dark:bg-slate-900/80 border-slate-200 dark:border-slate-800 hover:border-emerald-400/50'
+                  }`}
+                >
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center justify-between gap-1">
+                    <span className="truncate font-bold text-slate-700 dark:text-slate-200">{cat.category}</span>
+                    <span className="font-mono text-slate-400">({cat.count})</span>
+                  </div>
+                  <div className="text-xs font-extrabold font-mono text-slate-900 dark:text-white mt-0.5 truncate">
+                    {formatCurrencyMasked(toDisplay(isCreditCard ? Math.abs(cat.totalPKR) : cat.totalPKR), primaryCurrency, isPrivacyMasked)}
+                  </div>
+                  {subtitle && (
+                    <div className={`text-[9px] font-bold mt-0.5 ${cat.totalPKR < 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                      {subtitle}
+                    </div>
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -2183,34 +2213,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </div>
                 </div>
 
-                <div className="mt-3 pt-2 border-t border-slate-800/70 flex items-center justify-between gap-1.5 min-w-0">
-                  <select
-                    value={getHoldingCategory(account)}
-                    onChange={e => void handleChangeHoldingCategory(account, e.target.value)}
-                    className="max-w-[120px] px-1.5 py-0.5 bg-slate-900 border border-slate-700/80 rounded text-[10px] text-slate-300 focus:outline-none focus:border-emerald-500"
-                    title="Change account category"
-                  >
-                    {HOLDING_CATEGORIES.map(cat => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="flex items-center space-x-2 shrink-0">
+                <div className="mt-3 pt-2 border-t border-slate-200 dark:border-slate-800/70 flex items-center justify-between gap-2 min-w-0">
+                  <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300 truncate">
+                    {getHoldingCategory(account)}
+                  </span>
+                  <div className="flex items-center space-x-2.5 shrink-0">
                     <button
                       type="button"
                       onClick={() => setAuditAccountId(account.id)}
-                      className="text-[10px] font-semibold text-cyan-400 hover:text-cyan-300"
-                      title="Inspect baseline + transactions for this account"
+                      className="text-[11px] font-bold text-cyan-700 dark:text-cyan-400 hover:underline"
+                      title="Inspect account details, category & statement"
                     >
-                      Audit
+                      Details
                     </button>
                     <button
                       type="button"
                       onClick={() => onQuickAccountEdit(account.id)}
-                      className="text-[11px] font-bold text-emerald-400 hover:text-emerald-300"
+                      className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 hover:underline"
                     >
-                      + Add / Edit
+                      + Edit
                     </button>
                   </div>
                 </div>
@@ -2357,6 +2378,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <SlidersHorizontal className="h-3.5 w-3.5" />
                   <span>Edit Balance</span>
                 </button>
+              </div>
+
+              {/* Account Category Assignment */}
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs">
+                <span className="font-semibold text-slate-600 dark:text-slate-300">Holding Category</span>
+                <select
+                  value={getHoldingCategory(auditAcc)}
+                  onChange={e => void handleChangeHoldingCategory(auditAcc, e.target.value)}
+                  className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-100"
+                >
+                  {HOLDING_CATEGORIES.map(cat => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">

@@ -782,7 +782,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   {
     "id": "carrefour-share-points-aed",
     "name": "Carrefour Share Points",
-    "type": "INVESTMENT",
+    "type": "POINTS",
     "currency": "AED",
     "initialBalance": 33.2,
     "currentBalance": 33.2,

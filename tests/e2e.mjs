@@ -80,7 +80,7 @@ async function main() {
     }
 
     // 5. + Menu -> Add Bill from Picture / PDF (OCR) -> Edit & Save -> Verify in Ledger
-    await page.locator('button[title*="Quick Add"]').click();
+    await page.locator('button[title*="Add Account"]').first().click();
     await page.locator('button:has-text("Add Bill from Picture")').click();
     await page.locator('button:has-text("DEWA Utility Bill")').click();
     const merchantInput = page.locator('input[placeholder="Merchant or payee"]');
@@ -92,7 +92,7 @@ async function main() {
     await page.locator('text=DEWA Edited E2E').first().waitFor({ timeout: 3000 });
 
     // 6. + Menu -> Smart Text (1 or More) -> Multi-entry parse & bulk save
-    await page.locator('button[title*="Quick Add"]').click();
+    await page.locator('button[title*="Add Account"]').first().click();
     await page.locator('button:has-text("Smart Text")').click();
     await page.locator('textarea').fill('Switch Cashback 110 AED groceries\nEmirates Islamic Amazon 76.83 AED shopping');
     await page.locator('text=Recognized 2 Entries').waitFor({ timeout: 3000 });
@@ -130,11 +130,25 @@ async function main() {
     await page.locator('button:has-text("Reports & Charts")').click();
     await page.locator('button:has-text("Statement (.csv)")').waitFor({ timeout: 4000 });
 
+    // 8. Verify Khums header card contrast in Light mode & zero horizontal scroll on mobile Ledger
+    await page.locator('[data-mobile-nav="true"] button:has-text("Khums")').first().click();
+    await page.waitForTimeout(300);
+    const khumsTitleColor = await page.locator('h3:has-text("Payment Tracker")').evaluate(el => getComputedStyle(el).color);
+    if (khumsTitleColor === 'rgb(255, 255, 255)') {
+      throw new Error(`Khums Light Mode contrast error: title is ${khumsTitleColor}`);
+    }
+    await page.locator('[data-mobile-nav="true"] button:has-text("Bills")').first().click();
+    await page.waitForTimeout(300);
+    const scrollW = await page.evaluate(() => document.documentElement.scrollWidth);
+    if (scrollW > 395) {
+      throw new Error(`Mobile horizontal overflow detected on Bills/Ledger: scrollWidth=${scrollW}`);
+    }
+
     if (pageErrors.length > 0) {
       throw new Error(`Uncaught page errors: ${pageErrors.join(' | ')}`);
     }
 
-    console.log('E2E PASS: Dashboard, Budgets, Management Center, Mobile Nav, OCR, Smart Text, Light Contrast, Theme Toggle, Transfer, Card Detail, Settings & Reports verified!');
+    console.log('E2E PASS: Dashboard, Budgets, Management Center, Mobile Nav, OCR, Smart Text, Light Contrast, Khums, Mobile Card Feed, Theme Toggle, Transfer, Card Detail, Settings & Reports verified!');
   } finally {
     await browser.close();
     server.kill('SIGTERM');

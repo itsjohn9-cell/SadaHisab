@@ -175,7 +175,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
           amount: 0,
           currency: 'AED',
           direction: 'EXPENSE',
-          inferredAccountId: accounts[0]?.id,
+          inferredAccountId: (accounts.find(a => ['BANK', 'DIGITAL_WALLET', 'CASH', 'CREDIT_CARD'].includes(a.type)) || accounts[0])?.id,
           merchantOrRecipient: trimmed.slice(0, 45),
           category: 'Misc',
           confidence: 'LOW',
