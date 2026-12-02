@@ -47,6 +47,7 @@ export const CC_RENAME_AND_SHARE_AUDIT_KEY = 'cc_rename_share_audit_2026_12_02_v
 export const SHARES_ALEC_HOLDINGS_PATCH_KEY = 'shares_alec_holdings_2026_12_02_v1';
 export const E_ISLAMIC_CASHBACK_366_PATCH_KEY = 'e_islamic_cashback_366_2026_12_02_v1';
 export const KHUMS_2026_SHARES_UPDATE_KEY = 'khums_2026_shares_1700k_2026_12_02_v1';
+export const DEC_2026_LEDGER_CLEANUP_KEY = 'dec_2026_ledger_cleanup_v1';
 export const PUBLIC_ONBOARDING_COMPLETED_KEY = 'v2_onboarding_completed';
 
 export interface AppSetting {
@@ -921,6 +922,117 @@ export async function initializeDatabase(): Promise<{ needsOnboarding: boolean }
       });
     }
     await db.app_settings.put({ key: KHUMS_2026_SHARES_UPDATE_KEY, value: nowIso });
+  }
+
+  const decLedgerCleaned = await db.app_settings.get(DEC_2026_LEDGER_CLEANUP_KEY);
+  if (!decLedgerCleaned) {
+    const nowIso = new Date().toISOString();
+    const txs = await db.transactions.toArray();
+    for (const tx of txs) {
+      const desc = `${tx.description || ''} ${tx.merchantOrRecipient || ''}`.toLowerCase();
+      // 1. Delete known sample/test/pre-baseline duplicate rows
+      const isSampleOrTest =
+        Boolean(tx.isSampleData) ||
+        desc.includes('inv-882194') ||
+        desc.includes('imtiaz super market') ||
+        desc.includes('4821 was used') ||
+        desc.includes('dewa dubai') ||
+        desc.includes('365 point 87');
+      if (isSampleOrTest) {
+        await db.transactions.delete(tx.id);
+        continue;
+      }
+
+      // 2. Fix 110 AED Nayab Handi swipe (route from ENDB Share Cashback Points -> Emirates NBD Share Visa Credit Card)
+      if (
+        Math.abs(Number(tx.amount || 0) - 110) < 0.01 &&
+        tx.currency === 'AED' &&
+        (tx.sourceAccountId === 'endb-share-cashback-aed' || desc.includes('emiratesnbd') || desc.includes('nayab handi'))
+      ) {
+        await db.transactions.update(tx.id, {
+          date: '2026-12-01',
+          type: 'CREDIT_CARD_SWIPE',
+          category: 'Food & Dining',
+          merchantOrRecipient: 'Nayab Handi',
+          sourceAccountId: 'endb-share-card-aed',
+          description: 'Dining at Nayab Handi (ENBD Share Visa *3151)'
+        });
+        continue;
+      }
+
+      // 3. Fix 10 AED Switch Cashback CC payment (route destination from Amazon -> Switch Cashback)
+      if (
+        Math.abs(Number(tx.amount || 0) - 10) < 0.01 &&
+        tx.currency === 'AED' &&
+        tx.type === 'CREDIT_CARD_PAYMENT' &&
+        tx.destinationAccountId === 'e-islamic-amazon-aed'
+      ) {
+        await db.transactions.update(tx.id, {
+          date: '2026-12-02',
+          destinationAccountId: 'e-islamic-aed',
+          merchantOrRecipient: 'Pay Emirates Islamic Switch Cashback'
+        });
+        continue;
+      }
+
+      // 4. Normalize Dec 1 Khums 200,000 PKR payment date & sourceAccountId
+      if (
+        Math.abs(Number(tx.amount || 0) - 200000) < 1 &&
+        tx.currency === 'PKR' &&
+        (Boolean(tx.isKhumsPayment) || (tx.category || '').toLowerCase() === 'khums')
+      ) {
+        await db.transactions.update(tx.id, {
+          date: tx.date && tx.date < '2026-12-01' ? '2026-12-01' : tx.date,
+          sourceAccountId: 'mashriq-rs-pkr',
+          isKhumsPayment: true
+        });
+      }
+    }
+
+    // Re-anchor Nov 30 initialBalance on affected accounts so recalculateAllAccountBalances()
+    // yields exact verified balances from the cleaned Dec 1-2 transactions
+    const cleanedTxs = await db.transactions.toArray();
+    const has110OnShare = cleanedTxs.some(t => t.sourceAccountId === 'endb-share-card-aed' && Math.abs(Number(t.amount) - 110) < 0.01);
+    const has10OnSwitch = cleanedTxs.some(t => t.destinationAccountId === 'e-islamic-aed' && Math.abs(Number(t.amount) - 10) < 0.01);
+    const has76OnAmazon = cleanedTxs.some(t => t.destinationAccountId === 'e-islamic-amazon-aed' && Math.abs(Number(t.amount) - 76.83) < 0.01);
+
+    if (await db.accounts.get('adcb-aed')) {
+      await db.accounts.update('adcb-aed', { initialBalance: 32260.72, updatedAt: nowIso });
+    }
+    if (await db.accounts.get('mashriq-rs-pkr')) {
+      await db.accounts.update('mashriq-rs-pkr', { initialBalance: 470875.0, updatedAt: nowIso });
+    }
+    if (await db.accounts.get('al-habib-pkr')) {
+      await db.accounts.update('al-habib-pkr', { initialBalance: 210977.96, updatedAt: nowIso });
+    }
+    if (await db.accounts.get('endb-share-cashback-aed')) {
+      await db.accounts.update('endb-share-cashback-aed', { initialBalance: 8292.16, updatedAt: nowIso });
+    }
+    if (await db.accounts.get('endb-share-card-aed')) {
+      await db.accounts.update('endb-share-card-aed', { initialBalance: has110OnShare ? -8292.16 : -8182.16, updatedAt: nowIso });
+    }
+    if (await db.accounts.get('e-islamic-aed')) {
+      await db.accounts.update('e-islamic-aed', { initialBalance: has10OnSwitch ? 6.0 : -4.0, updatedAt: nowIso });
+    }
+    if (await db.accounts.get('e-islamic-amazon-aed')) {
+      await db.accounts.update('e-islamic-amazon-aed', { initialBalance: has76OnAmazon ? 76.83 : 0.0, updatedAt: nowIso });
+    }
+
+    await recalculateAllAccountBalances();
+
+    // Sync 2026 Khums paid total from actual Dec 1-2 Khums transactions
+    const totalKhumsPaid = cleanedTxs
+      .filter(t => Boolean(t.isKhumsPayment) || (t.category || '').toLowerCase() === 'khums')
+      .reduce((s, t) => s + Number(t.convertedAmountPKR || t.amount || 0), 0);
+    const snap2026 = await db.khums_snapshots.get(2026);
+    if (snap2026 && totalKhumsPaid > 0) {
+      await db.khums_snapshots.put({
+        ...snap2026,
+        khumsPaidPKR: Math.round(totalKhumsPaid * 100) / 100
+      });
+    }
+
+    await db.app_settings.put({ key: DEC_2026_LEDGER_CLEANUP_KEY, value: nowIso });
   }
 
   // Initialize blocked OTP counter & settings
