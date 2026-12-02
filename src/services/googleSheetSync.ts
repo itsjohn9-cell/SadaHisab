@@ -19,7 +19,7 @@ import {
   requestGSheetsToken,
   syncTabsViaSheetsRestApi
 } from './googleDriveSync';
-import { getLocalYearMonth, compareTransactionsDateTimeDesc } from '../utils/formatters';
+import { getLocalISODate, getLocalYearMonth, compareTransactionsDateTimeDesc } from '../utils/formatters';
 
 export const DEFAULT_SHEET_ID = '1UybhQ6dyrudvKTqgGF7yXy2Y8m6XILTNRJus5r-leUQ';
 const LEGACY_SHEET_ID = '1Bh1hquZWW1DiM-exX4cjl5o3JzJbUw4e2J_YoEpmRS4';
@@ -1175,9 +1175,12 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
       continue;
     }
 
-    // Clean date
+    // Clean date (Apps Script serializes Sheet Date cells as UTC ISO timestamps like 2026-11-30T20:00:00.000Z for Dec 1 +04:00)
     let date = rawDateStr;
-    if (date.includes('T')) date = date.split('T')[0];
+    if (date.includes('T')) {
+      const parsedDt = new Date(date);
+      date = !isNaN(parsedDt.getTime()) ? getLocalISODate(parsedDt) : date.split('T')[0];
+    }
 
     // Clean amount
     const rawAmtVal = colMap.amount !== -1 && row[colMap.amount] !== undefined ? row[colMap.amount] : 0;
@@ -1213,7 +1216,16 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
     const subCategory = colMap.subCategory !== -1 && row[colMap.subCategory] ? String(row[colMap.subCategory]).trim() : '';
     const subBeneficiary = colMap.subBeneficiary !== -1 && row[colMap.subBeneficiary] ? String(row[colMap.subBeneficiary]).trim() : '';
     const merchant = colMap.merchant !== -1 && row[colMap.merchant] ? String(row[colMap.merchant]).trim() : (subBeneficiary || category);
-    const billingMonth = colMap.billingMonth !== -1 && row[colMap.billingMonth] ? String(row[colMap.billingMonth]).trim() : date.substring(0, 7);
+    const rawBilling = colMap.billingMonth !== -1 && row[colMap.billingMonth] ? String(row[colMap.billingMonth]).trim() : '';
+    let billingMonth = date.substring(0, 7);
+    if (rawBilling) {
+      if (rawBilling.includes('T')) {
+        const parsedBm = new Date(rawBilling);
+        billingMonth = !isNaN(parsedBm.getTime()) ? getLocalISODate(parsedBm).slice(0, 7) : rawBilling.slice(0, 7);
+      } else {
+        billingMonth = rawBilling;
+      }
+    }
     const paymentChannel = colMap.channel !== -1 && row[colMap.channel] ? String(row[colMap.channel]).trim() : 'Direct Bank Transfer';
     const phone = colMap.phone !== -1 && row[colMap.phone] ? String(row[colMap.phone]).trim() : '';
     const notes = colMap.notes !== -1 && row[colMap.notes] ? String(row[colMap.notes]).trim() : '';

@@ -51,6 +51,7 @@ export const KHUMS_2026_SHARES_UPDATE_KEY = 'khums_2026_shares_1700k_2026_12_02_
 export const DEC_2026_LEDGER_CLEANUP_KEY = 'dec_2026_ledger_cleanup_v1';
 export const DEC_2026_NAYAB_HANDI_SLIP_KEY = 'dec_2026_nayab_handi_slip_v1';
 export const DEDUPE_KHUMS_200K_DEC_2026_KEY = 'dedupe_khums_200k_dec_2026_v1';
+export const FIX_SHEET_UTC_DATE_SHIFT_2026_12_V1 = 'fix_sheet_utc_date_shift_2026_12_v1';
 export const PUBLIC_ONBOARDING_COMPLETED_KEY = 'v2_onboarding_completed';
 
 export interface AppSetting {
@@ -1124,6 +1125,45 @@ export async function initializeDatabase(): Promise<{ needsOnboarding: boolean }
     }
 
     await db.app_settings.put({ key: DEDUPE_KHUMS_200K_DEC_2026_KEY, value: nowIso });
+  }
+
+  const utcShiftFixed = await db.app_settings.get(FIX_SHEET_UTC_DATE_SHIFT_2026_12_V1);
+  if (!utcShiftFixed) {
+    const nowIso = new Date().toISOString();
+    const allTxs = await db.transactions.toArray();
+    let changed = false;
+    for (const tx of allTxs) {
+      const patch: Partial<Transaction> = {};
+      if (tx.billingMonth && tx.billingMonth.includes('T')) {
+        const d = new Date(tx.billingMonth);
+        if (!isNaN(d.getTime())) {
+          patch.billingMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        }
+      }
+      if (tx.date === '2026-11-30') {
+        const isDec1Rent = tx.currency === 'AED' && Math.abs(Number(tx.amount) - 10000) < 0.01;
+        const isDec1Nayab = tx.currency === 'AED' && Math.abs(Number(tx.amount) - 110) < 0.01;
+        const isDec1Khums = tx.currency === 'PKR' && Math.abs(Number(tx.amount) - 200000) < 1 && (tx.isKhumsPayment || (tx.category || '').toLowerCase() === 'khums');
+        if (isDec1Rent || isDec1Nayab || isDec1Khums) {
+          patch.date = '2026-12-01';
+          if (isDec1Rent) {
+            patch.convertedAmountPKR = 752500;
+            patch.fxRateUsed = 75.25;
+          } else if (isDec1Nayab) {
+            patch.convertedAmountPKR = 8277.5;
+            patch.fxRateUsed = 75.25;
+          }
+        }
+      }
+      if (Object.keys(patch).length > 0) {
+        await db.transactions.update(tx.id, patch);
+        changed = true;
+      }
+    }
+    if (changed) {
+      await recalculateAllAccountBalances();
+    }
+    await db.app_settings.put({ key: FIX_SHEET_UTC_DATE_SHIFT_2026_12_V1, value: nowIso });
   }
 
   // Initialize blocked OTP counter & settings
