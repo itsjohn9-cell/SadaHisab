@@ -463,9 +463,17 @@ export const AdvancedReportsView: React.FC = () => {
           <div className="h-64 w-full">
             {monthlyBreakdown.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={monthlyBreakdown}>
-                  <XAxis dataKey="month" tick={{ fontSize: 11 }} />
-                  <YAxis tick={{ fontSize: 11 }} />
+                <BarChart data={monthlyBreakdown} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                  <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#64748B' }} axisLine={false} tickLine={false} />
+                  <YAxis
+                    width={44}
+                    tick={{ fontSize: 11, fill: '#64748B' }}
+                    axisLine={false}
+                    tickLine={false}
+                    tickFormatter={(v: number) =>
+                      v >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : v >= 1_000 ? `${Math.round(v / 1_000)}k` : String(v)
+                    }
+                  />
                   <Tooltip
                     formatter={(val: number) =>
                       baseCurrency === 'AED'
@@ -474,8 +482,8 @@ export const AdvancedReportsView: React.FC = () => {
                     }
                   />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
-                  <Bar dataKey="income" name="Inflow" fill="#0d9488" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="expense" name="Outflow" fill="#f43f5e" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="income" name="Inflow" fill="#0d9488" radius={[6, 6, 0, 0]} maxBarSize={44} />
+                  <Bar dataKey="expense" name="Outflow" fill="#f43f5e" radius={[6, 6, 0, 0]} maxBarSize={44} />
                 </BarChart>
               </ResponsiveContainer>
             ) : (
@@ -492,32 +500,54 @@ export const AdvancedReportsView: React.FC = () => {
             <PieChartIcon className="w-4 h-4 text-teal-600" />
             Outflow Breakdown by Category
           </h3>
-          <div className="h-64 w-full">
+          <div className="w-full space-y-3">
             {pieData.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={pieData}
-                    cx="50%"
-                    cy="50%"
-                    outerRadius={80}
-                    dataKey="value"
-                    label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
-                    labelLine={false}
-                  >
-                    {pieData.map((_, index) => (
-                      <Cell key={`cell-${index}`} fill={pieColors[index % pieColors.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    formatter={(val: number) =>
-                      baseCurrency === 'AED' ? `AED ${val.toLocaleString()}` : `₨ ${val.toLocaleString()}`
-                    }
-                  />
-                </PieChart>
-              </ResponsiveContainer>
+              <>
+                <div className="h-48 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={pieData}
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={46}
+                        outerRadius={76}
+                        paddingAngle={2}
+                        dataKey="value"
+                      >
+                        {pieData.map((_, index) => (
+                          <Cell key={`cell-${index}`} fill={pieColors[index % pieColors.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        formatter={(val: number) =>
+                          baseCurrency === 'AED' ? `AED ${val.toLocaleString()}` : `₨ ${val.toLocaleString()}`
+                        }
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+                <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs pt-1">
+                  {pieData.map((entry, index) => {
+                    const totalPie = pieData.reduce((s, d) => s + d.value, 0);
+                    const pct = totalPie > 0 ? ((entry.value / totalPie) * 100).toFixed(1) : '0.0';
+                    return (
+                      <div key={entry.name} className="flex items-center justify-between gap-1.5 min-w-0">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: pieColors[index % pieColors.length] }}
+                          />
+                          <span className="truncate text-slate-700 font-medium">{entry.name}</span>
+                        </div>
+                        <span className="font-mono font-bold text-slate-900 shrink-0">{pct}%</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
             ) : (
-              <div className="h-full flex items-center justify-center text-xs text-slate-400">
+              <div className="h-64 flex items-center justify-center text-xs text-slate-400">
                 No expenses logged in this period.
               </div>
             )}
@@ -537,7 +567,38 @@ export const AdvancedReportsView: React.FC = () => {
           </span>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Card List (zero horizontal scroll) */}
+        <div className="sm:hidden divide-y divide-slate-100">
+          {Object.entries(categoryTotals)
+            .sort((a, b) => b[1] - a[1])
+            .map(([category, amountPKR]) => {
+              const pct = totalOutflowPKR > 0 ? (amountPKR / totalOutflowPKR) * 100 : 0;
+              return (
+                <div key={category} className="p-3.5 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-900 truncate">{category}</span>
+                    <span className="text-xs font-mono font-bold text-slate-900 shrink-0">
+                      ₨ {amountPKR.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                    <div className="flex items-center gap-2 flex-1 min-w-0">
+                      <div className="w-20 bg-slate-100 rounded-full h-1.5 shrink-0">
+                        <div className="bg-teal-600 h-1.5 rounded-full" style={{ width: `${Math.min(100, pct)}%` }} />
+                      </div>
+                      <span className="font-semibold text-slate-700">{pct.toFixed(1)}%</span>
+                    </div>
+                    <span className="font-mono shrink-0">
+                      AED {(amountPKR * pkrToAedRate).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+        </div>
+
+        {/* Desktop Table */}
+        <div className="hidden sm:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 text-slate-500 uppercase font-semibold border-b border-slate-200">
               <tr>
