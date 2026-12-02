@@ -16,31 +16,29 @@ export const SadaLogo: React.FC<SadaLogoProps> = ({ size = 36, className = '' })
     aria-label="Sada Hisab Logo"
   >
     <defs>
-      <linearGradient id="sadaGradBg" x1="4" y1="4" x2="44" y2="44" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#10B981" />
-        <stop offset="55%" stopColor="#0D9488" />
-        <stop offset="100%" stopColor="#06B6D4" />
+      <linearGradient id="sadaObsidianBg" x1="2" y1="2" x2="46" y2="46" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#0F172A" />
+        <stop offset="55%" stopColor="#064E3B" />
+        <stop offset="100%" stopColor="#047857" />
       </linearGradient>
-      <linearGradient id="sadaGradInner" x1="12" y1="12" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+      <linearGradient id="sadaPrismGrad" x1="12" y1="12" x2="36" y2="36" gradientUnits="userSpaceOnUse">
         <stop offset="0%" stopColor="#FFFFFF" />
-        <stop offset="100%" stopColor="#A7F3D0" />
+        <stop offset="100%" stopColor="#6EE7B7" />
       </linearGradient>
     </defs>
-    <rect x="2" y="2" width="44" height="44" rx="14" fill="url(#sadaGradBg)" />
-    <rect x="4" y="4" width="40" height="40" rx="12" fill="#020617" fillOpacity="0.22" />
-    {/* Geometric stylized 'S' + upward ledger pulse */}
+    <rect x="2" y="2" width="44" height="44" rx="14" fill="url(#sadaObsidianBg)" />
+    <rect x="2.75" y="2.75" width="42.5" height="42.5" rx="13.25" stroke="#34D399" strokeOpacity="0.35" strokeWidth="1.5" />
+    {/* Modern Geometric Ledger & Balance Monogram (No dollar sign) */}
+    <rect x="13" y="25" width="5.5" height="10" rx="2.75" fill="#6EE7B7" fillOpacity="0.85" />
+    <rect x="21.25" y="18" width="5.5" height="17" rx="2.75" fill="url(#sadaPrismGrad)" />
+    <rect x="29.5" y="12.5" width="5.5" height="22.5" rx="2.75" fill="#FFFFFF" />
     <path
-      d="M31.5 16.5C31.5 13.8 28.6 12 24 12C19.4 12 16.5 14.1 16.5 17C16.5 20.1 19.8 21.4 24.2 22.4C28.8 23.4 32 24.8 32 28.4C32 31.8 28.7 34 23.8 34C19.1 34 16 32.1 15.8 29"
-      stroke="url(#sadaGradInner)"
-      strokeWidth="3.4"
+      d="M12.5 19.5L21 13.5L26 16.5L35 10.5"
+      stroke="#34D399"
+      strokeWidth="2.4"
       strokeLinecap="round"
+      strokeLinejoin="round"
     />
-    <path
-      d="M24 9V12M24 34V37"
-      stroke="#A7F3D0"
-      strokeWidth="2.6"
-      strokeLinecap="round"
-    />
-    <circle cx="35.5" cy="12.5" r="2.5" fill="#67E8F9" />
+    <circle cx="35" cy="10.5" r="2.2" fill="#A7F3D0" />
   </svg>
 );

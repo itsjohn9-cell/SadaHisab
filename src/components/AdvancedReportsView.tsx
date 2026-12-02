@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { db } from '../db/db';
-import { Transaction, Account } from '../types';
+import { Transaction, Account, FXRate } from '../types';
+import { getSyncFXRate } from '../services/fxService';
+import { getActiveKhumsYear } from '../services/khumsEngine';
 import { DonationAnalyticsCard } from './DonationAnalyticsCard';
 import * as XLSX from 'xlsx';
 import {
@@ -35,25 +37,29 @@ import {
 export const AdvancedReportsView: React.FC = () => {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [fxRates, setFxRates] = useState<FXRate[]>([]);
   const [periodType, setPeriodType] = useState<'THIS_MONTH' | 'LAST_3M' | 'KHUMS_YEAR' | 'CALENDAR_YEAR' | 'ALL_TIME' | 'CUSTOM'>('KHUMS_YEAR');
   const [selectedAccountId, setSelectedAccountId] = useState<string>('ALL');
   const [baseCurrency, setBaseCurrency] = useState<'PKR' | 'AED'>('PKR');
   
-  // Custom Date range state
-  const currentYear = new Date().getFullYear();
-  const [startDate, setStartDate] = useState<string>(`${currentYear - 1}-12-01`);
-  const [endDate, setEndDate] = useState<string>(`${currentYear}-11-30`);
+  // Active Khums Year (Dec 1 -> Nov 30; after Nov 30, rolls to currentYear-12-01 .. currentYear+1-11-30)
+  const activeKhumsYear = getActiveKhumsYear();
+  const [startDate, setStartDate] = useState<string>(`${activeKhumsYear - 1}-12-01`);
+  const [endDate, setEndDate] = useState<string>(`${activeKhumsYear}-11-30`);
 
-  const pkrToAedRate = 1 / 76.5; // conversion factor
+  const aedToPkrRate = useMemo(() => getSyncFXRate('AED', fxRates) || 75.25, [fxRates]);
+  const pkrToAedRate = 1 / aedToPkrRate;
 
   useEffect(() => {
     const load = async () => {
-      const [txs, accs] = await Promise.all([
+      const [txs, accs, rates] = await Promise.all([
         db.transactions.toArray(),
         db.accounts.toArray(),
+        db.fx_rates.toArray(),
       ]);
       setTransactions(txs);
       setAccounts(accs);
+      setFxRates(rates);
     };
     load();
   }, []);
@@ -73,8 +79,9 @@ export const AdvancedReportsView: React.FC = () => {
       setStartDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`);
       setEndDate(now.toISOString().split('T')[0]);
     } else if (type === 'KHUMS_YEAR') {
-      setStartDate(`${yr - 1}-12-01`);
-      setEndDate(`${yr}-11-30`);
+      const ky = getActiveKhumsYear();
+      setStartDate(`${ky - 1}-12-01`);
+      setEndDate(`${ky}-11-30`);
     } else if (type === 'CALENDAR_YEAR') {
       setStartDate(`${yr}-01-01`);
       setEndDate(`${yr}-12-31`);
@@ -110,7 +117,7 @@ export const AdvancedReportsView: React.FC = () => {
     const monthMap: Record<string, { month: string; income: number; expense: number }> = {};
 
     for (const t of periodTxs) {
-      const amountPKR = t.convertedAmountPKR || (t.currency === 'AED' ? t.amount * 76.5 : t.currency === 'USD' ? t.amount * 280 : t.amount);
+      const amountPKR = t.convertedAmountPKR || Number(t.amount || 0) * (getSyncFXRate(t.currency, fxRates) || 1);
       const mStr = t.date ? t.date.substring(0, 7) : 'Unknown';
 
       if (!monthMap[mStr]) {
