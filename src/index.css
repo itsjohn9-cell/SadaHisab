@@ -17,21 +17,21 @@
 }
 
 /* ADCB-Inspired Banking Light Theme Surface Mapping */
-html.light [class*="bg-slate-950"]:not(.fixed.inset-0):not(.keep-dark):not(.keep-dark *) {
+html.light :is([class^="bg-slate-950"], [class*=" bg-slate-950"]):not(.fixed.inset-0):not(.keep-dark):not(.keep-dark *) {
   background-color: #F6F8FB !important;
 }
-html.light .fixed.inset-0[class*="bg-slate-950"] {
+html.light .fixed.inset-0:is([class^="bg-slate-950"], [class*=" bg-slate-950"]) {
   background-color: rgba(15, 23, 42, 0.45) !important;
 }
-html.light [class*="bg-slate-900"]:not(.keep-dark):not(.keep-dark *) {
+html.light :is([class^="bg-slate-900"], [class*=" bg-slate-900"]):not(.keep-dark):not(.keep-dark *) {
   background-color: #FFFFFF !important;
   box-shadow: 0 2px 12px -2px rgba(15, 23, 42, 0.05), 0 1px 3px 0 rgba(15, 23, 42, 0.03);
 }
-html.light [class*="bg-slate-800"]:not(.keep-dark):not(.keep-dark *) {
+html.light :is([class^="bg-slate-800"], [class*=" bg-slate-800"]):not(.keep-dark):not(.keep-dark *) {
   background-color: #F1F5F9 !important;
 }
-html.light [class*="border-slate-800"]:not(.keep-dark):not(.keep-dark *),
-html.light [class*="border-slate-700"]:not(.keep-dark):not(.keep-dark *) {
+html.light :is([class^="border-slate-800"], [class*=" border-slate-800"]):not(.keep-dark):not(.keep-dark *),
+html.light :is([class^="border-slate-700"], [class*=" border-slate-700"]):not(.keep-dark):not(.keep-dark *) {
   border-color: #EAEFF5 !important;
 }
 html.light [class*="divide-slate-800"] > :not([hidden]) ~ :not([hidden]),

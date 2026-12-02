@@ -1237,6 +1237,7 @@ export async function commitRosterBatch(
     const tx: Transaction = {
       id: `roster-tx-${item.id}-${monthStr}-${Date.now()}`,
       date: txDate,
+      transactionTime: `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`,
       type: item.category.toLowerCase().includes('income') ? 'INCOME' : 'EXPENSE',
       amount: item.adjustedAmount,
       currency: item.currency,
