@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { db } from '../db/db';
 import { Transaction, Account, FXRate } from '../types';
 import { getSyncFXRate } from '../services/fxService';
-import { compareTransactionsDateTimeDesc } from '../utils/formatters';
+import { compareTransactionsDateTimeDesc, getLocalISODate } from '../utils/formatters';
 import { getActiveKhumsYear } from '../services/khumsEngine';
 import { DonationAnalyticsCard } from './DonationAnalyticsCard';
 import * as XLSX from 'xlsx';
@@ -78,7 +78,7 @@ export const AdvancedReportsView: React.FC = () => {
     } else if (type === 'LAST_3M') {
       const d = new Date(yr, now.getMonth() - 2, 1);
       setStartDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`);
-      setEndDate(now.toISOString().split('T')[0]);
+      setEndDate(getLocalISODate(now));
     } else if (type === 'KHUMS_YEAR') {
       const ky = getActiveKhumsYear();
       setStartDate(`${ky - 1}-12-01`);

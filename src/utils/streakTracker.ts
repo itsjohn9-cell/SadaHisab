@@ -1,3 +1,4 @@
+import { getLocalISODate } from './formatters';
 /**
  * Sada Hisaab — Expense Logging Streak & Habit Tracker
  * 
@@ -36,7 +37,7 @@ export function calculateLoggingStreak(transactions: Transaction[]): StreakInfo 
   }
 
   const today = new Date();
-  const formatYMD = (date: Date) => date.toISOString().slice(0, 10);
+  const formatYMD = (date: Date) => getLocalISODate(date);
 
   const todayStr = formatYMD(today);
   const loggedToday = uniqueDates.has(todayStr);

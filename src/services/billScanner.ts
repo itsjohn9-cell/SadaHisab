@@ -370,7 +370,7 @@ export function parseStatementTextToRows(rawText: string, defaultAccountId = 'ad
       let fullDate = getLocalISODate();
       try {
         const d = Date.parse(rawDate);
-        if (!isNaN(d)) fullDate = new Date(d).toISOString().split('T')[0];
+        if (!isNaN(d)) fullDate = getLocalISODate(new Date(d));
       } catch {}
 
       rows.push({

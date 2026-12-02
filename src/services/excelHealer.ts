@@ -1,3 +1,4 @@
+import { getLocalISODate } from '../utils/formatters';
 import { db, recalculateAllAccountBalances } from '../db/db';
 import { 
   Transaction, 
@@ -177,21 +178,21 @@ export function parseExcelDate(rawDate: any, fallbackDate?: string): { date: str
   }
 
   if (rawDate instanceof Date && !isNaN(rawDate.getTime())) {
-    return { date: rawDate.toISOString().split('T')[0], isInferred: false };
+    return { date: getLocalISODate(rawDate), isInferred: false };
   }
 
   if (typeof rawDate === 'number') {
     const excelEpoch = new Date(1899, 11, 30);
     const dateObj = new Date(excelEpoch.getTime() + rawDate * 86400000);
     if (!isNaN(dateObj.getTime())) {
-      return { date: dateObj.toISOString().split('T')[0], isInferred: false };
+      return { date: getLocalISODate(dateObj), isInferred: false };
     }
   }
 
   const str = String(rawDate).trim();
   const parsed = new Date(str);
   if (!isNaN(parsed.getTime())) {
-    return { date: parsed.toISOString().split('T')[0], isInferred: false };
+    return { date: getLocalISODate(parsed), isInferred: false };
   }
 
   return { date: fallbackDate || '2025-11-01', isInferred: true };

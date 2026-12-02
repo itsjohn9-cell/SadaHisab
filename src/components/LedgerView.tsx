@@ -331,7 +331,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `SadaHisab-Transactions-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `SadaHisab-Transactions-${getLocalISODate()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -343,7 +343,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Transactions');
-    XLSX.writeFile(wb, `SadaHisab-Transactions-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.writeFile(wb, `SadaHisab-Transactions-${getLocalISODate()}.xlsx`);
   };
 
   const needsReviewCount = useMemo(
@@ -652,9 +652,9 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
               type="button"
               onClick={() => {
                 const now = new Date();
-                const weekAgo = new Date(now.getTime() - 7 * 86400000).toISOString().slice(0, 10);
+                const weekAgo = getLocalISODate(new Date(now.getTime() - 7 * 86400000));
                 setDateFrom(weekAgo);
-                setDateTo(now.toISOString().slice(0, 10));
+                setDateTo(getLocalISODate(now));
               }}
               className="px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 hover:border-slate-600 text-[11px] text-slate-300"
             >
