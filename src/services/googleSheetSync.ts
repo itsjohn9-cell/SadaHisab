@@ -19,7 +19,7 @@ import {
   requestGSheetsToken,
   syncTabsViaSheetsRestApi
 } from './googleDriveSync';
-import { getLocalYearMonth } from '../utils/formatters';
+import { getLocalYearMonth, compareTransactionsDateTimeDesc } from '../utils/formatters';
 
 export const DEFAULT_SHEET_ID = '1UybhQ6dyrudvKTqgGF7yXy2Y8m6XILTNRJus5r-leUQ';
 const LEGACY_SHEET_ID = '1Bh1hquZWW1DiM-exX4cjl5o3JzJbUw4e2J_YoEpmRS4';
@@ -1769,7 +1769,7 @@ async function buildSnapshotPayloads() {
   const accMap = new Map<string, string>();
   for (const a of accounts) accMap.set(a.id, `${a.name} (${a.currency})`);
 
-  const sorted = [...transactions].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const sorted = [...transactions].sort(compareTransactionsDateTimeDesc);
   const rows = sorted.map(tx => buildSheetRowForTransaction(tx, accMap));
 
   const accountRows: any[][] = [

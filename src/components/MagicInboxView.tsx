@@ -35,7 +35,7 @@ import { applyKhumsPaymentToSnapshot } from '../services/khumsEngine';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
 import { convertBetweenCurrencies, convertToPKR, getSupportedEntryCurrencies } from '../services/fxService';
-import { formatCurrency, formatDatePretty, getLocalISODate } from '../utils/formatters';
+import { formatCurrency, formatDatePretty, getLocalISODate, getLocalTimeHHMM, compareTransactionsDateTimeDesc } from '../utils/formatters';
 import {
   ShieldCheck,
   ShieldAlert,
@@ -480,6 +480,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
     const newTx: Transaction = {
       id: `sms-tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       date: item.date,
+      transactionTime: item.transactionTime || getLocalTimeHHMM(),
       type: item.direction,
       amount: item.amount,
       currency: item.currency,
@@ -556,6 +557,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
       const newTx: Transaction = {
         id: `sms-bulk-${Date.now()}-${i}`,
         date: item.date,
+        transactionTime: item.transactionTime || getLocalTimeHHMM(),
         type: item.direction,
         amount: item.amount,
         currency: item.currency,
@@ -916,7 +918,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {stagedItems.map(item => {
+            {[...stagedItems].sort(compareTransactionsDateTimeDesc).map(item => {
               const matchedGroup = getMatchingCoordinator(item);
               const isEditing = Boolean(editingIds[item.id]) || item.amount <= 0;
               const accountName =
@@ -1079,7 +1081,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-3 gap-2">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         <div>
                           <label className="text-[10px] text-slate-400 block mb-1">Amount</label>
                           <input
@@ -1113,6 +1115,15 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                             type="date"
                             value={item.date}
                             onChange={e => handleUpdateField(item.id, { date: e.target.value })}
+                            className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-slate-400 block mb-1">Time</label>
+                          <input
+                            type="time"
+                            value={item.transactionTime || ''}
+                            onChange={e => handleUpdateField(item.id, { transactionTime: e.target.value })}
                             className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white font-mono"
                           />
                         </div>

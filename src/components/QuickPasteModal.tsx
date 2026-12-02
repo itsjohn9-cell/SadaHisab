@@ -24,7 +24,7 @@ import { applyKhumsPaymentToSnapshot } from '../services/khumsEngine';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
 import { convertBetweenCurrencies, convertToPKR, getSupportedEntryCurrencies } from '../services/fxService';
-import { formatCurrency, getLocalISODate } from '../utils/formatters';
+import { formatCurrency, getLocalISODate, getLocalTimeHHMM } from '../utils/formatters';
 import {
   ShieldAlert,
   X,
@@ -293,6 +293,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
       const tx: Transaction = {
         id: `quick-sms-${Date.now()}`,
         date: parsed.date,
+        transactionTime: parsed.transactionTime || getLocalTimeHHMM(),
         type: parsed.direction,
         amount: parsed.amount,
         currency: parsed.currency,
@@ -564,6 +565,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                     const tx: Transaction = {
                       id: `quick-multi-${Date.now()}-${i}`,
                       date: item.date || getLocalISODate(),
+                      transactionTime: item.transactionTime || getLocalTimeHHMM(),
                       type: item.direction,
                       amount: item.amount,
                       currency: item.currency,
