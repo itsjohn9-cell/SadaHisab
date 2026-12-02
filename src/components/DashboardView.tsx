@@ -521,24 +521,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             href={getGoogleSheetConfig().sheetUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-teal-950/70 hover:bg-teal-900/70 text-teal-200 border border-teal-700/60 rounded-xl text-xs font-bold transition"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/90 dark:border-slate-800 rounded-full text-xs font-semibold shadow-sm dark:shadow-none transition"
           >
-            <FileSpreadsheet className="h-3.5 w-3.5 text-teal-400" />
+            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
             <span>Google Sheet</span>
-            <ExternalLink className="h-3 w-3" />
+            <ExternalLink className="h-3 w-3 opacity-60" />
           </a>
           <button
             type="button"
             onClick={() => setIsManagementCenterOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-purple-950/70 hover:bg-purple-900/70 text-purple-200 border border-purple-700/60 rounded-xl text-xs font-bold transition"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/90 dark:border-slate-800 rounded-full text-xs font-semibold shadow-sm dark:shadow-none transition"
           >
-            <FolderTree className="h-3.5 w-3.5" />
+            <FolderTree className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
             <span>Manage Center</span>
           </button>
           <button
             type="button"
             onClick={onOpenPlusMenu}
-            className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition"
+            className="inline-flex items-center gap-1 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-full text-xs font-semibold shadow-sm transition"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>Add Amount</span>
@@ -594,27 +594,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
           {/* Pending Khums Reminder Banner (stays until Remaining reaches 0) */}
       {metrics.pendingKhumsSnapshot && metrics.khumsRemainingPKR > 0 && (
-        <div className="bg-gradient-to-r from-purple-950/70 via-slate-900 to-slate-900 border border-purple-600/50 rounded-2xl p-4 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="bg-white dark:bg-slate-900/95 border border-purple-200/90 dark:border-purple-800/50 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start space-x-3">
-            <div className="p-2 rounded-xl bg-purple-500/20 text-purple-300 border border-purple-500/30 shrink-0">
-              <AlertCircle className="h-5 w-5" />
+            <div className="h-9 w-9 rounded-xl bg-purple-50 dark:bg-purple-500/15 text-purple-600 dark:text-purple-300 flex items-center justify-center shrink-0">
+              <Scale className="h-4 w-4" />
             </div>
             <div>
-              <div className="text-xs font-bold uppercase tracking-wider text-purple-300">
-                Khums {metrics.pendingKhumsSnapshot.year} Pending Reminder
+              <div className="text-[11px] font-bold uppercase tracking-wider text-purple-700 dark:text-purple-300">
+                Khums {metrics.pendingKhumsSnapshot.year} Due
               </div>
-              <div className="text-sm text-white font-semibold mt-0.5">
-                Remaining Due:{' '}
-                <span className="font-mono font-extrabold text-purple-300">
+              <div className="text-sm text-slate-900 dark:text-white font-semibold mt-0.5 flex flex-wrap items-baseline gap-x-2">
+                <span className="font-mono font-extrabold text-purple-700 dark:text-purple-300 tabular-nums">
                   {formatCurrencyMasked(toDisplay(metrics.khumsRemainingPKR), primaryCurrency, isPrivacyMasked)}
                 </span>
                 {primaryCurrency !== 'PKR' && (
-                  <span className="text-xs text-slate-400 font-mono ml-2">
+                  <span className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
                     ({formatCurrencyMasked(metrics.khumsRemainingPKR, 'PKR', isPrivacyMasked)})
                   </span>
                 )}
               </div>
-              <div className="text-[11px] text-slate-400 mt-0.5 font-mono">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-mono tabular-nums">
                 Paid {formatCurrencyMasked(toDisplay(metrics.khumsPaidPKR), primaryCurrency, isPrivacyMasked)} of{' '}
                 {formatCurrencyMasked(toDisplay(metrics.khumsPayablePKR), primaryCurrency, isPrivacyMasked)}
               </div>
@@ -623,13 +622,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="flex items-center space-x-2 shrink-0">
             <button
               onClick={onOpenPayKhums}
-              className="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-bold shadow-md transition"
+              className="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-full text-xs font-semibold shadow-sm transition"
             >
-              Pay Khums Now
+              Pay Khums
             </button>
             <button
               onClick={() => onNavigateTab('khums')}
-              className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold transition"
+              className="px-3.5 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-full text-xs font-semibold transition"
             >
               Details
             </button>
@@ -637,17 +636,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       )}
 
-      {/* v2.1 ADCB-Grade Hero Balance Card + 4-Column Quick Action Dock */}
-      <div className="keep-dark rounded-3xl bg-gradient-to-br from-[#064E3B] via-[#0B3B3C] to-[#0F172A] dark:from-emerald-950/95 dark:via-slate-900 dark:to-cyan-950/90 border border-emerald-500/30 p-5 sm:p-6 shadow-xl shadow-emerald-950/15 dark:shadow-2xl space-y-5 relative overflow-hidden">
-        <div className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-emerald-400/10 blur-2xl" />
+      {/* Modern Fintech Hero Balance Card + Clean Quick Action Bar */}
+      <div className="keep-dark rounded-3xl bg-slate-950 border border-slate-800/90 p-5 sm:p-7 shadow-xl space-y-6 relative overflow-hidden">
+        <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-emerald-500/15 blur-3xl" />
+        <div className="pointer-events-none absolute -left-16 -bottom-16 h-48 w-48 rounded-full bg-cyan-500/10 blur-3xl" />
         <div className="flex flex-wrap items-start justify-between gap-3 relative">
           <div>
-            <div className="inline-flex items-center bg-black/25 backdrop-blur-sm p-0.5 rounded-xl border border-white/15 text-[11px] font-bold mb-2">
+            <div className="inline-flex items-center bg-white/10 backdrop-blur-sm p-1 rounded-full border border-white/10 text-[11px] font-semibold mb-3">
               <button
                 type="button"
                 onClick={() => setHeroMode('LIQUID')}
-                className={`px-3 py-1 rounded-lg transition ${
-                  heroMode === 'LIQUID' ? 'bg-emerald-500 text-white shadow-sm' : 'text-emerald-100/70 hover:text-white'
+                className={`px-3.5 py-1 rounded-full transition ${
+                  heroMode === 'LIQUID' ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-300 hover:text-white'
                 }`}
               >
                 Liquid Cash
@@ -655,52 +655,52 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => setHeroMode('TOTAL')}
-                className={`px-3 py-1 rounded-lg transition ${
-                  heroMode === 'TOTAL' ? 'bg-cyan-500 text-white shadow-sm' : 'text-emerald-100/70 hover:text-white'
+                className={`px-3.5 py-1 rounded-full transition ${
+                  heroMode === 'TOTAL' ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-300 hover:text-white'
                 }`}
               >
                 Net Total
               </button>
             </div>
-            <div className="text-3xl sm:text-4xl font-extrabold text-white font-mono tracking-tight">
+            <div className="text-3xl sm:text-4xl font-extrabold text-white font-mono tracking-tight tabular-nums">
               {formatCurrencyMasked(
                 toDisplay(heroMode === 'LIQUID' ? metrics.spendableCashPKR : metrics.totalNetWorthPKR),
                 primaryCurrency,
                 isPrivacyMasked
               )}
             </div>
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-mono">
-              <span className="px-2.5 py-0.5 rounded-full bg-emerald-400/20 text-emerald-100 border border-emerald-300/30">
+            <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] font-mono tabular-nums">
+              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
                 +{formatCurrencyMasked(toDisplay(metrics.monthlyIncomePKR), primaryCurrency, isPrivacyMasked)} in
               </span>
-              <span className="px-2.5 py-0.5 rounded-full bg-rose-400/20 text-rose-100 border border-rose-300/30">
+              <span className="px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/25">
                 -{formatCurrencyMasked(toDisplay(metrics.monthlySpentPKR), primaryCurrency, isPrivacyMasked)} out
               </span>
-              <span className="text-emerald-100/70">this month</span>
+              <span className="text-slate-400 font-sans">this month</span>
             </div>
           </div>
 
           <button
             type="button"
             onClick={onTogglePrivacyMask}
-            className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white transition backdrop-blur-sm"
+            className="inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-semibold text-slate-200 transition backdrop-blur-sm"
           >
-            {isPrivacyMasked ? <Eye className="h-3.5 w-3.5 text-amber-300" /> : <EyeOff className="h-3.5 w-3.5 text-emerald-100" />}
+            {isPrivacyMasked ? <Eye className="h-3.5 w-3.5 text-amber-300" /> : <EyeOff className="h-3.5 w-3.5 text-slate-300" />}
             <span>{isPrivacyMasked ? 'Reveal' : 'Hide'}</span>
           </button>
         </div>
 
-        {/* 4-Column Banking Action Dock */}
-        <div className="grid grid-cols-4 gap-2 pt-3 border-t border-white/15 relative">
+        {/* Clean 4-Column Quick Action Bar */}
+        <div className="grid grid-cols-4 gap-2 pt-4 border-t border-white/10 relative">
           <button
             type="button"
             onClick={onOpenPlusMenu}
-            className="flex flex-col items-center justify-center py-2.5 px-1 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/15 transition group backdrop-blur-sm"
+            className="flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl hover:bg-white/5 transition group"
           >
-            <div className="h-9 w-9 rounded-xl bg-emerald-400/25 text-emerald-100 flex items-center justify-center group-hover:scale-105 transition">
-              <Plus className="h-4 w-4" />
+            <div className="h-11 w-11 rounded-2xl bg-emerald-500/20 text-emerald-300 border border-emerald-400/20 flex items-center justify-center group-hover:scale-105 group-hover:bg-emerald-500/30 transition">
+              <Plus className="h-5 w-5" />
             </div>
-            <span className="text-[11px] font-semibold text-white mt-1.5">Log / Add</span>
+            <span className="text-[11px] font-medium text-slate-200 mt-1.5">Log / Add</span>
           </button>
 
           <button
@@ -709,34 +709,34 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               setTransferInit({ mode: 'TRANSFER' });
               setIsTransferModalOpen(true);
             }}
-            className="flex flex-col items-center justify-center py-2.5 px-1 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/15 transition group backdrop-blur-sm"
+            className="flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl hover:bg-white/5 transition group"
           >
-            <div className="h-9 w-9 rounded-xl bg-indigo-400/25 text-indigo-100 flex items-center justify-center group-hover:scale-105 transition">
-              <ArrowLeftRight className="h-4 w-4" />
+            <div className="h-11 w-11 rounded-2xl bg-indigo-500/20 text-indigo-300 border border-indigo-400/20 flex items-center justify-center group-hover:scale-105 group-hover:bg-indigo-500/30 transition">
+              <ArrowLeftRight className="h-5 w-5" />
             </div>
-            <span className="text-[11px] font-semibold text-white mt-1.5">Transfer</span>
+            <span className="text-[11px] font-medium text-slate-200 mt-1.5">Transfer</span>
           </button>
 
           <button
             type="button"
             onClick={() => (onOpenSmartCapture ? onOpenSmartCapture() : onOpenPlusMenu())}
-            className="flex flex-col items-center justify-center py-2.5 px-1 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/15 transition group backdrop-blur-sm"
+            className="flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl hover:bg-white/5 transition group"
           >
-            <div className="h-9 w-9 rounded-xl bg-cyan-400/25 text-cyan-100 flex items-center justify-center group-hover:scale-105 transition">
-              <Sparkles className="h-4 w-4" />
+            <div className="h-11 w-11 rounded-2xl bg-cyan-500/20 text-cyan-300 border border-cyan-400/20 flex items-center justify-center group-hover:scale-105 group-hover:bg-cyan-500/30 transition">
+              <Sparkles className="h-5 w-5" />
             </div>
-            <span className="text-[11px] font-semibold text-white mt-1.5">Smart Scan</span>
+            <span className="text-[11px] font-medium text-slate-200 mt-1.5">Smart Scan</span>
           </button>
 
           <button
             type="button"
             onClick={onOpenPayKhums}
-            className="flex flex-col items-center justify-center py-2.5 px-1 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/15 transition group backdrop-blur-sm"
+            className="flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl hover:bg-white/5 transition group"
           >
-            <div className="h-9 w-9 rounded-xl bg-purple-400/25 text-purple-100 flex items-center justify-center group-hover:scale-105 transition">
-              <Scale className="h-4 w-4" />
+            <div className="h-11 w-11 rounded-2xl bg-purple-500/20 text-purple-300 border border-purple-400/20 flex items-center justify-center group-hover:scale-105 group-hover:bg-purple-500/30 transition">
+              <Scale className="h-5 w-5" />
             </div>
-            <span className="text-[11px] font-semibold text-white mt-1.5">Khums</span>
+            <span className="text-[11px] font-medium text-slate-200 mt-1.5">Khums</span>
           </button>
         </div>
       </div>
@@ -841,38 +841,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <div
                     key={acc.id}
                     onClick={() => setAuditAccountId(acc.id)}
-                    className={`keep-dark sada-carousel-item w-60 rounded-2xl p-4 border cursor-pointer transition hover:scale-[1.01] shadow-md ${
+                    className={`keep-dark sada-carousel-item w-64 rounded-2xl p-4 border cursor-pointer transition hover:-translate-y-0.5 shadow-sm ${
                       isCard
-                        ? 'bg-gradient-to-br from-[#7F1D1D] via-[#450A0A] to-[#0F172A] border-rose-500/35'
-                        : 'bg-gradient-to-br from-[#065F46] via-[#064E3B] to-[#0F172A] border-emerald-500/35'
+                        ? 'bg-gradient-to-br from-slate-900 via-slate-900 to-rose-950/60 border-rose-500/25'
+                        : 'bg-gradient-to-br from-slate-900 via-slate-900 to-slate-950 border-slate-800'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-black/30 text-white/90 border border-white/15">
-                        {isCard ? 'CARD' : acc.type.replace('_', ' ')}
+                      <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white/10 text-slate-200">
+                        <span className={`h-1.5 w-1.5 rounded-full ${isCard ? 'bg-rose-400' : 'bg-emerald-400'}`} />
+                        <span>{isCard ? 'Card' : acc.type.replace('_', ' ')}</span>
                       </span>
-                      {/* Minimal Metallic EMV Chip */}
-                      <div className="flex items-center space-x-1.5">
-                        <span className="inline-block w-5 h-3.5 rounded-[3px] bg-gradient-to-br from-amber-200 to-amber-500/80 border border-amber-100/40 opacity-90" />
-                        <span className="text-[10px] font-mono font-bold text-white/80">
-                          {linked?.last4 ? `•••• ${linked.last4}` : acc.currency}
-                        </span>
-                      </div>
+                      <span className="text-[10px] font-mono font-semibold text-slate-400">
+                        {linked?.last4 ? `•••• ${linked.last4}` : acc.currency}
+                      </span>
                     </div>
-                    <div className="mt-3 text-xs font-semibold text-white/90 truncate">{acc.name}</div>
-                    <div className="mt-1 text-lg font-extrabold font-mono text-white tracking-tight">
+                    <div className="mt-3 text-xs font-semibold text-slate-200 truncate">{acc.name}</div>
+                    <div className="mt-1 text-lg font-extrabold font-mono text-white tracking-tight tabular-nums">
                       {formatCurrencyMasked(acc.currentBalance || 0, acc.currency, isPrivacyMasked)}
                     </div>
-                    <div className="mt-2.5 pt-2 border-t border-white/15 flex items-center justify-between text-[10px] text-white/70">
-                      <span>Tap to Audit</span>
+                    <div className="mt-3 pt-2.5 border-t border-white/10 flex items-center justify-between text-[11px] text-slate-400">
+                      <span>Audit &rarr;</span>
                       <span
                         onClick={e => {
                           e.stopPropagation();
                           onQuickAccountEdit(acc.id);
                         }}
-                        className="text-emerald-200 font-bold hover:underline"
+                        className="text-emerald-300 font-semibold hover:underline"
                       >
-                        + Edit
+                        Edit
                       </span>
                     </div>
                   </div>
