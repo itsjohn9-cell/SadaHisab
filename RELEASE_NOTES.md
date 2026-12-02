@@ -1,4 +1,4 @@
-v2.4.0 (1-Click Google OAuth Sheets, Speed Optimization & Full E2E):
-- Added direct Google Sheets REST API support (create & sync Transactions, Accounts_Live, Monthly_Summary via Google OAuth without needing Apps Script copy-paste).
-- Split vendor chunks (React, Recharts, XLSX, Lucide, Dexie) and lazy-loaded secondary tabs (Bills & Ledger, Khums, More Settings, Inbox, Reminders, Healer) for faster cold startup on mobile.
-- Expanded Playwright E2E regression suite covering Light Mode contrast, Theme switcher, Transfer modal, Account Detail Sheet, CSV Statement downloads, and Reports.
+v2.5.0 (ADCB Google Sheet Overhaul + Live Budgets & Charts):
+- Upgraded Google Sheet Sync & Apps Script UI to ADCB Pearl-Emerald design (pearl canvas, hidden dashboard gridlines, deep emerald headers, zebra rows, conditional colored Type pills on the ledger, and 2 embedded native Google Charts for Category Spending & Monthly Cashflow).
+- Expanded Push All & Organize snapshot to include Budgets_Live plus PKR & AED equivalents on Accounts_Live and Monthly_Summary.
+- Fixed Apps Script reorderTabs/insertSheet bounds handling and isolated E2E tests from live Google Sheets.

@@ -7,7 +7,8 @@
 import { db, recalculateAllAccountBalances } from '../db/db';
 import { Transaction, Account, Sponsorship, LoanRecord, KhumsSnapshot, Currency, TransactionType } from '../types';
 import { checkExactDuplicate, checkFuzzyDuplicate } from './deduplicationEngine';
-import { convertToPKR } from './fxService';
+import { convertToPKR, convertCurrencySync, getSyncFXRate } from './fxService';
+import { loadCategoryBudgets } from './categoryService';
 import {
   createSadaHisabGoogleSheet,
   getCachedSheetsAccessToken,
@@ -154,7 +155,16 @@ function modernizeAndBeautifyEntireWorkbook() {
   // Step 11: Connect dynamic dropdown data validation and auto-filters
   setupDropdownsAndFilters();
 
-  SpreadsheetApp.getUi().alert('🎉 Overhaul Complete! Cluttered tabs removed, modern executive lookout applied across all 7 tabs, and dropdowns active!');
+  try {
+    SpreadsheetApp.getUi().alert('🎉 Overhaul Complete! Cluttered tabs removed, modern executive lookout applied across all 7 tabs, and dropdowns active!');
+  } catch (e) {}
+}
+
+/**
+ * Helper to resolve the primary ledger tab consistently across Summary, Dropdowns, doGet & doPost
+ */
+function getLedgerSheet(ss) {
+  return ss.getSheetByName('Transactions') || ss.getSheetByName('Expense') || ss.getSheets()[0];
 }
 
 /**
@@ -172,123 +182,116 @@ function purgeLegacyClutterSheets(ss) {
   var sheets = ss.getSheets();
   for (var j = 0; j < sheets.length; j++) {
     var name = sheets[j].getName();
-    if ((name.includes("_backup_") || name.includes("Copy of") || name.includes("Sheet1")) && ss.getSheets().length > 1) {
+    if ((name.indexOf("_backup_") !== -1 || name.indexOf("Copy of") !== -1 || name.indexOf("Sheet1") !== -1) && ss.getSheets().length > 1) {
       try { ss.deleteSheet(sheets[j]); } catch(e) {}
     }
   }
 }
 
 /**
- * Tab 1: Overview & Guide
+ * Tab 1: Overview & Quick Start (ADCB Pearl-Emerald Fintech Layout)
  */
 function buildModernOverviewTab(ss) {
   var sh = ss.getSheetByName('Overview');
-  if (!sh) sh = ss.insertSheet('Overview', 0);
+  if (!sh) sh = ss.insertSheet('Overview');
   sh.clear();
+  try {
+    sh.setHiddenGridlines(true);
+  } catch (e) {}
 
   var content = [
-    ["🌟 SADA HISAB - EXECUTIVE FINANCIAL LEDGER & KHUMS MANAGEMENT", "", "", ""],
-    ["Modern Single Source of Truth • Multi-Currency Ledger • Islamic Purification & Student Sponsorships", "", "", ""],
+    ["SADA HISAB • PERSONAL BANKING & WEALTH HUB", "", "", ""],
+    ["Pearl Banking Edition • Live Multi-Currency Sync (AED • PKR • USD) • Charts & Budgets", "", "", ""],
     ["", "", "", ""],
-    ["🧭 1. HOW THIS SPREADSHEET WORKS (THE 30-SECOND GUIDE)", "", "", ""],
-    ["This spreadsheet is your central financial hub. It records all daily expenses, summarizes liquid bank balances, manages recurring student welfare sponsorships, monitors interest-free loans (Qard-e-Hasana), and calculates annual Khums.", "", "", ""],
-    ["All totals and breakdowns on the Summary tab update dynamically as you add or edit rows in the Expense tab.", "", "", ""],
+    ["WORKBOOK ARCHITECTURE", "", "", ""],
+    ["Tab Name", "What It Shows", "Data Source", "Sync Mode"],
+    ["Summary", "Executive Banking Dashboard, KPI Cards, Live Account Matrix & Embedded Charts.", "Live Formulas + App Snapshot", "Auto-Calculated"],
+    ["Transactions / Expense", "17-column color-coded Ledger with conditional Income / Expense / Transfer pills.", "App 2-Way Live Sync", "Real-Time + Filter"],
+    ["Accounts_Live", "Live multi-currency balances across banks, cash, cards & wallets (PKR & AED).", "Sada Hisab App Snapshot", "Auto-Synced"],
+    ["Monthly_Summary", "Monthly Inflow, Outflow, Net Savings & Savings Rate % (PKR & AED).", "Sada Hisab App Snapshot", "Auto-Synced"],
+    ["Budgets_Live", "Monthly Category Budgets vs Actual Spend, Remaining & Alert Status.", "Sada Hisab App Snapshot", "Auto-Synced"],
+    ["Sponsorships", "Recurring Student & Welfare Monthly Stipends Roster.", "Monthly Commitments", "Editable Roster"],
+    ["Loans", "Qard-e-Hasana (Interest-Free Loans) Receivables Tracker.", "Active Receivables", "Formula Automated"],
+    ["Khums", "Annual Islamic Wealth Purification Audit & 20% Surplus Breakdown.", "Annual Cycle", "Formula Automated"],
+    ["DropdownLists", "Master lists driving dropdown menus & auto-add on edit.", "Ledger Validation", "Dynamic Auto-Add"],
     ["", "", "", ""],
-    ["📑 2. TAB DIRECTORY & WHAT GOES WHERE", "", "", ""],
-    ["Tab Name", "Purpose & Contents", "Action / When to Use", "Automation & Formulas"],
-    ["Overview", "This guide! Complete directory, rules, instructions & color legend.", "Reference anytime you have a question on formatting or workflows.", "Manual Reference Guide"],
-    ["Summary", "Executive Dashboard: Top KPI Cards, Bank Liquidity Matrix & Category Spending.", "Check financial health, net worth, and update actual bank balances.", "Formula Automated (=SUMIF, =SUM)"],
-    ["Expense", "Daily Expense & Outflows Ledger (Cleaned & Deduplicated historical records).", "Log every daily payment, bill, student fee, or expense in the next empty row.", "Dropdown Enabled & Auto-Filters"],
-    ["Sponsorships", "Recurring Welfare & Student Stipends Roster (School fees, van, students).", "Reference monthly commitments and update coordinator contact details.", "Active Roster Reference"],
-    ["Loans", "Qard-e-Hasana (Interest-Free Loans) Receivables & Payables.", "Track loans extended to relatives/friends, expected repayments, and status.", "Formula Automated (=SUM)"],
-    ["Khums", "Annual Sharia Wealth Purification (Nov 30 Valuation & 20% Sahm Distribution).", "Annual audit snapshot to determine deductible expenses and surplus Khums due.", "Formula Automated (=20% Surplus)"],
-    ["DropdownLists", "Master reference lists for Categories, Accounts, Currencies, Students, and Channels.", "Populates the dropdown arrows in the Expense tab. Auto-updated via onEdit.", "System Dropdown Repository"],
-    ["", "", "", ""],
-    ["✍️ 3. STEP-BY-STEP: HOW TO LOG AN EXPENSE", "", "", ""],
-    ["Step", "Column to Fill", "What to Put", "Helpful Tip"],
-    ["Step 1", "Date (Col A)", "Transaction Date (e.g. 2025-01-15)", "Enter in YYYY-MM-DD format"],
-    ["Step 2", "Billing Month (Col B)", "Target Billing Month (e.g. 2025-01)", "Defaults to current month; useful for prepayments"],
-    ["Step 3", "Category (Col C)", "Select from Dropdown (e.g. Donation, School, Grocery)", "Click the dropdown arrow or type freely"],
-    ["Step 4", "Sub-Beneficiary (Col E)", "Sponsored Student Name if applicable (e.g. Bais Ali, Saiqa)", "Only needed for student sponsorships / charity"],
-    ["Step 5", "Spent At / Merchant (Col F)", "Vendor / Recipient Description (e.g. StromFiber, Odeez, MWT)", "Free-form description of merchant or recipient"],
-    ["Step 6", "Amount (Col G)", "Pure numeric amount paid (e.g. 3500, 12525.50)", "Do NOT type currency symbols here (e.g. 3500, not Rs 3500)"],
-    ["Step 7", "Currency (Col H)", "Select Currency: PKR, AED, USD, or GBP", "Defaults to PKR. Select AED for Dubai expenses"],
-    ["Step 8", "Account (Col J)", "Paying Account: Al Habib - Rs, Nayapay, ADCB - AED, etc.", "Select the bank account or wallet where money came from"],
-    ["Step 9", "Payment Channel (Col K)", "Payment Method: Direct Bank Transfer, Easypaisa, Cash, etc.", "Helps reconcile bank statement vs cash in hand"],
-    ["Step 10", "Multiplier Note (Col M)", "Optional note if payment covered multiple months (e.g. 4500*2)", "Preserved for audit history"],
-    ["", "", "", ""],
-    ["🎨 4. VISUAL COLOR CODES & LEGEND", "", "", ""],
-    ["Color Tone", "Hex Code", "Where Used", "Meaning"],
-    ["Midnight Navy", "#0f172a", "Row 3 Headers & Tab Titles", "Protected Table Headers (Do not overwrite)"],
-    ["Emerald Green", "#10b981", "Totals, KPI Cards & Active Status", "Positive net balances, confirmed payments, active status"],
-    ["Sky Blue", "#0284c7", "PKR Equivalent & Category Breakdown", "Auto-converted PKR amounts and metrics"],
-    ["Amber Gold", "#d97706", "Foreign Currencies & Advance Multipliers", "AED/USD foreign currency transactions or multi-month advances"],
-    ["Rose Red", "#e11d48", "Liabilities, Debts & Khums Due", "Amounts owed, Khums liabilities, or pending loans"],
-    ["Slate Gray", "#64748b", "Formulas & Auto-Calculated Cells", "Auto-computed cells—do not type manually over these"],
-    ["", "", "", ""],
-    ["⚡ 5. SPECIAL SMART AUTOMATIONS", "", "", ""],
-    ["Feature", "How It Works", "Why It Helps You", ""],
-    ["Dynamic Auto-Add", "Typing a new Category or Student in 'Expense' automatically appends it to 'DropdownLists'.", "You never get a 'Value not in list' error; your dropdown grows intelligently.", ""],
-    ["Auto-Filters Active", "Row 3 in 'Expense' has active filter dropdowns.", "Quickly filter by Category = 'School' or Account = 'Al Habib' in 1 click.", ""],
-    ["Row 3 Freeze", "Header rows 1 to 3 are frozen across the ledger.", "When scrolling down 600+ rows, your headers and totals stay visible.", ""],
-    ["2-Way Live Sync", "Connected to the Sada Hisab Mobile & Web App via Google Apps Script.", "Transactions logged in the mobile app sync directly into this sheet in real-time.", ""]
+    ["BADGE & COLOR SYSTEM", "", "", ""],
+    ["Badge Color", "Applies To", "Meaning", "Action"],
+    ["Emerald (#DCFCE7)", "INCOME / ON TRACK", "Inflows, positive savings, or category under budget.", "Healthy"],
+    ["Cyan (#ECFEFF)", "TRANSFER / CARD PAY", "Internal multi-currency move or credit card payment.", "Neutral"],
+    ["Rose (#FFE4E6)", "EXPENSE / OVER BUDGET", "Outflows, credit card swipes, or category >=100% budget.", "Review"],
+    ["Amber (#FEF3C7)", "NEAR LIMIT", "Category spending at 80%–99% of monthly budget.", "Monitor"]
   ];
 
   sh.getRange(1, 1, content.length, 4).setValues(content);
+  sh.setColumnWidth(1, 190);
+  sh.setColumnWidth(2, 420);
+  sh.setColumnWidth(3, 210);
+  sh.setColumnWidth(4, 150);
 
-  sh.setColumnWidth(1, 140);
-  sh.setColumnWidth(2, 280);
-  sh.setColumnWidth(3, 420);
-  sh.setColumnWidth(4, 260);
+  sh.getRange(1, 1, content.length, 4).setBackground("#F6F8FB").setFontColor("#0F172A").setVerticalAlignment("middle");
+  sh.getRange("A1:D1").setFontSize(14).setFontWeight("bold").setBackground("#064E3B").setFontColor("#FFFFFF");
+  sh.setRowHeight(1, 38);
+  sh.getRange("A2:D2").setFontSize(10).setFontStyle("italic").setBackground("#0B3B3C").setFontColor("#A7F3D0");
+  sh.setRowHeight(2, 26);
 
-  sh.getRange("A1:D1").setFontSize(14).setFontWeight("bold").setBackground("#0f172a").setFontColor("#38bdf8");
-  sh.getRange("A2:D2").setFontSize(10).setFontStyle("italic").setBackground("#1e293b").setFontColor("#94a3b8");
-
-  var sectionRows = [4, 8, 18, 30, 38];
-  for (var s = 0; s < sectionRows.length; s++) {
-    sh.getRange(sectionRows[s], 1, 1, 4).setFontSize(11).setFontWeight("bold").setBackground("#0f172a").setFontColor("#f8fafc");
+  var secRows = [4, 16];
+  for (var s = 0; s < secRows.length; s++) {
+    sh.getRange(secRows[s], 1, 1, 4).setFontSize(10).setFontWeight("bold").setBackground("#065F46").setFontColor("#FFFFFF");
+    sh.setRowHeight(secRows[s], 28);
   }
-
-  var subHeaders = [9, 19, 31, 39];
-  for (var h = 0; h < subHeaders.length; h++) {
-    sh.getRange(subHeaders[h], 1, 1, 4).setFontWeight("bold").setBackground("#e2e8f0").setFontColor("#0f172a");
+  var hdrRows = [5, 17];
+  for (var h = 0; h < hdrRows.length; h++) {
+    sh.getRange(hdrRows[h], 1, 1, 4).setFontWeight("bold").setBackground("#E2E8F0").setFontColor("#0F172A");
+    sh.setRowHeight(hdrRows[h], 26);
   }
+  sh.getRange(6, 1, 9, 4).setBackground("#FFFFFF").setBorder(true, true, true, true, true, true, "#E2E8F0", SpreadsheetApp.BorderStyle.SOLID);
+  sh.getRange(18, 1, 4, 4).setBackground("#FFFFFF").setBorder(true, true, true, true, true, true, "#E2E8F0", SpreadsheetApp.BorderStyle.SOLID);
 }
 
 /**
- * Tab 2: Modern Executive Summary
+ * Tab 2: Modern Executive Banking Dashboard (Pearl White + Emerald + Embedded Charts)
  */
 function buildModernSummaryTab(ss) {
   var sh = ss.getSheetByName('Summary');
-  if (!sh) sh = ss.insertSheet('Summary', 1);
+  if (!sh) sh = ss.insertSheet('Summary');
   sh.clear();
+  try {
+    sh.clearConditionalFormatRules();
+    var oldCharts = sh.getCharts();
+    for (var ch = 0; ch < oldCharts.length; ch++) sh.removeChart(oldCharts[ch]);
+    sh.setHiddenGridlines(true);
+  } catch (e) {}
+
+  var ledgerSh = getLedgerSheet(ss);
+  var ledgerRef = "'" + (ledgerSh ? ledgerSh.getName() : 'Expense') + "'";
 
   var data = [
-    ["SADA HISAB - EXECUTIVE FINANCIAL DASHBOARD & LIQUIDITY MATRIX", "", "", "", "", "", ""],
-    ["Real-Time Financial Health, Liquid Reserves, and Automated Category Spend Distribution", "", "", "", "", "", ""],
+    ["SADA HISAB • BANKING OVERVIEW DASHBOARD", "", "", "", "", "", ""],
+    ["Live Net Liquidity, Cashflow & Category Analytics • Auto-synced with Sada Hisab App", "", "", "", "", "", ""],
     ["", "", "", "", "", "", ""],
-    ["CORE EXECUTIVE KPI METRICS", "", "", "", "", "", ""],
-    ["Metric", "Value (PKR)", "Formula", "Notes", "", "", ""],
-    ["Total Historical Outflows", "=SUM(Expense!I:I)", "=SUM(Expense!I:I)", "Sum of all verified PKR expenses across history", "", "", ""],
-    ["Total Transactions Recorded", "=COUNTA(Expense!A:A)-1", "=COUNTA(Expense!A:A)-1", "Total verified expense rows in ledger", "", "", ""],
-    ["Estimated Khums Liability (Nov 30)", "=Khums!B12", "=Khums!B12", "Annual 20% Islamic wealth purification obligation", "", "", ""],
-    ["Active Loans Receivables (Qard-e-Hasana)", "=SUM(Loans!D4:D10)", "=SUM(Loans!D4:D10)", "Asad Chachu marriage loan & recoverable funds", "", "", ""],
-    ["Monthly Student Sponsorship Commitments", "=SUM(Sponsorships!D4:D25)", "=SUM(Sponsorships!D4:D25)", "Monthly committed charity stipends and school fees", "", "", ""],
-    ["Custodial Amanat Cash (Wife)", 545000, "545000", "Held in trust, exempt from personal spend and Khums", "", "", ""],
+    ["EXECUTIVE KPI METRICS", "", "", "", "", "", ""],
+    ["Metric", "Value (PKR)", "AED Equivalent", "Notes", "", "", ""],
+    ["Total Inflows (All-Time)", '=SUMIF(' + ledgerRef + '!B:B,"INCOME",' + ledgerRef + '!M:M)', '=B6/76.5', "Total salary, deposits & income", "", "", ""],
+    ["Total Outflows (All-Time)", '=SUMIF(' + ledgerRef + '!B:B,"EXPENSE",' + ledgerRef + '!M:M)+SUMIF(' + ledgerRef + '!B:B,"CREDIT_CARD_SWIPE",' + ledgerRef + '!M:M)', '=B7/76.5', "Verified expenses & card swipes", "", "", ""],
+    ["Net Savings (All-Time)", '=B6-B7', '=B8/76.5', "Net surplus retained", "", "", ""],
+    ["Total Accounts Balance (Live)", '=IFERROR(SUM(Accounts_Live!E2:E100),0)', '=IFERROR(SUM(Accounts_Live!F2:F100),0)', "Sum across synced Accounts_Live", "", "", ""],
+    ["Estimated Khums Liability", "=IFERROR(Khums!B12,0)", "=B10/76.5", "20% Sharia wealth purification due", "", "", ""],
+    ["Active Loans & Monthly Sponsorships", "=IFERROR(Loans!D6,0)+IFERROR(SUM(Sponsorships!D4:D25),0)", "=B11/76.5", "Qard-e-Hasana + active student stipends", "", "", ""],
     ["", "", "", "", "", "", ""],
-    ["ACCOUNT BALANCES & LIQUIDITY MATRIX", "", "", "", "", "", ""],
-    ["Account Name", "Account Type", "Currency", "Actual Balance", "PKR Equivalent", "Custodial?", "Status"],
-    ["Al Habib - Rs", "Checking Account", "PKR", 1340713.81, 1340713.81, "NO", "ACTIVE"],
-    ["Nayapay", "Digital Wallet", "PKR", 15840.50, 15840.50, "NO", "ACTIVE"],
-    ["SCB (Standard Chartered)", "Checking Account", "PKR", 214500.00, 214500.00, "NO", "ACTIVE"],
-    ["Cash in Wallet", "Physical Cash", "PKR", 42000.00, 42000.00, "NO", "ACTIVE"],
-    ["ADCB - AED", "UAE Salary Account", "AED", 115200.00, 8732160.00, "NO", "ACTIVE"],
-    ["Wise - USD", "International Multi-Currency", "USD", 7416.60, 2061814.80, "NO", "ACTIVE"],
-    ["HBL", "Checking Account", "PKR", 63426.11, 63426.11, "NO", "ACTIVE"],
-    ["Wife Cash (Amanat)", "Held in Custody", "PKR", 545000.00, 545000.00, "YES", "KHUMS-EXEMPT"],
+    ["LIVE ACCOUNTS & LIQUIDITY MATRIX (SYNCED FROM ACCOUNTS_LIVE)", "", "", "", "", "", ""],
+    ["Account Name", "Type", "Currency", "Balance", "PKR Equiv", "AED Equiv", "Custodial"],
+    ['=IFERROR(Accounts_Live!A2,"Run Push All in App")', '=IFERROR(Accounts_Live!B2,"")', '=IFERROR(Accounts_Live!C2,"")', '=IFERROR(Accounts_Live!D2,"")', '=IFERROR(Accounts_Live!E2,"")', '=IFERROR(Accounts_Live!F2,"")', '=IFERROR(Accounts_Live!G2,"")'],
+    ['=IFERROR(Accounts_Live!A3,"")', '=IFERROR(Accounts_Live!B3,"")', '=IFERROR(Accounts_Live!C3,"")', '=IFERROR(Accounts_Live!D3,"")', '=IFERROR(Accounts_Live!E3,"")', '=IFERROR(Accounts_Live!F3,"")', '=IFERROR(Accounts_Live!G3,"")'],
+    ['=IFERROR(Accounts_Live!A4,"")', '=IFERROR(Accounts_Live!B4,"")', '=IFERROR(Accounts_Live!C4,"")', '=IFERROR(Accounts_Live!D4,"")', '=IFERROR(Accounts_Live!E4,"")', '=IFERROR(Accounts_Live!F4,"")', '=IFERROR(Accounts_Live!G4,"")'],
+    ['=IFERROR(Accounts_Live!A5,"")', '=IFERROR(Accounts_Live!B5,"")', '=IFERROR(Accounts_Live!C5,"")', '=IFERROR(Accounts_Live!D5,"")', '=IFERROR(Accounts_Live!E5,"")', '=IFERROR(Accounts_Live!F5,"")', '=IFERROR(Accounts_Live!G5,"")'],
+    ['=IFERROR(Accounts_Live!A6,"")', '=IFERROR(Accounts_Live!B6,"")', '=IFERROR(Accounts_Live!C6,"")', '=IFERROR(Accounts_Live!D6,"")', '=IFERROR(Accounts_Live!E6,"")', '=IFERROR(Accounts_Live!F6,"")', '=IFERROR(Accounts_Live!G6,"")'],
+    ['=IFERROR(Accounts_Live!A7,"")', '=IFERROR(Accounts_Live!B7,"")', '=IFERROR(Accounts_Live!C7,"")', '=IFERROR(Accounts_Live!D7,"")', '=IFERROR(Accounts_Live!E7,"")', '=IFERROR(Accounts_Live!F7,"")', '=IFERROR(Accounts_Live!G7,"")'],
+    ['=IFERROR(Accounts_Live!A8,"")', '=IFERROR(Accounts_Live!B8,"")', '=IFERROR(Accounts_Live!C8,"")', '=IFERROR(Accounts_Live!D8,"")', '=IFERROR(Accounts_Live!E8,"")', '=IFERROR(Accounts_Live!F8,"")', '=IFERROR(Accounts_Live!G8,"")'],
+    ['=IFERROR(Accounts_Live!A9,"")', '=IFERROR(Accounts_Live!B9,"")', '=IFERROR(Accounts_Live!C9,"")', '=IFERROR(Accounts_Live!D9,"")', '=IFERROR(Accounts_Live!E9,"")', '=IFERROR(Accounts_Live!F9,"")', '=IFERROR(Accounts_Live!G9,"")'],
     ["", "", "", "", "", "", ""],
-    ["CATEGORY EXPENSE BREAKDOWN (AUTO-CALCULATED)", "", "", "", "", "", ""],
-    ["Category", "Total Spent (PKR)", "Number of Entries", "% of Total Outflows", "", "", ""]
+    ["CATEGORY EXPENSE BREAKDOWN", "", "", "", "", "", ""],
+    ["Category", "Total Spent (PKR)", "Entries", "% of Outflows", "", "", ""]
   ];
 
   var categories = ["Grocery","Food & Dining","Bills & Utilities","Transport & Fuel","Household & Family","Education","Health & Medical","Rent & Housing","Donation & Welfare","Khums","Loans & Debt","Bank & Fees","Travel","Misc / Others"];
@@ -296,114 +299,171 @@ function buildModernSummaryTab(ss) {
     var rowNum = 26 + c;
     data.push([
       categories[c],
-      '=SUMIF(Transactions!C:C, "' + categories[c] + '", Transactions!M:M)',
-      '=COUNTIF(Transactions!C:C, "' + categories[c] + '")',
-      '=IF(B$6>0, B' + rowNum + '/B$6, 0)',
+      '=SUMIFS(' + ledgerRef + '!M:M,' + ledgerRef + '!C:C,"' + categories[c] + '",' + ledgerRef + '!B:B,"EXPENSE")+SUMIFS(' + ledgerRef + '!M:M,' + ledgerRef + '!C:C,"' + categories[c] + '",' + ledgerRef + '!B:B,"CREDIT_CARD_SWIPE")',
+      '=COUNTIF(' + ledgerRef + '!C:C, "' + categories[c] + '")',
+      '=IF(B$7>0, B' + rowNum + '/B$7, 0)',
       "", "", ""
     ]);
   }
 
   sh.getRange(1, 1, data.length, 7).setValues(data);
-  sh.setColumnWidth(1, 250);
-  sh.setColumnWidth(2, 170);
-  sh.setColumnWidth(3, 180);
-  sh.setColumnWidth(4, 320);
-  sh.setColumnWidth(5, 150);
-  sh.setColumnWidth(6, 120);
-  sh.setColumnWidth(7, 130);
+  sh.setColumnWidth(1, 240);
+  sh.setColumnWidth(2, 165);
+  sh.setColumnWidth(3, 145);
+  sh.setColumnWidth(4, 240);
+  sh.setColumnWidth(5, 145);
+  sh.setColumnWidth(6, 135);
+  sh.setColumnWidth(7, 110);
 
-  sh.getRange("A1:G1").setFontSize(13).setFontWeight("bold").setBackground("#0f172a").setFontColor("#38bdf8");
-  sh.getRange("A2:G2").setFontSize(9).setFontStyle("italic").setBackground("#1e293b").setFontColor("#94a3b8");
-  sh.getRange("A4:D4").setFontSize(10).setFontWeight("bold").setBackground("#0f172a").setFontColor("#ffffff");
-  sh.getRange("A5:D5").setFontWeight("bold").setBackground("#e2e8f0").setFontColor("#0f172a");
+  // Pearl Canvas Background + ADCB Emerald Headers
+  sh.getRange(1, 1, data.length, 7).setBackground("#F6F8FB").setFontColor("#0F172A").setVerticalAlignment("middle");
+  sh.getRange("A1:G1").setFontSize(14).setFontWeight("bold").setBackground("#064E3B").setFontColor("#FFFFFF");
+  sh.setRowHeight(1, 38);
+  sh.getRange("A2:G2").setFontSize(9).setFontStyle("italic").setBackground("#0B3B3C").setFontColor("#A7F3D0");
+  sh.setRowHeight(2, 24);
 
-  sh.getRange("A13:G13").setFontSize(10).setFontWeight("bold").setBackground("#0f172a").setFontColor("#ffffff");
-  sh.getRange("A14:G14").setFontWeight("bold").setBackground("#e2e8f0").setFontColor("#0f172a");
+  sh.getRange("A4:D4").setFontSize(10).setFontWeight("bold").setBackground("#065F46").setFontColor("#FFFFFF");
+  sh.getRange("A5:D5").setFontWeight("bold").setBackground("#E2E8F0").setFontColor("#0F172A");
+  sh.getRange("A6:D11").setBackground("#FFFFFF").setBorder(true, true, true, true, true, true, "#E2E8F0", SpreadsheetApp.BorderStyle.SOLID);
 
-  sh.getRange("A24:D24").setFontSize(10).setFontWeight("bold").setBackground("#0f172a").setFontColor("#ffffff");
-  sh.getRange("A25:D25").setFontWeight("bold").setBackground("#e2e8f0").setFontColor("#0f172a");
+  sh.getRange("A13:G13").setFontSize(10).setFontWeight("bold").setBackground("#065F46").setFontColor("#FFFFFF");
+  sh.getRange("A14:G14").setFontWeight("bold").setBackground("#E2E8F0").setFontColor("#0F172A");
+  sh.getRange("A15:G22").setBackground("#FFFFFF").setBorder(true, true, true, true, true, true, "#E2E8F0", SpreadsheetApp.BorderStyle.SOLID);
 
-  sh.getRange("B6:B11").setNumberFormat('#,##0.00').setFontWeight("bold");
-  sh.getRange("D15:E22").setNumberFormat('#,##0.00');
-  sh.getRange("B26:B38").setNumberFormat('#,##0.00');
-  sh.getRange("D26:D38").setNumberFormat('0.0%');
+  sh.getRange("A24:D24").setFontSize(10).setFontWeight("bold").setBackground("#065F46").setFontColor("#FFFFFF");
+  sh.getRange("A25:D25").setFontWeight("bold").setBackground("#E2E8F0").setFontColor("#0F172A");
+  sh.getRange("A26:D39").setBackground("#FFFFFF").setBorder(true, true, true, true, true, true, "#E2E8F0", SpreadsheetApp.BorderStyle.SOLID);
+
+  sh.getRange("B6:C11").setNumberFormat('#,##0.00').setFontWeight("bold");
+  sh.getRange("D15:F22").setNumberFormat('#,##0.00');
+  sh.getRange("B26:B39").setNumberFormat('#,##0.00');
+  sh.getRange("D26:D39").setNumberFormat('0.0%');
+
+  // Embedded Native Banking Charts on Columns I+
+  try {
+    var catChart = sh.newChart()
+      .setChartType(Charts.ChartType.PIE)
+      .addRange(sh.getRange("A25:B39"))
+      .setOption("title", "Spending Breakdown by Category (PKR)")
+      .setOption("pieHole", 0.45)
+      .setOption("backgroundColor", "#FFFFFF")
+      .setOption("colors", ["#059669", "#0D9488", "#0284C7", "#6366F1", "#D97706", "#E11D48", "#8B5CF6"])
+      .setPosition(4, 9, 0, 0)
+      .setOption("width", 460)
+      .setOption("height", 280)
+      .build();
+    sh.insertChart(catChart);
+
+    var moSheet = ss.getSheetByName("Monthly_Summary");
+    if (moSheet && moSheet.getLastRow() >= 2) {
+      var maxMoRows = Math.min(moSheet.getLastRow(), 13);
+      var cashChart = sh.newChart()
+        .setChartType(Charts.ChartType.COLUMN)
+        .addRange(moSheet.getRange(1, 1, maxMoRows, 3))
+        .setOption("title", "Monthly Inflow vs Outflow (PKR)")
+        .setOption("backgroundColor", "#FFFFFF")
+        .setOption("colors", ["#059669", "#E11D48"])
+        .setPosition(20, 9, 0, 0)
+        .setOption("width", 460)
+        .setOption("height", 280)
+        .build();
+      sh.insertChart(cashChart);
+    }
+  } catch (e) {}
 }
 
 /**
- * Tab 3: Modern Expense Ledger (Header on Row 1 for Flawless Native Filters)
+ * Applies ADCB Banking Styling + Conditional Formatting Pills onto the Ledger Sheet
+ */
+function styleLedgerSheet(sheet, lastRow) {
+  if (!sheet) return;
+  var rCount = Math.max(lastRow, sheet.getLastRow(), 1);
+  sheet.getRange(1, 1, 1, 17)
+    .setBackground('#064E3B')
+    .setFontColor('#FFFFFF')
+    .setFontWeight('bold')
+    .setFontSize(10);
+  sheet.setRowHeight(1, 36);
+  sheet.setFrozenRows(1);
+
+  if (rCount >= 2) {
+    sheet.getRange(2, 10, rCount - 1, 1).setNumberFormat('#,##0.00').setHorizontalAlignment('right');
+    sheet.getRange(2, 12, rCount - 1, 1).setNumberFormat('#,##0.00').setHorizontalAlignment('right');
+    sheet.getRange(2, 13, rCount - 1, 1).setNumberFormat('#,##0.00').setHorizontalAlignment('right');
+    sheet.getRange(2, 1, rCount - 1, 1).setHorizontalAlignment('center');
+    sheet.getRange(2, 11, rCount - 1, 1).setHorizontalAlignment('center');
+    sheet.getRange(2, 14, rCount - 1, 1).setHorizontalAlignment('center');
+    sheet.getRange(2, 15, rCount - 1, 1).setHorizontalAlignment('center');
+    sheet.setRowHeights(2, rCount - 1, 26);
+
+    try {
+      var bandings = sheet.getRange(2, 1, rCount - 1, 17).getBandings();
+      for (var b = 0; b < bandings.length; b++) bandings[b].remove();
+      sheet.getRange(2, 1, rCount - 1, 17)
+        .applyRowBanding(SpreadsheetApp.BandingTheme.LIGHT_GREY)
+        .setFirstRowColor("#FFFFFF")
+        .setSecondRowColor("#F8FAFC");
+    } catch (e) {}
+
+    // Conditional Color Pills for Type (Col B)
+    try {
+      var typeRange = sheet.getRange(2, 2, Math.max(rCount - 1, 100), 1);
+      var rules = [
+        SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo("INCOME").setBackground("#DCFCE7").setFontColor("#047857").setBold(true).setRanges([typeRange]).build(),
+        SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo("EXPENSE").setBackground("#FFE4E6").setFontColor("#BE123C").setBold(true).setRanges([typeRange]).build(),
+        SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo("CREDIT_CARD_SWIPE").setBackground("#FFE4E6").setFontColor("#BE123C").setBold(true).setRanges([typeRange]).build(),
+        SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo("TRANSFER").setBackground("#ECFEFF").setFontColor("#0E7490").setBold(true).setRanges([typeRange]).build(),
+        SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo("CREDIT_CARD_PAYMENT").setBackground("#ECFEFF").setFontColor("#0E7490").setBold(true).setRanges([typeRange]).build()
+      ];
+      sheet.setConditionalFormatRules(rules);
+    } catch (e) {}
+  }
+}
+
+/**
+ * Tab 3: Modern Expense Ledger (17-Column Schema, Filter-Safe Row 1 Header)
  */
 function modernizeExpenseLedger(ss) {
-  var sheet = ss.getSheetByName('Expense');
+  var sheet = getLedgerSheet(ss);
   if (!sheet) return;
+
+  try {
+    var existingFilter = sheet.getFilter();
+    if (existingFilter) existingFilter.remove();
+  } catch(e) {}
+
   var lastRow = sheet.getLastRow();
-  if (lastRow < 2) return;
+  if (lastRow < 1) lastRow = 1;
 
-  // If old title/banner rows exist on rows 1 and 2, remove them so true Header is on Row 1
-  var r1Val = String(sheet.getRange(1, 1).getValue() || '').trim().toLowerCase();
-  var r2Val = String(sheet.getRange(2, 1).getValue() || '').trim().toLowerCase();
-  var r3Val = String(sheet.getRange(3, 1).getValue() || '').trim().toLowerCase();
+  if (lastRow >= 2) {
+    var r1Val = String(sheet.getRange(1, 1).getValue() || '').trim().toLowerCase();
+    var r2Val = String(sheet.getRange(2, 1).getValue() || '').trim().toLowerCase();
+    var r3Val = lastRow >= 3 ? String(sheet.getRange(3, 1).getValue() || '').trim().toLowerCase() : '';
 
-  if (r3Val === 'date' && (r1Val.includes('ledger') || r1Val.includes('expense') || r2Val.includes('total'))) {
-    sheet.deleteRows(1, 2);
-    lastRow = sheet.getLastRow();
-  } else if (r2Val === 'date' && (r1Val.includes('ledger') || r1Val.includes('expense'))) {
-    sheet.deleteRow(1);
-    lastRow = sheet.getLastRow();
+    if (r3Val === 'date' && (r1Val.indexOf('ledger') !== -1 || r1Val.indexOf('expense') !== -1 || r2Val.indexOf('total') !== -1)) {
+      sheet.deleteRows(1, 2);
+      lastRow = sheet.getLastRow();
+    } else if (r2Val === 'date' && (r1Val.indexOf('ledger') !== -1 || r1Val.indexOf('expense') !== -1)) {
+      sheet.deleteRow(1);
+      lastRow = sheet.getLastRow();
+    }
   }
 
-  // Row 1 Header definition
   var headers = [
-    ["Date", "Billing Month", "Category", "Sub-Category", "Sub-Beneficiary (Student)", "Spent At / Merchant", "Amount", "Currency", "PKR Equivalent", "Account", "Payment Channel", "Phone", "Multiplier Note", "Notes"]
+    ["Date", "Type", "Category", "Sub-Category", "Paid To / Source", "Sub-Beneficiary", "Channel", "Source Account", "Destination Account", "Amount", "Currency", "Destination Amount", "PKR Equiv", "Billing Month", "Khums", "Notes", "Tx ID"]
   ];
-  sheet.getRange(1, 1, 1, 14).setValues(headers);
+  sheet.getRange(1, 1, 1, 17).setValues(headers);
 
-  // Set Optimal Column Widths
-  var colWidths = [115, 120, 145, 130, 220, 240, 125, 90, 135, 150, 160, 120, 180, 220];
+  var colWidths = [115, 160, 145, 140, 220, 180, 150, 180, 180, 125, 90, 140, 135, 120, 80, 240, 200];
   for (var c = 0; c < colWidths.length; c++) {
     sheet.setColumnWidth(c + 1, colWidths[c]);
   }
 
-  // Header Row 1 (Midnight Navy)
-  sheet.getRange(1, 1, 1, 14)
-    .setBackground('#0f172a')
-    .setFontColor('#ffffff')
-    .setFontWeight('bold')
-    .setFontSize(10);
-  sheet.setRowHeight(1, 34);
-
-  // Freeze Header Row 1
-  sheet.setFrozenRows(1);
-
-  // Reset filter directly on Row 1
-  try {
-    var oldFilter = sheet.getFilter();
-    if (oldFilter) oldFilter.remove();
-  } catch(e) {}
+  styleLedgerSheet(sheet, lastRow);
 
   try {
-    sheet.getRange(1, 1, Math.max(lastRow, 2), 14).createFilter();
+    sheet.getRange(1, 1, Math.max(lastRow, 2), 17).createFilter();
   } catch(e) {}
-
-  // Data Formatting on Rows 2 to lastRow
-  if (lastRow >= 2) {
-    sheet.getRange(2, 7, lastRow - 1, 1).setNumberFormat('#,##0.00').setHorizontalAlignment('right');
-    sheet.getRange(2, 9, lastRow - 1, 1).setNumberFormat('#,##0.00').setHorizontalAlignment('right');
-
-    sheet.getRange(2, 1, lastRow - 1, 1).setHorizontalAlignment('center');
-    sheet.getRange(2, 2, lastRow - 1, 1).setHorizontalAlignment('center');
-    sheet.getRange(2, 8, lastRow - 1, 1).setHorizontalAlignment('center');
-    sheet.getRange(2, 12, lastRow - 1, 1).setHorizontalAlignment('center');
-
-    sheet.setRowHeights(2, lastRow - 1, 25);
-
-    try {
-      var bandings = sheet.getRange(2, 1, lastRow - 1, 14).getBandings();
-      for (var b = 0; b < bandings.length; b++) {
-        bandings[b].remove();
-      }
-      sheet.getRange(2, 1, lastRow - 1, 14).applyRowBanding(SpreadsheetApp.BandingTheme.LIGHT_GREY);
-    } catch(e) {}
-  }
 }
 
 /**
@@ -411,8 +471,12 @@ function modernizeExpenseLedger(ss) {
  */
 function buildModernSponsorshipsTab(ss) {
   var sh = ss.getSheetByName('Sponsorships');
-  if (!sh) sh = ss.insertSheet('Sponsorships', 3);
+  if (!sh) sh = ss.insertSheet('Sponsorships');
   sh.clear();
+  try {
+    var oldBand = sh.getBandings();
+    for (var ob = 0; ob < oldBand.length; ob++) oldBand[ob].remove();
+  } catch (e) {}
 
   var data = [
     ["MONTHLY RECURRING SPONSORSHIPS & EDUCATION STIPENDS ROSTER", "", "", "", "", "", "", "", ""],
@@ -447,9 +511,9 @@ function buildModernSponsorshipsTab(ss) {
     sh.setColumnWidth(w + 1, widths[w]);
   }
 
-  sh.getRange("A1:I1").setFontSize(13).setFontWeight("bold").setBackground("#0f172a").setFontColor("#38bdf8");
-  sh.getRange("A2:I2").setFontSize(9).setFontStyle("italic").setBackground("#1e293b").setFontColor("#94a3b8");
-  sh.getRange("A3:I3").setFontSize(10).setFontWeight("bold").setBackground("#0f172a").setFontColor("#ffffff");
+  sh.getRange("A1:I1").setFontSize(13).setFontWeight("bold").setBackground("#064E3B").setFontColor("#FFFFFF");
+  sh.getRange("A2:I2").setFontSize(9).setFontStyle("italic").setBackground("#0B3B3C").setFontColor("#A7F3D0");
+  sh.getRange("A3:I3").setFontSize(10).setFontWeight("bold").setBackground("#065F46").setFontColor("#FFFFFF");
   sh.setRowHeight(3, 30);
 
   sh.getRange(4, 4, data.length - 3, 1).setNumberFormat('#,##0.00').setHorizontalAlignment('right');
@@ -457,7 +521,10 @@ function buildModernSponsorshipsTab(ss) {
   sh.getRange(4, 8, data.length - 3, 1).setHorizontalAlignment('center');
 
   try {
-    sh.getRange(4, 1, data.length - 3, 9).applyRowBanding(SpreadsheetApp.BandingTheme.LIGHT_GREY);
+    sh.getRange(4, 1, data.length - 3, 9)
+      .applyRowBanding(SpreadsheetApp.BandingTheme.LIGHT_GREY)
+      .setFirstRowColor("#FFFFFF")
+      .setSecondRowColor("#F8FAFC");
   } catch(e) {}
 }
 
@@ -466,7 +533,7 @@ function buildModernSponsorshipsTab(ss) {
  */
 function buildModernLoansTab(ss) {
   var sh = ss.getSheetByName('Loans');
-  if (!sh) sh = ss.insertSheet('Loans', 4);
+  if (!sh) sh = ss.insertSheet('Loans');
   sh.clear();
 
   var data = [
@@ -485,9 +552,9 @@ function buildModernLoansTab(ss) {
     sh.setColumnWidth(w + 1, widths[w]);
   }
 
-  sh.getRange("A1:H1").setFontSize(13).setFontWeight("bold").setBackground("#0f172a").setFontColor("#38bdf8");
-  sh.getRange("A2:H2").setFontSize(9).setFontStyle("italic").setBackground("#1e293b").setFontColor("#94a3b8");
-  sh.getRange("A3:H3").setFontSize(10).setFontWeight("bold").setBackground("#0f172a").setFontColor("#ffffff");
+  sh.getRange("A1:H1").setFontSize(13).setFontWeight("bold").setBackground("#064E3B").setFontColor("#FFFFFF");
+  sh.getRange("A2:H2").setFontSize(9).setFontStyle("italic").setBackground("#0B3B3C").setFontColor("#A7F3D0");
+  sh.getRange("A3:H3").setFontSize(10).setFontWeight("bold").setBackground("#065F46").setFontColor("#FFFFFF");
   sh.setRowHeight(3, 30);
 
   sh.getRange("C4:D6").setNumberFormat('#,##0.00').setHorizontalAlignment('right');
@@ -499,7 +566,7 @@ function buildModernLoansTab(ss) {
  */
 function buildModernKhumsTab(ss) {
   var sh = ss.getSheetByName('Khums');
-  if (!sh) sh = ss.insertSheet('Khums', 5);
+  if (!sh) sh = ss.insertSheet('Khums');
   sh.clear();
 
   var data = [
@@ -526,13 +593,13 @@ function buildModernKhumsTab(ss) {
   sh.setColumnWidth(3, 160);
   sh.setColumnWidth(4, 380);
 
-  sh.getRange("A1:D1").setFontSize(13).setFontWeight("bold").setBackground("#0f172a").setFontColor("#38bdf8");
-  sh.getRange("A2:D2").setFontSize(9).setFontStyle("italic").setBackground("#1e293b").setFontColor("#94a3b8");
-  sh.getRange("A4:D4").setFontSize(10).setFontWeight("bold").setBackground("#0f172a").setFontColor("#ffffff");
+  sh.getRange("A1:D1").setFontSize(13).setFontWeight("bold").setBackground("#064E3B").setFontColor("#FFFFFF");
+  sh.getRange("A2:D2").setFontSize(9).setFontStyle("italic").setBackground("#0B3B3C").setFontColor("#A7F3D0");
+  sh.getRange("A4:D4").setFontSize(10).setFontWeight("bold").setBackground("#065F46").setFontColor("#FFFFFF");
   sh.setRowHeight(4, 30);
 
   sh.getRange("B5:B14").setNumberFormat('#,##0.00').setHorizontalAlignment('right');
-  sh.getRange("A12:D12").setFontWeight("bold").setBackground("#ecfdf5");
+  sh.getRange("A12:D12").setFontWeight("bold").setBackground("#ECFDF5");
 }
 
 /**
@@ -540,7 +607,7 @@ function buildModernKhumsTab(ss) {
  */
 function buildModernDropdownListsTab(ss) {
   var sh = ss.getSheetByName('DropdownLists');
-  if (!sh) sh = ss.insertSheet('DropdownLists', 6);
+  if (!sh) sh = ss.insertSheet('DropdownLists');
   sh.clear();
 
   var defaultCats = ["Bill Payment","Children","Donation","Education","Grocery","Health / Medicine","Jhone","Misc","Mobile","Rohia","School","Van","Wife"];
@@ -550,7 +617,7 @@ function buildModernDropdownListsTab(ss) {
   var defaultChans = ["Direct Bank Transfer","Cash","Credit Card","Easypaisa","JazzCash","Nayapay","Online Banking"];
 
   var headers = [["Category", "Account", "Currency", "Sub-Beneficiary (Student)", "Payment Channel"]];
-  sh.getRange(1, 1, 1, 5).setValues(headers).setFontWeight("bold").setBackground("#0f172a").setFontColor("#38bdf8");
+  sh.getRange(1, 1, 1, 5).setValues(headers).setFontWeight("bold").setBackground("#064E3B").setFontColor("#FFFFFF");
 
   var maxLen = Math.max(defaultCats.length, defaultAccs.length, defaultCurs.length, defaultSubs.length, defaultChans.length);
   var rows = [];
@@ -575,28 +642,36 @@ function buildModernDropdownListsTab(ss) {
  * Reorders tabs into pristine sequence
  */
 function reorderTabs(ss) {
-  var order = ["Overview", "Summary", "Expense", "Sponsorships", "Loans", "Khums", "DropdownLists"];
+  var order = ["Summary", "Overview", "Accounts_Live", "Monthly_Summary", "Budgets_Live", "Transactions", "Expense", "Sponsorships", "Loans", "Khums", "DropdownLists"];
+  var targetPos = 1;
   for (var i = 0; i < order.length; i++) {
     var sh = ss.getSheetByName(order[i]);
     if (sh) {
-      ss.setActiveSheet(sh);
-      ss.moveActiveSheet(i + 1);
+      try {
+        ss.setActiveSheet(sh);
+        ss.moveActiveSheet(targetPos);
+        targetPos++;
+      } catch (e) {}
     }
   }
 }
 
 /**
- * Sets modern aesthetic tab colors
+ * Sets modern ADCB Emerald / Pearl tab colors
  */
 function applyModernTabColors(ss) {
   var colors = {
-    'Overview': '#10b981',      // Emerald
-    'Summary': '#2563eb',       // Blue
-    'Expense': '#475569',       // Slate
-    'Sponsorships': '#9333ea',   // Purple
-    'Loans': '#d97706',          // Amber
-    'Khums': '#0d9488',          // Teal
-    'DropdownLists': '#64748b'   // Gray
+    'Summary': '#059669',         // ADCB Emerald
+    'Overview': '#0D9488',        // Teal
+    'Accounts_Live': '#064E3B',   // Deep Emerald
+    'Monthly_Summary': '#0284C7', // Sky Blue
+    'Budgets_Live': '#D97706',    // Amber
+    'Transactions': '#334155',    // Slate
+    'Expense': '#475569',         // Slate
+    'Sponsorships': '#7C3AED',    // Purple
+    'Loans': '#B45309',           // Gold
+    'Khums': '#0F766E',           // Dark Teal
+    'DropdownLists': '#64748B'    // Gray
   };
 
   for (var name in colors) {
@@ -612,49 +687,56 @@ function applyModernTabColors(ss) {
  */
 function setupDropdownsAndFilters() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var expenseSheet = ss.getSheetByName('Expense');
+  var expenseSheet = getLedgerSheet(ss);
   var listSheet = ss.getSheetByName('DropdownLists');
   if (!expenseSheet || !listSheet) return;
 
-  var lastRow = Math.max(expenseSheet.getLastRow(), 700);
+  var maxR = Math.max(expenseSheet.getMaxRows(), 2);
+  var lastRow = Math.min(Math.max(expenseSheet.getLastRow() + 50, 200), maxR);
+  if (lastRow < 2) return;
 
   // Category -> Col C
   expenseSheet.getRange(2, 3, lastRow - 1, 1).setDataValidation(
     SpreadsheetApp.newDataValidation().requireValueInRange(listSheet.getRange("A2:A")).setAllowInvalid(true).build()
   );
-  // Student -> Col E
-  expenseSheet.getRange(2, 5, lastRow - 1, 1).setDataValidation(
+  // Sub-Beneficiary -> Col F
+  expenseSheet.getRange(2, 6, lastRow - 1, 1).setDataValidation(
     SpreadsheetApp.newDataValidation().requireValueInRange(listSheet.getRange("D2:D")).setAllowInvalid(true).build()
   );
-  // Currency -> Col H
-  expenseSheet.getRange(2, 8, lastRow - 1, 1).setDataValidation(
-    SpreadsheetApp.newDataValidation().requireValueInRange(listSheet.getRange("C2:C")).setAllowInvalid(true).build()
+  // Channel -> Col G
+  expenseSheet.getRange(2, 7, lastRow - 1, 1).setDataValidation(
+    SpreadsheetApp.newDataValidation().requireValueInRange(listSheet.getRange("E2:E")).setAllowInvalid(true).build()
   );
-  // Account -> Col J
-  expenseSheet.getRange(2, 10, lastRow - 1, 1).setDataValidation(
+  // Source Account -> Col H
+  expenseSheet.getRange(2, 8, lastRow - 1, 1).setDataValidation(
     SpreadsheetApp.newDataValidation().requireValueInRange(listSheet.getRange("B2:B")).setAllowInvalid(true).build()
   );
-  // Payment Channel -> Col K
+  // Destination Account -> Col I
+  expenseSheet.getRange(2, 9, lastRow - 1, 1).setDataValidation(
+    SpreadsheetApp.newDataValidation().requireValueInRange(listSheet.getRange("B2:B")).setAllowInvalid(true).build()
+  );
+  // Currency -> Col K
   expenseSheet.getRange(2, 11, lastRow - 1, 1).setDataValidation(
-    SpreadsheetApp.newDataValidation().requireValueInRange(listSheet.getRange("E2:E")).setAllowInvalid(true).build()
+    SpreadsheetApp.newDataValidation().requireValueInRange(listSheet.getRange("C2:C")).setAllowInvalid(true).build()
   );
 
   expenseSheet.setFrozenRows(1);
   try {
     if (!expenseSheet.getFilter()) {
-      expenseSheet.getRange(1, 1, lastRow, 14).createFilter();
+      expenseSheet.getRange(1, 1, Math.min(Math.max(expenseSheet.getLastRow(), 2), maxR), 17).createFilter();
     }
   } catch(e) {}
 }
 
 /**
- * Dynamic Missing Item Auto-Adder
+ * Dynamic Missing Item Auto-Adder (17-Col Schema)
  */
 function onEdit(e) {
   if (!e || !e.range) return;
   var range = e.range;
   var sheet = range.getSheet();
-  if (sheet.getName() !== 'Expense') return;
+  var sName = sheet.getName();
+  if (sName !== 'Expense' && sName !== 'Transactions') return;
 
   var col = range.getColumn();
   var val = String(e.value || '').trim();
@@ -665,20 +747,27 @@ function onEdit(e) {
   if (!listSheet) return;
 
   var listCol = 0;
-  if (col === 3) listCol = 1;       // Category -> DropdownLists Col A
-  else if (col === 10) listCol = 2; // Account -> DropdownLists Col B
-  else if (col === 8) listCol = 3;  // Currency -> DropdownLists Col C
-  else if (col === 5) listCol = 4;  // Sub-Beneficiary -> DropdownLists Col D
-  else if (col === 11) listCol = 5; // Payment Channel -> DropdownLists Col E
+  if (col === 3) listCol = 1;                   // Category -> DropdownLists Col A
+  else if (col === 8 || col === 9) listCol = 2; // Source/Dest Account -> DropdownLists Col B
+  else if (col === 11) listCol = 3;             // Currency -> DropdownLists Col C
+  else if (col === 6) listCol = 4;              // Sub-Beneficiary -> DropdownLists Col D
+  else if (col === 7) listCol = 5;              // Channel -> DropdownLists Col E
 
   if (listCol > 0) {
     var lastR = Math.max(listSheet.getLastRow(), 1);
-    var vals = listSheet.getRange(2, listCol, lastR, 1).getValues().flat().map(function(item) {
+    var rawVals = listSheet.getRange(2, listCol, lastR, 1).getValues().flat();
+    var vals = rawVals.map(function(item) {
       return String(item || '').trim().toLowerCase();
     });
     if (vals.indexOf(val.toLowerCase()) === -1) {
-      var nextEmptyRow = listSheet.getLastRow() + 1;
-      listSheet.getRange(nextEmptyRow, listCol).setValue(val);
+      var lastColRow = 1;
+      for (var idx = rawVals.length - 1; idx >= 0; idx--) {
+        if (String(rawVals[idx] || '').trim() !== '') {
+          lastColRow = idx + 2;
+          break;
+        }
+      }
+      listSheet.getRange(lastColRow + 1, listCol).setValue(val);
     }
   }
 }
@@ -688,7 +777,7 @@ function onEdit(e) {
  */
 function doGet(e) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheet = ss.getSheetByName("Transactions") || ss.getSheetByName("Expense") || ss.getSheets()[0];
+  var sheet = getLedgerSheet(ss);
   var data = sheet.getDataRange().getValues();
   
   return ContentService.createTextOutput(JSON.stringify({
@@ -705,7 +794,7 @@ function doPost(e) {
   try {
     var payload = JSON.parse(e.postData.contents);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
-    var sheet = ss.getSheetByName("Transactions") || ss.getSheetByName("Expense") || ss.getSheets()[0];
+    var sheet = getLedgerSheet(ss);
     
     if (payload.action === "ADD_TRANSACTION" && payload.row) {
       sheet.appendRow(payload.row);
@@ -741,24 +830,24 @@ function doPost(e) {
       if (payload.headers && payload.headers.length > 0) {
         sheet.clearContents();
         sheet.appendRow(payload.headers);
-        sheet.getRange(1, 1, 1, payload.headers.length)
-          .setBackground("#064E3B")
-          .setFontColor("#FFFFFF")
-          .setFontWeight("bold");
-        sheet.setFrozenRows(1);
       }
       if (payload.rows.length > 0) {
-        sheet.getRange(sheet.getLastRow() + 1, 1, payload.rows.length, payload.rows[0].length).setValues(payload.rows);
+        sheet.getRange(2, 1, payload.rows.length, payload.rows[0].length).setValues(payload.rows);
       }
+      styleLedgerSheet(sheet, payload.rows.length + 1);
+
       if (payload.accountRows && payload.accountRows.length > 0) {
         var accSheet = ss.getSheetByName("Accounts_Live") || ss.insertSheet("Accounts_Live");
         accSheet.clearContents();
         accSheet.getRange(1, 1, payload.accountRows.length, payload.accountRows[0].length).setValues(payload.accountRows);
         accSheet.getRange(1, 1, 1, payload.accountRows[0].length)
-          .setBackground("#0F172A")
+          .setBackground("#064E3B")
           .setFontColor("#FFFFFF")
           .setFontWeight("bold");
         accSheet.setFrozenRows(1);
+        if (payload.accountRows.length >= 2) {
+          accSheet.getRange(2, 4, payload.accountRows.length - 1, Math.min(3, payload.accountRows[0].length - 3)).setNumberFormat('#,##0.00');
+        }
       }
       if (payload.monthlySummaryRows && payload.monthlySummaryRows.length > 0) {
         var moSheet = ss.getSheetByName("Monthly_Summary") || ss.insertSheet("Monthly_Summary");
@@ -769,7 +858,35 @@ function doPost(e) {
           .setFontColor("#FFFFFF")
           .setFontWeight("bold");
         moSheet.setFrozenRows(1);
+        if (payload.monthlySummaryRows.length >= 2) {
+          moSheet.getRange(2, 2, payload.monthlySummaryRows.length - 1, 3).setNumberFormat('#,##0');
+          if (payload.monthlySummaryRows[0].length >= 5) {
+            moSheet.getRange(2, 5, payload.monthlySummaryRows.length - 1, 1).setNumberFormat('0.0%');
+          }
+          if (payload.monthlySummaryRows[0].length >= 8) {
+            moSheet.getRange(2, 6, payload.monthlySummaryRows.length - 1, 3).setNumberFormat('#,##0.00');
+          }
+        }
       }
+      if (payload.budgetRows && payload.budgetRows.length > 0) {
+        var budSheet = ss.getSheetByName("Budgets_Live") || ss.insertSheet("Budgets_Live");
+        budSheet.clearContents();
+        budSheet.getRange(1, 1, payload.budgetRows.length, payload.budgetRows[0].length).setValues(payload.budgetRows);
+        budSheet.getRange(1, 1, 1, payload.budgetRows[0].length)
+          .setBackground("#0D9488")
+          .setFontColor("#FFFFFF")
+          .setFontWeight("bold");
+        budSheet.setFrozenRows(1);
+        if (payload.budgetRows.length >= 2) {
+          budSheet.getRange(2, 2, payload.budgetRows.length - 1, 3).setNumberFormat('#,##0');
+          budSheet.getRange(2, 5, payload.budgetRows.length - 1, 1).setNumberFormat('0.0%');
+        }
+      }
+      try {
+        buildModernSummaryTab(ss);
+        reorderTabs(ss);
+        applyModernTabColors(ss);
+      } catch (e) {}
     }
     
     return ContentService.createTextOutput(JSON.stringify({
@@ -1530,9 +1647,11 @@ export async function pushTransactionToGoogleSheet(
 }
 
 async function buildSnapshotPayloads() {
-  const [accounts, transactions] = await Promise.all([
+  const [accounts, transactions, fxRates, categoryBudgets] = await Promise.all([
     db.accounts.toArray(),
-    db.transactions.toArray()
+    db.transactions.toArray(),
+    db.fx_rates.toArray(),
+    loadCategoryBudgets().catch(() => ({} as Record<string, number>))
   ]);
   const accMap = new Map<string, string>();
   for (const a of accounts) accMap.set(a.id, `${a.name} (${a.currency})`);
@@ -1541,30 +1660,91 @@ async function buildSnapshotPayloads() {
   const rows = sorted.map(tx => buildSheetRowForTransaction(tx, accMap));
 
   const accountRows: any[][] = [
-    ['Account Name', 'Type', 'Currency', 'Current Balance', 'Custodial'],
+    ['Account Name', 'Type', 'Currency', 'Current Balance', 'PKR Equivalent', 'AED Equivalent', 'Custodial'],
     ...[...accounts]
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .map(a => [a.name, a.type, a.currency, Number((a.currentBalance || 0).toFixed(2)), a.isCustodial ? 'Yes' : 'No'])
+      .sort((a, b) => {
+        const bPkr = (b.currentBalance || 0) * getSyncFXRate(b.currency, fxRates);
+        const aPkr = (a.currentBalance || 0) * getSyncFXRate(a.currency, fxRates);
+        return bPkr - aPkr;
+      })
+      .map(a => {
+        const bal = Number((a.currentBalance || 0).toFixed(2));
+        const pkr = bal * getSyncFXRate(a.currency, fxRates);
+        const aed = convertCurrencySync(pkr, 'PKR', 'AED', fxRates);
+        return [
+          a.name,
+          a.type,
+          a.currency,
+          bal,
+          Number(pkr.toFixed(2)),
+          Number(aed.toFixed(2)),
+          a.isCustodial ? 'Yes' : 'No'
+        ];
+      })
   ];
 
   const monthTotals = new Map<string, { inflow: number; outflow: number }>();
+  const currentMonth = new Date().toISOString().slice(0, 7);
+  const currentMonthSpentByCat = new Map<string, number>();
+
   for (const tx of transactions) {
     if (!tx.date) continue;
     const m = tx.date.slice(0, 7);
     const cur = monthTotals.get(m) || { inflow: 0, outflow: 0 };
     const pkr = tx.convertedAmountPKR || tx.amount || 0;
     if (tx.type === 'INCOME') cur.inflow += pkr;
-    else if (tx.type === 'EXPENSE' || tx.type === 'CREDIT_CARD_SWIPE') cur.outflow += pkr;
+    else if (tx.type === 'EXPENSE' || tx.type === 'CREDIT_CARD_SWIPE') {
+      cur.outflow += pkr;
+      if (m === currentMonth) {
+        const cat = tx.category || 'Uncategorized';
+        currentMonthSpentByCat.set(cat, (currentMonthSpentByCat.get(cat) || 0) + pkr);
+      }
+    }
     monthTotals.set(m, cur);
   }
+
   const monthlySummaryRows: any[][] = [
-    ['Month', 'Inflow (PKR)', 'Outflow (PKR)', 'Net Savings (PKR)'],
+    ['Month', 'Inflow (PKR)', 'Outflow (PKR)', 'Net Savings (PKR)', 'Savings Rate', 'Inflow (AED)', 'Outflow (AED)', 'Net (AED)'],
     ...[...monthTotals.entries()]
       .sort((a, b) => b[0].localeCompare(a[0]))
-      .map(([m, v]) => [m, Math.round(v.inflow), Math.round(v.outflow), Math.round(v.inflow - v.outflow)])
+      .map(([m, v]) => {
+        const net = v.inflow - v.outflow;
+        const rate = v.inflow > 0 ? Number((net / v.inflow).toFixed(4)) : 0;
+        const inAed = convertCurrencySync(v.inflow, 'PKR', 'AED', fxRates);
+        const outAed = convertCurrencySync(v.outflow, 'PKR', 'AED', fxRates);
+        return [
+          m,
+          Math.round(v.inflow),
+          Math.round(v.outflow),
+          Math.round(net),
+          rate,
+          Number(inAed.toFixed(2)),
+          Number(outAed.toFixed(2)),
+          Number((inAed - outAed).toFixed(2))
+        ];
+      })
   ];
 
-  return { rows, accountRows, monthlySummaryRows };
+  const allCats = new Set<string>([
+    ...Object.keys(categoryBudgets || {}),
+    ...Array.from(currentMonthSpentByCat.keys())
+  ]);
+  const budgetRows: any[][] = [
+    ['Category', 'Monthly Budget (PKR)', 'Spent This Month (PKR)', 'Remaining (PKR)', 'Used %', 'Status'],
+    ...[...allCats]
+      .filter(c => (categoryBudgets[c] || 0) > 0 || (currentMonthSpentByCat.get(c) || 0) > 0)
+      .sort((a, b) => (currentMonthSpentByCat.get(b) || 0) - (currentMonthSpentByCat.get(a) || 0))
+      .map(cat => {
+        const limit = Math.round(categoryBudgets[cat] || 0);
+        const spent = Math.round(currentMonthSpentByCat.get(cat) || 0);
+        const rem = limit > 0 ? limit - spent : 0;
+        const pct = limit > 0 ? Number((spent / limit).toFixed(4)) : 0;
+        const status = limit <= 0 ? 'NO BUDGET' : pct >= 1 ? 'OVER BUDGET' : pct >= 0.8 ? 'NEAR LIMIT' : 'ON TRACK';
+        return [cat, limit, spent, rem, pct, status];
+      })
+  ];
+
+  return { rows, accountRows, monthlySummaryRows, budgetRows };
 }
 
 /**
@@ -1601,7 +1781,7 @@ export async function syncViaGoogleOAuth(options?: {
       targetSheetUrl = created.sheetUrl;
     }
 
-    const { rows, accountRows, monthlySummaryRows } = await buildSnapshotPayloads();
+    const { rows, accountRows, monthlySummaryRows, budgetRows } = await buildSnapshotPayloads();
     await syncTabsViaSheetsRestApi(token, targetSheetId, {
       transactions: [ORGANIZED_SHEET_HEADERS, ...rows],
       accounts: accountRows,
@@ -1648,7 +1828,7 @@ export async function pushAllToGoogleSheet(): Promise<{
     return { success: false, count: 0, message: 'No Google Sheet linked yet.' };
   }
 
-  const { rows, accountRows, monthlySummaryRows } = await buildSnapshotPayloads();
+  const { rows, accountRows, monthlySummaryRows, budgetRows } = await buildSnapshotPayloads();
 
   // Prefer active OAuth Sheets API token if present & configured in OAuth mode (or no Apps Script URL)
   const oauthToken = getCachedSheetsAccessToken();
@@ -1696,7 +1876,8 @@ export async function pushAllToGoogleSheet(): Promise<{
         headers: ORGANIZED_SHEET_HEADERS,
         rows,
         accountRows,
-        monthlySummaryRows
+        monthlySummaryRows,
+        budgetRows
       })
     });
     // Clear outbox after full snapshot sync

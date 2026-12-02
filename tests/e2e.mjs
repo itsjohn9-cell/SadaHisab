@@ -20,6 +20,18 @@ async function main() {
   page.on('pageerror', err => pageErrors.push(err.message));
 
   try {
+    // Prevent E2E test transactions from hitting live Google Sheets / Apps Script endpoints
+    await page.route('https://script.google.com/**', route =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ status: 'success', rows: [] })
+      })
+    );
+    await page.route('https://docs.google.com/spreadsheets/**', route =>
+      route.fulfill({ status: 200, contentType: 'text/plain', body: '' })
+    );
+
     await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(1500);
 
