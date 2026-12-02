@@ -19,11 +19,13 @@ import {
   saveGoogleSheetConfig, 
   pullFromGoogleSheet, 
   pushAllToGoogleSheet,
+  syncViaGoogleOAuth,
   getAppsScriptSnippet, 
   DEFAULT_SHEET_ID, 
   DEFAULT_SHEET_URL,
   DEFAULT_APPS_SCRIPT_URL
 } from '../services/googleSheetSync';
+import { getSavedGoogleOAuthClientId, saveGoogleOAuthClientId } from '../services/googleDriveSync';
 import { exportToExcelWorkbook } from '../services/excelHealer';
 
 interface GoogleSheetSyncModalProps {
@@ -40,8 +42,10 @@ export const GoogleSheetSyncModal: React.FC<GoogleSheetSyncModalProps> = ({
   showToast
 }) => {
   const [config, setConfig] = useState(getGoogleSheetConfig());
-  const [webAppUrl, setWebAppUrl] = useState(config.appsScriptWebAppUrl || DEFAULT_APPS_SCRIPT_URL);
-  const [sheetId, setSheetId] = useState(config.sheetId || DEFAULT_SHEET_ID);
+  const [webAppUrl, setWebAppUrl] = useState(config.isExplicitlyUnlinked ? '' : (config.appsScriptWebAppUrl || DEFAULT_APPS_SCRIPT_URL));
+  const [sheetId, setSheetId] = useState(config.isExplicitlyUnlinked ? '' : (config.sheetId || DEFAULT_SHEET_ID));
+  const [oauthClientId, setOauthClientId] = useState(() => getSavedGoogleOAuthClientId());
+  const [showOAuthBox, setShowOAuthBox] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [copiedScript, setCopiedScript] = useState(false);
   const [activeTab, setActiveTab] = useState<'sync' | 'script' | 'schema'>('sync');
@@ -49,17 +53,27 @@ export const GoogleSheetSyncModal: React.FC<GoogleSheetSyncModalProps> = ({
   useEffect(() => {
     const cfg = getGoogleSheetConfig();
     setConfig(cfg);
-    setWebAppUrl(cfg.appsScriptWebAppUrl || DEFAULT_APPS_SCRIPT_URL);
+    setWebAppUrl(cfg.isExplicitlyUnlinked ? '' : (cfg.appsScriptWebAppUrl || DEFAULT_APPS_SCRIPT_URL));
+    setSheetId(cfg.isExplicitlyUnlinked ? '' : (cfg.sheetId || DEFAULT_SHEET_ID));
   }, [isOpen]);
 
   if (!isOpen) return null;
 
+  const normalizeSheetId = (val: string) => {
+    const trimmed = val.trim();
+    const m = trimmed.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+    return m ? m[1] : trimmed;
+  };
+
   const handleSaveConfig = () => {
+    const cleanId = normalizeSheetId(sheetId);
     const updated = saveGoogleSheetConfig({
-      sheetId: sheetId.trim() || DEFAULT_SHEET_ID,
-      sheetUrl: `https://docs.google.com/spreadsheets/d/${sheetId.trim() || DEFAULT_SHEET_ID}/edit`,
+      isExplicitlyUnlinked: false,
+      sheetId: cleanId || DEFAULT_SHEET_ID,
+      sheetUrl: `https://docs.google.com/spreadsheets/d/${cleanId || DEFAULT_SHEET_ID}/edit`,
       appsScriptWebAppUrl: webAppUrl.trim()
     });
+    setSheetId(updated.sheetId);
     setConfig(updated);
     showToast('Google Sheet connection settings saved!');
   };
@@ -183,6 +197,78 @@ export const GoogleSheetSyncModal: React.FC<GoogleSheetSyncModalProps> = ({
         {activeTab === 'sync' && (
           <div className="space-y-4">
             
+            {/* Direct OAuth Create & Sync (No Apps Script Copy-Paste) */}
+            <div className="p-4 bg-emerald-950/20 border border-emerald-700/40 rounded-2xl space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-emerald-400" />
+                  <span>Direct Google OAuth Sync (No Apps Script Needed)</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowOAuthBox(v => !v)}
+                  className="text-[11px] font-bold text-cyan-300 hover:underline"
+                >
+                  {showOAuthBox ? 'Hide OAuth Setup' : 'Use 1-Click OAuth'}
+                </button>
+              </div>
+              {showOAuthBox && (
+                <div className="space-y-2.5 pt-1">
+                  <input
+                    type="text"
+                    value={oauthClientId}
+                    onChange={e => {
+                      setOauthClientId(e.target.value);
+                      saveGoogleOAuthClientId(e.target.value);
+                    }}
+                    placeholder="Google OAuth Client ID (e.g. 123456-abc.apps.googleusercontent.com)"
+                    className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={isSyncing}
+                      onClick={async () => {
+                        setIsSyncing(true);
+                        try {
+                          const res = await syncViaGoogleOAuth({ clientId: oauthClientId, createIfMissing: true });
+                          if (res.success && res.sheetId) {
+                            setSheetId(res.sheetId);
+                            setConfig(getGoogleSheetConfig());
+                          }
+                          showToast(res.message);
+                        } finally {
+                          setIsSyncing(false);
+                        }
+                      }}
+                      className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition disabled:opacity-50"
+                    >
+                      Sign in &amp; Create New Sheet
+                    </button>
+                    {sheetId && (
+                      <button
+                        type="button"
+                        disabled={isSyncing}
+                        onClick={async () => {
+                          setIsSyncing(true);
+                          try {
+                            const res = await syncViaGoogleOAuth({ clientId: oauthClientId, createIfMissing: false });
+                            setConfig(getGoogleSheetConfig());
+                            showToast(res.message);
+                          } finally {
+                            setIsSyncing(false);
+                          }
+                        }}
+                        className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 rounded-xl text-xs font-bold transition disabled:opacity-50"
+                      >
+                        Sync Linked Sheet via OAuth
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* Sheet Link Card */}
             <div className="p-4 bg-slate-950/80 border border-slate-800 rounded-2xl space-y-3">
               <div className="flex items-center justify-between">
@@ -190,8 +276,9 @@ export const GoogleSheetSyncModal: React.FC<GoogleSheetSyncModalProps> = ({
                   <Link2 className="w-4 h-4 text-emerald-400" />
                   Connected Google Spreadsheet
                 </span>
+                {sheetId && (
                 <a
-                  href={`https://docs.google.com/spreadsheets/d/${sheetId}/edit`}
+                  href={`https://docs.google.com/spreadsheets/d/${normalizeSheetId(sheetId)}/edit`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-xs text-emerald-400 hover:underline flex items-center gap-1"
@@ -199,15 +286,16 @@ export const GoogleSheetSyncModal: React.FC<GoogleSheetSyncModalProps> = ({
                   <span>Open in Google Sheets</span>
                   <ExternalLink className="w-3.5 h-3.5" />
                 </a>
+                )}
               </div>
 
               <div className="space-y-2">
-                <label className="text-[11px] text-slate-400">Google Spreadsheet ID:</label>
+                <label className="text-[11px] text-slate-400">Google Spreadsheet URL or ID:</label>
                 <input
                   type="text"
                   value={sheetId}
                   onChange={(e) => setSheetId(e.target.value)}
-                  placeholder="e.g. 1UybhQ6dyrudvKTqgGF7yXy2Y8m6XILTNRJus5r-leUQ"
+                  placeholder="Paste https://docs.google.com/spreadsheets/d/... or Sheet ID"
                   className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
                 />
               </div>

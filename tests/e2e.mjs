@@ -87,11 +87,41 @@ async function main() {
     await page.locator('button:has-text("Save Selected (2)")').click();
     await page.waitForTimeout(300);
 
+    // 7. Light Mode Readability, Theme Toggle, Transfer Modal, Card Detail Sheet & Reports
+    await page.locator('[data-mobile-nav="true"] button:has-text("Home")').first().click();
+    await page.waitForTimeout(300);
+    const recentColor = await page.locator('h4:has-text("Recent Activity")').evaluate(el => getComputedStyle(el).color);
+    if (recentColor === 'rgb(255, 255, 255)') {
+      throw new Error(`Light mode readability regression: Recent Activity heading is white (${recentColor})`);
+    }
+
+    // Theme toggle Light -> Dark -> Light
+    await page.locator('button[aria-label="Toggle Light or Dark Theme"]').click();
+    const isDark = await page.evaluate(() => document.documentElement.classList.contains('dark'));
+    if (!isDark) throw new Error('Theme toggle failed to activate Dark mode');
+    await page.locator('button[aria-label="Toggle Light or Dark Theme"]').click();
+
+    // Transfer modal open & close
+    await page.locator('button:has-text("Transfer")').first().click();
+    await page.locator('text=Move Money / Transfer').waitFor({ timeout: 3000 });
+    await page.locator('button:has-text("Cancel")').click();
+
+    // Account detail sheet via Carousel card
+    await page.locator('.sada-carousel-item').first().click();
+    await page.locator('button:has-text("Statement")').waitFor({ timeout: 3000 });
+    await page.locator('.sada-sheet-card button').first().click();
+
+    // More Settings Hub -> Reports & Charts -> Statement (.csv)
+    await page.locator('[data-mobile-nav="true"] button:has-text("More")').first().click();
+    await page.locator('h3:has-text("Settings, Reports & Tools")').waitFor({ timeout: 3000 });
+    await page.locator('button:has-text("Reports & Charts")').click();
+    await page.locator('button:has-text("Statement (.csv)")').waitFor({ timeout: 4000 });
+
     if (pageErrors.length > 0) {
       throw new Error(`Uncaught page errors: ${pageErrors.join(' | ')}`);
     }
 
-    console.log('E2E PASS: Dashboard, Budgets, Management Center, Mobile Nav, OCR Edit/Save, Smart Text Multi-Save, and Ledger verified!');
+    console.log('E2E PASS: Dashboard, Budgets, Management Center, Mobile Nav, OCR, Smart Text, Light Contrast, Theme Toggle, Transfer, Card Detail, Settings & Reports verified!');
   } finally {
     await browser.close();
     server.kill('SIGTERM');

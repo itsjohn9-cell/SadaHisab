@@ -8,6 +8,14 @@ import { db, recalculateAllAccountBalances } from '../db/db';
 import { Transaction, Account, Sponsorship, LoanRecord, KhumsSnapshot, Currency, TransactionType } from '../types';
 import { checkExactDuplicate, checkFuzzyDuplicate } from './deduplicationEngine';
 import { convertToPKR } from './fxService';
+import {
+  createSadaHisabGoogleSheet,
+  getCachedSheetsAccessToken,
+  getSavedGoogleOAuthClientId,
+  pullRowsViaSheetsRestApi,
+  requestGSheetsToken,
+  syncTabsViaSheetsRestApi
+} from './googleDriveSync';
 
 export const DEFAULT_SHEET_ID = '1UybhQ6dyrudvKTqgGF7yXy2Y8m6XILTNRJus5r-leUQ';
 const LEGACY_SHEET_ID = '1Bh1hquZWW1DiM-exX4cjl5o3JzJbUw4e2J_YoEpmRS4';
@@ -19,6 +27,7 @@ export interface GoogleSheetSyncConfig {
   sheetId: string;
   sheetUrl: string;
   appsScriptWebAppUrl?: string;
+  authMode?: 'APPS_SCRIPT' | 'OAUTH';
   lastSyncTimestamp?: string;
   syncStatus: 'IDLE' | 'SYNCING' | 'SUCCESS' | 'ERROR';
   lastSyncMessage?: string;
@@ -796,6 +805,19 @@ export async function pullFromGoogleSheet(sheetName: string = 'Transactions'): P
 
   let csvText = '';
 
+  // 0. If user has an active Google OAuth token in this session, read via Sheets REST API
+  const oauthToken = getCachedSheetsAccessToken();
+  if (oauthToken && sheetId) {
+    try {
+      const apiRows = await pullRowsViaSheetsRestApi(oauthToken, sheetId, sheetName);
+      if (apiRows.length > 0) {
+        return await processGoogleSheetRows(apiRows);
+      }
+    } catch (e) {
+      console.warn('OAuth Sheets API read failed, falling back...', e);
+    }
+  }
+
   // 1. If user has configured an Apps Script Web App URL, query it directly
   if (config.appsScriptWebAppUrl && config.appsScriptWebAppUrl.trim().length > 0) {
     try {
@@ -1507,17 +1529,7 @@ export async function pushTransactionToGoogleSheet(
   }
 }
 
-export async function pushAllToGoogleSheet(): Promise<{
-  success: boolean;
-  count: number;
-  message: string;
-}> {
-  const config = getGoogleSheetConfig();
-  const url = config.appsScriptWebAppUrl || DEFAULT_APPS_SCRIPT_URL;
-  if (!url) {
-    return { success: false, count: 0, message: 'No Apps Script Web App URL configured.' };
-  }
-
+async function buildSnapshotPayloads() {
   const [accounts, transactions] = await Promise.all([
     db.accounts.toArray(),
     db.transactions.toArray()
@@ -1551,6 +1563,128 @@ export async function pushAllToGoogleSheet(): Promise<{
       .sort((a, b) => b[0].localeCompare(a[0]))
       .map(([m, v]) => [m, Math.round(v.inflow), Math.round(v.outflow), Math.round(v.inflow - v.outflow)])
   ];
+
+  return { rows, accountRows, monthlySummaryRows };
+}
+
+/**
+ * 1-Click OAuth Google Sheet Create + Sync (no Apps Script copy-paste required).
+ */
+export async function syncViaGoogleOAuth(options?: {
+  clientId?: string;
+  createIfMissing?: boolean;
+}): Promise<{
+  success: boolean;
+  sheetId?: string;
+  sheetUrl?: string;
+  count: number;
+  message: string;
+}> {
+  const clientId = (options?.clientId || getSavedGoogleOAuthClientId()).trim();
+  if (!clientId) {
+    return {
+      success: false,
+      count: 0,
+      message: 'Enter a Google OAuth Client ID first (or use Apps Script Web App link).'
+    };
+  }
+
+  try {
+    const token = await requestGSheetsToken(clientId);
+    const config = getGoogleSheetConfig();
+    let targetSheetId = config.isExplicitlyUnlinked ? '' : config.sheetId;
+    let targetSheetUrl = config.isExplicitlyUnlinked ? '' : config.sheetUrl;
+
+    if (!targetSheetId || options?.createIfMissing) {
+      const created = await createSadaHisabGoogleSheet(token);
+      targetSheetId = created.sheetId;
+      targetSheetUrl = created.sheetUrl;
+    }
+
+    const { rows, accountRows, monthlySummaryRows } = await buildSnapshotPayloads();
+    await syncTabsViaSheetsRestApi(token, targetSheetId, {
+      transactions: [ORGANIZED_SHEET_HEADERS, ...rows],
+      accounts: accountRows,
+      monthlySummary: monthlySummaryRows
+    });
+
+    try {
+      localStorage.removeItem(SHEET_OUTBOX_KEY);
+    } catch {}
+
+    saveGoogleSheetConfig({
+      isExplicitlyUnlinked: false,
+      authMode: 'OAUTH',
+      sheetId: targetSheetId,
+      sheetUrl: targetSheetUrl,
+      lastSyncTimestamp: new Date().toISOString(),
+      syncStatus: 'SUCCESS',
+      lastSyncMessage: `Synced ${rows.length} rows via Google OAuth`
+    });
+
+    return {
+      success: true,
+      sheetId: targetSheetId,
+      sheetUrl: targetSheetUrl,
+      count: rows.length,
+      message: `Connected & synced ${rows.length} transactions (+ Accounts_Live & Monthly_Summary) directly via Google Sheets API!`
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      count: 0,
+      message: err?.message || 'Google OAuth sync failed.'
+    };
+  }
+}
+
+export async function pushAllToGoogleSheet(): Promise<{
+  success: boolean;
+  count: number;
+  message: string;
+}> {
+  const config = getGoogleSheetConfig();
+  if (config.isExplicitlyUnlinked) {
+    return { success: false, count: 0, message: 'No Google Sheet linked yet.' };
+  }
+
+  const { rows, accountRows, monthlySummaryRows } = await buildSnapshotPayloads();
+
+  // Prefer active OAuth Sheets API token if present & configured in OAuth mode (or no Apps Script URL)
+  const oauthToken = getCachedSheetsAccessToken();
+  if (oauthToken && config.sheetId && (config.authMode === 'OAUTH' || !config.appsScriptWebAppUrl)) {
+    try {
+      await syncTabsViaSheetsRestApi(oauthToken, config.sheetId, {
+        transactions: [ORGANIZED_SHEET_HEADERS, ...rows],
+        accounts: accountRows,
+        monthlySummary: monthlySummaryRows
+      });
+      try {
+        localStorage.removeItem(SHEET_OUTBOX_KEY);
+      } catch {}
+      saveGoogleSheetConfig({
+        lastSyncTimestamp: new Date().toISOString(),
+        syncStatus: 'SUCCESS',
+        lastSyncMessage: `Synced ${rows.length} rows via Google OAuth`
+      });
+      return {
+        success: true,
+        count: rows.length,
+        message: `Synced ${rows.length} rows directly via Google Sheets API!`
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        count: 0,
+        message: `Sheets API push failed: ${err?.message || 'Network error'}`
+      };
+    }
+  }
+
+  const url = config.appsScriptWebAppUrl || DEFAULT_APPS_SCRIPT_URL;
+  if (!url) {
+    return { success: false, count: 0, message: 'No Apps Script Web App URL configured.' };
+  }
 
   try {
     await fetch(url, {

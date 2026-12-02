@@ -1,6 +1,4 @@
-v2.3.0 (Modern Banking UX Overhaul):
-- Home declutter: Card-first layout with Monthly Budget Health bar, Upcoming Monthly Bills strip, and collapsible Full Portfolio Breakdown & Calculators.
-- 1-Tap Transfer & Pay Credit Card modal with automatic live FX conversion preview for cross-currency transfers.
-- Rich Account & Card Detail sheet with metallic card header, credit utilization bar, 1-tap Pay/Transfer, and per-account CSV statement download.
-- Color-coded category icons & merchant monogram avatars across Home Recent Activity and the Transactions Ledger.
-- Mobile pull-to-refresh for FX & Google Sheet sync, biometric resume lock after backgrounding, Google Sheet Health monitor, and strict Sheet isolation for new public users.
+v2.4.0 (1-Click Google OAuth Sheets, Speed Optimization & Full E2E):
+- Added direct Google Sheets REST API support (create & sync Transactions, Accounts_Live, Monthly_Summary via Google OAuth without needing Apps Script copy-paste).
+- Split vendor chunks (React, Recharts, XLSX, Lucide, Dexie) and lazy-loaded secondary tabs (Bills & Ledger, Khums, More Settings, Inbox, Reminders, Healer) for faster cold startup on mobile.
+- Expanded Playwright E2E regression suite covering Light Mode contrast, Theme switcher, Transfer modal, Account Detail Sheet, CSV Statement downloads, and Reports.

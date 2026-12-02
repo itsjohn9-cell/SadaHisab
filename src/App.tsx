@@ -39,13 +39,8 @@ import {
 import { runAutoBackupIfDue } from './services/excelHealer';
 import { parseSsoHashOnBoot, getActivePassportSession } from './services/sada-bridge';
 import { DashboardView } from './components/DashboardView';
-import { BillsAndLedgerView } from './components/BillsAndLedgerView';
-import { KhumsView } from './components/KhumsView';
-import { MoreFeaturesView } from './components/MoreFeaturesView';
 import { QuickActionHubModal, PlusMenuMode } from './components/QuickActionHubModal';
-import { HealerQueueView } from './components/HealerQueueView';
 import { TransactionModal } from './components/TransactionModal';
-import { MagicInboxView } from './components/MagicInboxView';
 import { QuickPasteModal } from './components/QuickPasteModal';
 import { AppLockScreen } from './components/AppLockScreen';
 import { OnboardingWizardModal } from './components/OnboardingWizardModal';
@@ -53,11 +48,28 @@ import { SmartCaptureModal } from './components/SmartCaptureModal';
 import { PrivacyRevealModal } from './components/PrivacyRevealModal';
 import { SecuritySettingsModal } from './components/SecuritySettingsModal';
 import { BackupReminderBanner } from './components/BackupReminderBanner';
-import { PlannedRemindersView } from './components/PlannedRemindersView';
 import { BillScannerModal } from './components/BillScannerModal';
 import { VoiceLoggerModal } from './components/VoiceLoggerModal';
 import { GoogleSheetSyncModal } from './components/GoogleSheetSyncModal';
 
+const BillsAndLedgerView = React.lazy(() =>
+  import('./components/BillsAndLedgerView').then(m => ({ default: m.BillsAndLedgerView }))
+);
+const KhumsView = React.lazy(() =>
+  import('./components/KhumsView').then(m => ({ default: m.KhumsView }))
+);
+const MoreFeaturesView = React.lazy(() =>
+  import('./components/MoreFeaturesView').then(m => ({ default: m.MoreFeaturesView }))
+);
+const MagicInboxView = React.lazy(() =>
+  import('./components/MagicInboxView').then(m => ({ default: m.MagicInboxView }))
+);
+const HealerQueueView = React.lazy(() =>
+  import('./components/HealerQueueView').then(m => ({ default: m.HealerQueueView }))
+);
+const PlannedRemindersView = React.lazy(() =>
+  import('./components/PlannedRemindersView').then(m => ({ default: m.PlannedRemindersView }))
+);
 const ImportExportView = React.lazy(() =>
   import('./components/ImportExportView').then(m => ({ default: m.ImportExportView }))
 );
@@ -582,6 +594,13 @@ export const App: React.FC = () => {
           />
         )}
 
+        <React.Suspense
+          fallback={
+            <div className="py-16 text-center text-xs text-slate-400 font-mono">
+              Loading module...
+            </div>
+          }
+        >
         {(activeTab === 'activity' || activeTab === 'roster' || activeTab === 'sponsorships') && (
           <BillsAndLedgerView
             accounts={accounts}
@@ -614,14 +633,6 @@ export const App: React.FC = () => {
             }}
           />
         )}
-
-        <React.Suspense
-          fallback={
-            <div className="py-16 text-center text-xs text-slate-400 font-mono">
-              Loading module...
-            </div>
-          }
-        >
         {activeTab === 'backup' && (
           <ImportExportView
             onRefreshData={refreshAllData}
