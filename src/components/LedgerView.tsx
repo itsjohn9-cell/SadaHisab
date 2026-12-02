@@ -739,6 +739,11 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                               <span>{attCount > 0 ? `${attCount} File` : 'Receipt'}</span>
                             </button>
                           )}
+                          {tx.receiptAmount !== undefined && Math.abs(tx.amount - tx.receiptAmount) > 0.005 && (
+                            <span className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700/70 font-mono font-semibold">
+                              Slip {tx.receiptAmount} {tx.amount > tx.receiptAmount ? `+ Tip ${Math.round((tx.amount - tx.receiptAmount) * 100) / 100}` : `(${Math.round((tx.amount - tx.receiptAmount) * 100) / 100})`}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -902,6 +907,11 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                                 </span>
                               </button>
                             )}
+                            {tx.receiptAmount !== undefined && Math.abs(tx.amount - tx.receiptAmount) > 0.005 && (
+                              <span className="inline-flex items-center text-[10px] text-amber-300 bg-amber-950/80 px-1.5 py-0.5 rounded border border-amber-700/70 font-mono font-semibold">
+                                Slip {tx.receiptAmount} {tx.amount > tx.receiptAmount ? `+ Tip ${Math.round((tx.amount - tx.receiptAmount) * 100) / 100}` : `(${Math.round((tx.amount - tx.receiptAmount) * 100) / 100})`}
+                              </span>
+                            )}
                           </div>
                         )}
                       </td>
@@ -1046,6 +1056,24 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             </div>
 
             <div className="p-4 overflow-y-auto space-y-4 text-xs">
+              {previewTx.receiptAmount !== undefined && (
+                <div className="bg-amber-950/40 border border-amber-700/60 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div>
+                    <span className="text-slate-400">Slip Subtotal: </span>
+                    <span className="font-mono font-bold text-white">{previewTx.receiptAmount} {previewTx.currency}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Tip / Variance: </span>
+                    <span className="font-mono font-bold text-amber-300">
+                      {Math.round((previewTx.amount - previewTx.receiptAmount) * 100) / 100} {previewTx.currency}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Total Paid: </span>
+                    <span className="font-mono font-bold text-emerald-300">{previewTx.amount} {previewTx.currency}</span>
+                  </div>
+                </div>
+              )}
               {previewTx.itemizedList && (
                 <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-1">
                   <div className="text-[11px] font-bold text-emerald-400 flex items-center space-x-1.5">

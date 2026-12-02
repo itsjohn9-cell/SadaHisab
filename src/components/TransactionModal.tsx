@@ -68,6 +68,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [showAdditionalInfo, setShowAdditionalInfo] = useState<boolean>(false);
   const [description, setDescription] = useState<string>('');
   const [itemizedList, setItemizedList] = useState<string>('');
+  const [receiptAmountStr, setReceiptAmountStr] = useState<string>('');
   const [attachments, setAttachments] = useState<TransactionAttachment[]>([]);
   const [isUploadingFile, setIsUploadingFile] = useState<boolean>(false);
   const [convertedPKR, setConvertedPKR] = useState<number>(0);
@@ -146,6 +147,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       );
       setDescription(editingTransaction.description || '');
       setItemizedList(editingTransaction.itemizedList || '');
+      setReceiptAmountStr(
+        editingTransaction.receiptAmount !== undefined ? String(editingTransaction.receiptAmount) : ''
+      );
       setAttachments(editingTransaction.attachments || []);
       if (editingTransaction.destinationAmount !== undefined) {
         setCustomDestAmount(String(editingTransaction.destinationAmount));
@@ -441,6 +445,14 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       paymentChannel: paymentChannel.trim() || undefined,
       description: `${description.trim()}${noteSuffix}`.trim() || undefined,
       itemizedList: itemizedList.trim() || undefined,
+      receiptAmount:
+        receiptAmountStr.trim() && !Number.isNaN(parseFloat(receiptAmountStr))
+          ? Math.round(parseFloat(receiptAmountStr) * 100) / 100
+          : undefined,
+      tipOrExtraAmount:
+        receiptAmountStr.trim() && !Number.isNaN(parseFloat(receiptAmountStr))
+          ? Math.round((Number(amount || 0) - parseFloat(receiptAmountStr)) * 100) / 100
+          : undefined,
       attachments: attachments.length > 0 ? attachments : undefined,
       receiptBlobId: attachments[0]?.id || editingTransaction?.receiptBlobId,
       status: editingTransaction?.status || 'CONFIRMED',
@@ -1130,6 +1142,41 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
           {/* Grocery List / Itemized Notes & Invoice / Receipt Attachments */}
           <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+              <div>
+                <label className="text-[11px] text-slate-300 font-semibold block mb-1">
+                  Slip / Receipt Amount (Optional)
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  placeholder="e.g. 102.00 (if slip differs from paid)"
+                  value={receiptAmountStr}
+                  onChange={e => setReceiptAmountStr(e.target.value)}
+                  className="w-full px-3 py-1.5 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white font-mono placeholder-slate-500 focus:outline-none focus:border-amber-500"
+                />
+              </div>
+              {receiptAmountStr.trim() !== '' && !Number.isNaN(parseFloat(receiptAmountStr)) && (() => {
+                const slip = parseFloat(receiptAmountStr);
+                const paid = Number(amount) || 0;
+                const diff = Math.round((paid - slip) * 100) / 100;
+                if (Math.abs(diff) < 0.01) {
+                  return (
+                    <div className="px-2.5 py-1.5 rounded-xl bg-emerald-950/50 border border-emerald-800/50 text-[11px] text-emerald-300 font-semibold">
+                      Slip matches paid amount
+                    </div>
+                  );
+                }
+                return (
+                  <div className="px-2.5 py-1.5 rounded-xl bg-amber-950/60 border border-amber-700/60 text-[11px] text-amber-300 font-semibold">
+                    {diff > 0
+                      ? `Flagged: Slip ${slip} vs Paid ${paid} (+${diff} ${currency} Tip / Extra)`
+                      : `Flagged: Slip ${slip} vs Paid ${paid} (${diff} ${currency} Discount)`}
+                  </div>
+                );
+              })()}
+            </div>
             <div>
               <label className="text-xs text-slate-300 font-semibold flex items-center space-x-1.5 mb-1">
                 <ListChecks className="h-3.5 w-3.5 text-emerald-400" />

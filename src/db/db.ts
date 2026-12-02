@@ -48,6 +48,7 @@ export const SHARES_ALEC_HOLDINGS_PATCH_KEY = 'shares_alec_holdings_2026_12_02_v
 export const E_ISLAMIC_CASHBACK_366_PATCH_KEY = 'e_islamic_cashback_366_2026_12_02_v1';
 export const KHUMS_2026_SHARES_UPDATE_KEY = 'khums_2026_shares_1700k_2026_12_02_v1';
 export const DEC_2026_LEDGER_CLEANUP_KEY = 'dec_2026_ledger_cleanup_v1';
+export const DEC_2026_NAYAB_HANDI_SLIP_KEY = 'dec_2026_nayab_handi_slip_v1';
 export const PUBLIC_ONBOARDING_COMPLETED_KEY = 'v2_onboarding_completed';
 
 export interface AppSetting {
@@ -1033,6 +1034,27 @@ export async function initializeDatabase(): Promise<{ needsOnboarding: boolean }
     }
 
     await db.app_settings.put({ key: DEC_2026_LEDGER_CLEANUP_KEY, value: nowIso });
+  }
+
+  const nayabSlipDone = await db.app_settings.get(DEC_2026_NAYAB_HANDI_SLIP_KEY);
+  if (!nayabSlipDone) {
+    const nowIso = new Date().toISOString();
+    const allTxs = await db.transactions.toArray();
+    for (const tx of allTxs) {
+      if (
+        Math.abs(Number(tx.amount || 0) - 110) < 0.01 &&
+        tx.currency === 'AED' &&
+        (tx.sourceAccountId === 'endb-share-card-aed' || (tx.merchantOrRecipient || '').toLowerCase().includes('nayab handi'))
+      ) {
+        await db.transactions.update(tx.id, {
+          receiptAmount: 102,
+          tipOrExtraAmount: 8,
+          itemizedList: tx.itemizedList || 'Slip Subtotal: 102.00 AED | Tip: 8.00 AED | Total Paid: 110.00 AED',
+          description: 'Dining at Nayab Handi (Slip 102.00 + Tip 8.00 = 110.00 AED, ENBD Share Visa *3151)'
+        });
+      }
+    }
+    await db.app_settings.put({ key: DEC_2026_NAYAB_HANDI_SLIP_KEY, value: nowIso });
   }
 
   // Initialize blocked OTP counter & settings

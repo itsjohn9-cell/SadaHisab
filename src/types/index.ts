@@ -92,6 +92,8 @@ export interface Transaction {
   receiptBlobId?: string; // Reference to receipt image/PDF in IndexedDB
   attachments?: TransactionAttachment[];
   itemizedList?: string; // Grocery list, invoice line items, or breakdown notes
+  receiptAmount?: number; // Slip / invoice subtotal before tip or extra fee (e.g. 102 vs 110 paid)
+  tipOrExtraAmount?: number; // Computed difference (amount - receiptAmount, e.g. 8 tip)
   sourceChannel?: 'MANUAL' | 'EXCEL' | 'SMS' | 'OCR' | 'AI_VISION' | 'VOICE' | 'STATEMENT';
   linkedTransferTxId?: string;
   createdAt?: string;
