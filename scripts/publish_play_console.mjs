@@ -9,6 +9,7 @@
 
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import { google } from 'googleapis';
 
 const PACKAGE_NAME = 'sada.hisab';
@@ -177,6 +178,39 @@ async function publish() {
     };
 
     await assignTracks(releaseStatus);
+
+    // Sync Play Store listing app icon (en-US) when public/icon-512.png changes
+    const storeIconPath = path.resolve('public/icon-512.png');
+    if (fs.existsSync(storeIconPath)) {
+      try {
+        const localSha256 = crypto.createHash('sha256').update(fs.readFileSync(storeIconPath)).digest('hex');
+        const currentImgs = await play.edits.images.list({
+          packageName: PACKAGE_NAME,
+          editId,
+          language: 'en-US',
+          imageType: 'icon'
+        });
+        const existingSha = currentImgs.data?.images?.[0]?.sha256;
+        if (existingSha !== localSha256) {
+          await play.edits.images.deleteall({
+            packageName: PACKAGE_NAME,
+            editId,
+            language: 'en-US',
+            imageType: 'icon'
+          });
+          await play.edits.images.upload({
+            packageName: PACKAGE_NAME,
+            editId,
+            language: 'en-US',
+            imageType: 'icon',
+            media: { mimeType: 'image/png', body: fs.createReadStream(storeIconPath) }
+          });
+          console.log('✔ Play Store listing icon (en-US) synced to latest public/icon-512.png.');
+        }
+      } catch (iconErr) {
+        console.warn('ℹ Store icon sync skipped:', iconErr.response?.data?.error?.message || iconErr.message);
+      }
+    }
 
     console.log('🚀 [4/5] Validating Play Console Edit transaction...');
     try {
