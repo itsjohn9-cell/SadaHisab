@@ -424,6 +424,7 @@ export interface ParsedSMSResult {
   currency: Currency;
   direction: TransactionType;
   inferredAccountId?: string;
+  destinationAccountId?: string;
   merchantOrRecipient: string;
   category: string;
   subCategory?: string;

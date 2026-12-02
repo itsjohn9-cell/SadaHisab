@@ -421,7 +421,7 @@ export const LoansLedgerView: React.FC = () => {
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
             activeTab === 'RECEIVABLES'
               ? 'bg-slate-900 text-white shadow-xs'
-              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-white'
           }`}
         >
           <ArrowUpRight className="w-4 h-4 text-emerald-400" />
@@ -433,7 +433,7 @@ export const LoansLedgerView: React.FC = () => {
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
             activeTab === 'LIABILITIES'
               ? 'bg-slate-900 text-white shadow-xs'
-              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:text-white dark:hover:text-white'
           }`}
         >
           <ArrowDownLeft className="w-4 h-4 text-rose-400" />
@@ -459,10 +459,10 @@ export const LoansLedgerView: React.FC = () => {
             });
             const settledCount = loanRows.filter(r => r.isSettled).length;
             return (
-              <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
+              <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h2 className="text-sm font-bold text-slate-900">
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white">
                       Loan Accounts Portfolio ({loanRows.length})
                     </h2>
                     <p className="text-[11px] text-slate-500">
@@ -478,11 +478,11 @@ export const LoansLedgerView: React.FC = () => {
                     <div
                       key={acc.id}
                       className={`p-3.5 rounded-xl border ${
-                        isSettled ? 'bg-emerald-50/60 border-emerald-200' : 'bg-slate-50 border-slate-200'
+                        isSettled ? 'bg-emerald-50/60 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/60' : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700'
                       } space-y-2 text-xs`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-slate-900 truncate">{acc.name}</span>
+                        <span className="font-bold text-slate-900 dark:text-white truncate">{acc.name}</span>
                         <span
                           className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                             isSettled ? 'bg-emerald-600 text-white' : 'bg-amber-100 text-amber-800'
@@ -494,7 +494,7 @@ export const LoansLedgerView: React.FC = () => {
                       <div className="grid grid-cols-3 gap-2 text-[11px] font-mono">
                         <div>
                           <div className="text-slate-400 font-sans">Loaned</div>
-                          <div className="font-bold text-slate-800">{originalAmt.toLocaleString()} {acc.currency}</div>
+                          <div className="font-bold text-slate-800 dark:text-slate-100">{originalAmt.toLocaleString()} {acc.currency}</div>
                         </div>
                         <div>
                           <div className="text-slate-400 font-sans">Repaid</div>
@@ -524,7 +524,7 @@ export const LoansLedgerView: React.FC = () => {
 
           {/* KPI Summary */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+            <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
               <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider block mb-1">
                 Recoverable Loans Given
               </span>
@@ -536,7 +536,7 @@ export const LoansLedgerView: React.FC = () => {
               </span>
             </div>
 
-            <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+            <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
               <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider block mb-1">
                 Doubtful / Bad Debts
               </span>
@@ -548,11 +548,11 @@ export const LoansLedgerView: React.FC = () => {
               </span>
             </div>
 
-            <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+            <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
               <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider block mb-1">
                 Total Lent Portfolio
               </span>
-              <div className="text-2xl font-black text-slate-900">
+              <div className="text-2xl font-black text-slate-900 dark:text-white">
                 ₨ {(totalRecoverableReceivablesPKR + totalDoubtfulReceivablesPKR).toLocaleString()}
               </div>
               <span className="text-xs text-slate-500 mt-1 block">
@@ -566,15 +566,15 @@ export const LoansLedgerView: React.FC = () => {
             {receivables.map(loan => (
               <div
                 key={loan.id}
-                className={`bg-white rounded-xl border p-5 transition-all shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4 ${
+                className={`bg-white dark:bg-slate-900 rounded-xl border dark:border-slate-800 p-5 transition-all shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4 ${
                   loan.isRecoverable ? 'border-slate-200' : 'border-amber-200/80 bg-amber-50/20'
                 }`}
               >
                 <div>
                   <div className="flex items-center gap-2.5 flex-wrap">
-                    <h3 className="font-bold text-slate-900 text-base">{loan.counterpartyName}</h3>
+                    <h3 className="font-bold text-slate-900 dark:text-white text-base">{loan.counterpartyName}</h3>
                     {loan.relationship && (
-                      <span className="text-xs bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md font-medium">
+                      <span className="text-xs bg-slate-100 text-slate-700 dark:text-slate-200 px-2 py-0.5 rounded-md font-medium">
                         {loan.relationship}
                       </span>
                     )}
@@ -601,15 +601,15 @@ export const LoansLedgerView: React.FC = () => {
                   </div>
 
                   <div className="flex items-center gap-3 text-xs text-slate-500 mt-2 flex-wrap">
-                    <span>Lent on: <strong className="text-slate-700">{loan.lentDate}</strong></span>
-                    {loan.dueDate && <span>Due: <strong className="text-slate-700">{loan.dueDate}</strong></span>}
+                    <span>Lent on: <strong className="text-slate-700 dark:text-slate-200">{loan.lentDate}</strong></span>
+                    {loan.dueDate && <span>Due: <strong className="text-slate-700 dark:text-slate-200">{loan.dueDate}</strong></span>}
                     {loan.notes && <span className="italic text-slate-600">“{loan.notes}”</span>}
                   </div>
                 </div>
 
                 <div className="flex items-center justify-between md:justify-end gap-4 flex-shrink-0 pt-3 md:pt-0 border-t md:border-t-0 border-slate-100">
                   <div className="text-left md:text-right">
-                    <div className="text-lg font-black text-slate-900">
+                    <div className="text-lg font-black text-slate-900 dark:text-white">
                       {loan.remainingAmount.toLocaleString()} {loan.currency}
                     </div>
                     {loan.remainingAmount < loan.originalAmount && (
@@ -647,7 +647,7 @@ export const LoansLedgerView: React.FC = () => {
       {/* TAB 2: LIABILITIES */}
       {activeTab === 'LIABILITIES' && (
         <div className="space-y-6">
-          <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+          <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
             <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider block mb-1">
               Total Outstanding Debts & Deductible Liabilities
             </span>
@@ -661,27 +661,27 @@ export const LoansLedgerView: React.FC = () => {
 
           <div className="space-y-3">
             {liabilities.length === 0 ? (
-              <div className="text-center py-12 bg-white rounded-2xl border border-slate-200 text-slate-400 text-xs">
+              <div className="text-center py-12 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 text-slate-400 text-xs">
                 No debts or liabilities recorded. Alhamdulillah!
               </div>
             ) : (
               liabilities.map(loan => (
                 <div
                   key={loan.id}
-                  className="bg-white rounded-xl border border-slate-200 p-5 transition-all shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4"
+                  className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 transition-all shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4"
                 >
                   <div>
                     <div className="flex items-center gap-2.5">
-                      <h3 className="font-bold text-slate-900 text-base">{loan.counterpartyName}</h3>
+                      <h3 className="font-bold text-slate-900 dark:text-white text-base">{loan.counterpartyName}</h3>
                       {loan.relationship && (
-                        <span className="text-xs bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md font-medium">
+                        <span className="text-xs bg-slate-100 text-slate-700 dark:text-slate-200 px-2 py-0.5 rounded-md font-medium">
                           {loan.relationship}
                         </span>
                       )}
                     </div>
                     <div className="flex items-center gap-3 text-xs text-slate-500 mt-2 flex-wrap">
-                      <span>Borrowed on: <strong className="text-slate-700">{loan.lentDate}</strong></span>
-                      {loan.dueDate && <span>Due Date: <strong className="text-slate-700">{loan.dueDate}</strong></span>}
+                      <span>Borrowed on: <strong className="text-slate-700 dark:text-slate-200">{loan.lentDate}</strong></span>
+                      {loan.dueDate && <span>Due Date: <strong className="text-slate-700 dark:text-slate-200">{loan.dueDate}</strong></span>}
                       {loan.notes && <span className="italic text-slate-600">“{loan.notes}”</span>}
                     </div>
                   </div>
@@ -718,9 +718,9 @@ export const LoansLedgerView: React.FC = () => {
       {/* Record Repayment Modal */}
       {repayingLoan && (
         <div className="sada-modal-overlay">
-          <div className="sada-modal-card bg-white rounded-2xl max-w-md p-6 shadow-2xl border border-slate-200">
+          <div className="sada-modal-card bg-white dark:bg-slate-900 rounded-2xl max-w-md p-6 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <HandCoins className="w-5 h-5 text-emerald-600" />
                 Record Loan Repayment / Collection
               </h3>
@@ -730,30 +730,30 @@ export const LoansLedgerView: React.FC = () => {
             </div>
 
             <p className="text-xs text-slate-500 mb-4">
-              Counterparty: <strong className="text-slate-800">{repayingLoan.counterpartyName}</strong> | Outstanding: {repayingLoan.remainingAmount.toLocaleString()} {repayingLoan.currency}
+              Counterparty: <strong className="text-slate-800 dark:text-slate-100">{repayingLoan.counterpartyName}</strong> | Outstanding: {repayingLoan.remainingAmount.toLocaleString()} {repayingLoan.currency}
             </p>
 
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Repayment Amount</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Repayment Amount</label>
                 <div className="flex items-center gap-2">
                   <input
                     type="number"
                     max={repayingLoan.remainingAmount}
                     value={repaymentAmount}
                     onChange={e => setRepaymentAmount(Number(e.target.value))}
-                    className="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-sm font-bold text-slate-900"
+                    className="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-sm font-bold text-slate-900 dark:text-white"
                   />
                   <span className="font-bold text-sm text-slate-600">{repayingLoan.currency}</span>
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Account to Credit / Debit</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Account to Credit / Debit</label>
                 <select
                   value={repaymentAccountId}
                   onChange={e => setRepaymentAccountId(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 dark:text-slate-100"
                 >
                   {accounts.map(acc => (
                     <option key={acc.id} value={acc.id}>
@@ -764,13 +764,13 @@ export const LoansLedgerView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Notes</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Notes</label>
                 <input
                   type="text"
                   placeholder="e.g. Bank transfer reference or cash received"
                   value={repaymentNotes}
                   onChange={e => setRepaymentNotes(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 dark:text-slate-100"
                 />
               </div>
             </div>
@@ -796,9 +796,9 @@ export const LoansLedgerView: React.FC = () => {
       {/* Add New Loan Modal */}
       {isNewLoanOpen && (
         <div className="sada-modal-overlay">
-          <div className="sada-modal-card bg-white rounded-2xl max-w-lg p-6 shadow-2xl border border-slate-200">
+          <div className="sada-modal-card bg-white dark:bg-slate-900 rounded-2xl max-w-lg p-6 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <Plus className="w-5 h-5 text-amber-500" />
                 Add Loan or Debt Record
               </h3>
@@ -809,7 +809,7 @@ export const LoansLedgerView: React.FC = () => {
 
             <div className="space-y-3.5">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Type</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Type</label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -837,19 +837,19 @@ export const LoansLedgerView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Counterparty Name *</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Counterparty Name *</label>
                 <input
                   type="text"
                   placeholder="e.g. Brother, Friend, Business Partner"
                   value={newLoan.counterpartyName || ''}
                   onChange={e => setNewLoan({ ...newLoan, counterpartyName: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 dark:text-slate-100"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Amount *</label>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Amount *</label>
                   <input
                     type="number"
                     value={newLoan.originalAmount || ''}
@@ -860,15 +860,15 @@ export const LoansLedgerView: React.FC = () => {
                         remainingAmount: Number(e.target.value),
                       })
                     }
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 dark:text-slate-100"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Currency</label>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Currency</label>
                   <select
                     value={newLoan.currency || 'PKR'}
                     onChange={e => setNewLoan({ ...newLoan, currency: e.target.value as Currency })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 dark:text-slate-100"
                   >
                     <option value="PKR">PKR (₨)</option>
                     <option value="AED">AED (Dh)</option>
@@ -879,21 +879,21 @@ export const LoansLedgerView: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Date Lent / Borrowed</label>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Date Lent / Borrowed</label>
                   <input
                     type="date"
                     value={newLoan.lentDate}
                     onChange={e => setNewLoan({ ...newLoan, lentDate: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 dark:text-slate-100"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Due Date (Optional)</label>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Due Date (Optional)</label>
                   <input
                     type="date"
                     value={newLoan.dueDate || ''}
                     onChange={e => setNewLoan({ ...newLoan, dueDate: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -907,20 +907,20 @@ export const LoansLedgerView: React.FC = () => {
                     onChange={e => setNewLoan({ ...newLoan, isRecoverable: e.target.checked })}
                     className="w-4 h-4 text-emerald-600 rounded"
                   />
-                  <label htmlFor="recoverableCheck" className="text-xs text-slate-700 font-medium">
+                  <label htmlFor="recoverableCheck" className="text-xs text-slate-700 dark:text-slate-200 font-medium">
                     Recoverable Asset (Include in Khums Calculation)
                   </label>
                 </div>
               )}
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Notes</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Notes</label>
                 <input
                   type="text"
                   placeholder="e.g. Agreed to repay in 6 installments"
                   value={newLoan.notes || ''}
                   onChange={e => setNewLoan({ ...newLoan, notes: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 dark:text-slate-100"
                 />
               </div>
             </div>

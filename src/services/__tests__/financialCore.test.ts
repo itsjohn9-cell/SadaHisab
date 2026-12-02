@@ -846,4 +846,115 @@ Product number
     const contamAfter = repaired.report.checks.find(c => c.id === 'contamination_scan');
     expect(contamAfter?.status).toBe('PASS');
   });
+
+  it('round-trips transactionTime & receiptAmount in Google Sheet sync and sorts by date+time', async () => {
+    const { compareTransactionsDateTimeDesc } = await import('../../utils/formatters');
+    await db.accounts.bulkAdd(DEFAULT_ACCOUNTS);
+    await db.fx_rates.bulkPut(DEFAULT_FX_RATES);
+
+    const txEarly = {
+      id: 'tx-time-early',
+      date: '2026-12-02',
+      transactionTime: '09:15',
+      type: 'EXPENSE' as const,
+      amount: 110,
+      currency: 'AED',
+      convertedAmountPKR: 8277.5,
+      fxRateUsed: 75.25,
+      category: 'Food & Dining',
+      merchantOrRecipient: 'Nayab Handi',
+      sourceAccountId: 'endb-share-card-aed',
+      receiptAmount: 102,
+      tipOrExtraAmount: 8,
+      status: 'CONFIRMED' as const
+    };
+    const txLate = {
+      id: 'tx-time-late',
+      date: '2026-12-02',
+      transactionTime: '18:45',
+      type: 'EXPENSE' as const,
+      amount: 200000,
+      currency: 'PKR',
+      convertedAmountPKR: 200000,
+      fxRateUsed: 1,
+      category: 'Khums',
+      merchantOrRecipient: 'Noor Ali',
+      sourceAccountId: 'mashriq-rs-pkr',
+      status: 'CONFIRMED' as const
+    };
+
+    const sorted = [txEarly, txLate].sort(compareTransactionsDateTimeDesc);
+    expect(sorted[0].id).toBe('tx-time-late');
+    expect(sorted[1].id).toBe('tx-time-early');
+
+    const accMap = new Map(DEFAULT_ACCOUNTS.map(a => [a.id, a.name]));
+    const row = buildSheetRowForTransaction(txEarly, accMap);
+    const pullRes = await processGoogleSheetRows([ORGANIZED_SHEET_HEADERS, row]);
+    expect(pullRes.importedCount).toBe(1);
+
+    const saved = await db.transactions.get('tx-time-early');
+    expect(saved?.transactionTime).toBe('09:15');
+    expect(saved?.receiptAmount).toBe(102);
+    expect(saved?.tipOrExtraAmount).toBe(8);
+  });
+
+  it('auto-detects Loan Repaid from credited SMS and settles Loan -> Bank balances toward 0', async () => {
+    await db.accounts.bulkAdd([
+      {
+        id: 'al-habib-pkr',
+        name: 'Al Habib - Rs',
+        type: 'BANK',
+        currency: 'PKR',
+        initialBalance: 10000,
+        currentBalance: 10000,
+        isCustodial: false,
+        isKhumsExempt: false,
+        country: 'PK'
+      },
+      {
+        id: 'qaim-loan-pkr',
+        name: 'Qaim Loan',
+        type: 'LOAN_RECEIVABLE',
+        currency: 'PKR',
+        initialBalance: 5000,
+        currentBalance: 5000,
+        isCustodial: false,
+        isKhumsExempt: false,
+        country: 'PK'
+      }
+    ]);
+
+    const accounts = await db.accounts.toArray();
+    const parsed = await parseSMSMessage(
+      '8810: Dear Customer, your BAHL A/C **3013 has been credited with Rs 2000.00 from Qaim at 14:20',
+      accounts
+    );
+    expect(parsed.direction).toBe('TRANSFER');
+    expect(parsed.category).toBe('Loan Repayment');
+    expect(parsed.inferredAccountId).toBe('qaim-loan-pkr');
+    expect(parsed.destinationAccountId).toBe('al-habib-pkr');
+    expect(parsed.transactionTime).toBe('14:20');
+
+    await db.transactions.add({
+      id: 'loan-repay-1',
+      date: parsed.date,
+      transactionTime: parsed.transactionTime,
+      type: 'TRANSFER',
+      amount: 2000,
+      currency: 'PKR',
+      convertedAmountPKR: 2000,
+      fxRateUsed: 1,
+      category: 'Loan Repayment',
+      merchantOrRecipient: parsed.merchantOrRecipient,
+      sourceAccountId: parsed.inferredAccountId,
+      destinationAccountId: parsed.destinationAccountId,
+      status: 'CONFIRMED'
+    });
+    await recalculateAllAccountBalances();
+
+    const bankAfter = await db.accounts.get('al-habib-pkr');
+    const loanAfter = await db.accounts.get('qaim-loan-pkr');
+    expect(bankAfter?.currentBalance).toBe(12000);
+    expect(loanAfter?.currentBalance).toBe(3000);
+  });
 });

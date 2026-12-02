@@ -588,6 +588,31 @@ export async function parseSMSMessage(
   // Ensure inferredAccountId points to a real existing account when accounts are provided
   inferredAccountId = resolveValidAccountId(inferredAccountId, currency, availableAccounts);
 
+  // Smart Loan Repayment auto-detection:
+  // If an incoming/credited SMS mentions a counterparty matching a LOAN_RECEIVABLE account,
+  // route as Loan Repayment (From: Loan Account -> To: Credited Bank Account).
+  let destinationAccountId: string | undefined;
+  if (direction === 'INCOME' && availableAccounts && availableAccounts.length > 0) {
+    const lowerRaw = trimmed.toLowerCase();
+    const stopWords = new Set(['loan', 'given', 'receivable', 'account', 'pkr', 'aed', 'usd', 'to', 'from']);
+    const matchedLoanAcc = availableAccounts.find(acc => {
+      if (acc.type !== 'LOAN_RECEIVABLE') return false;
+      const tokens = `${acc.name || ''} ${acc.subAccountName || ''}`
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter(tok => tok.length >= 3 && !stopWords.has(tok));
+      return tokens.some(tok => new RegExp(`\\b${tok}\\b`, 'i').test(lowerRaw));
+    });
+    if (matchedLoanAcc) {
+      destinationAccountId = inferredAccountId;
+      inferredAccountId = matchedLoanAcc.id;
+      direction = 'TRANSFER';
+      category = 'Loan Repayment';
+      merchant = `Loan Repaid: ${matchedLoanAcc.name}`;
+      ruleApplied = `LOAN_REPAYMENT_MATCH: ${matchedLoanAcc.name}`;
+    }
+  }
+
   // Fallback cleanup of merchant name
   if (merchant === 'Unknown Merchant' && trimmed.length > 0) {
     merchant = trimmed.slice(0, 45).replace(/\n+/g, ' ').trim();
@@ -606,6 +631,7 @@ export async function parseSMSMessage(
     transactionTime: parseSMSTime(trimmed),
     direction,
     inferredAccountId,
+    destinationAccountId,
     cardLast4,
     cardLast4Matched,
     matchedCardName,

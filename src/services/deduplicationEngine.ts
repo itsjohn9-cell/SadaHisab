@@ -24,7 +24,7 @@ export async function computeTransactionDedupeHash(
 
   const rawFingerprint = `${normDate}|${normAmount}|${normCurrency}|${normAccount}|${normMerchant}`;
   const enc = new TextEncoder();
-  const digestBuffer = await window.crypto.subtle.digest('SHA-256', enc.encode(rawFingerprint));
+  const digestBuffer = await globalThis.crypto.subtle.digest('SHA-256', enc.encode(rawFingerprint));
   return bytesToHex(new Uint8Array(digestBuffer));
 }
 
