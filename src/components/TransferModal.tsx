@@ -349,7 +349,9 @@ export const TransferModal: React.FC<TransferModalProps> = ({
                         {a.name} ({formatCurrencyMasked(a.currentBalance || 0, a.currency, isPrivacyMasked)})
                       </option>
                     ))}
-                    <option value={GENERAL_LOAN_OPTION_ID}>General Loan (No Named Person)</option>
+                    {!loanReceivables.some(a => a.id === `general-loan-${effectiveCurrency.toLowerCase()}`) && (
+                      <option value={GENERAL_LOAN_OPTION_ID}>General Loan (No Named Person)</option>
+                    )}
                   </>
                 ) : (
                   (mode === 'GIVE_LOAN' && bankDestinations.length > 0 ? bankDestinations : accounts).map(a => (
@@ -384,7 +386,9 @@ export const TransferModal: React.FC<TransferModalProps> = ({
                         {a.name} ({formatCurrencyMasked(a.currentBalance || 0, a.currency, isPrivacyMasked)})
                       </option>
                     ))}
-                    <option value={GENERAL_LOAN_OPTION_ID}>General Loan (No Named Person)</option>
+                    {!loanReceivables.some(a => a.id === `general-loan-${effectiveCurrency.toLowerCase()}`) && (
+                      <option value={GENERAL_LOAN_OPTION_ID}>General Loan (No Named Person)</option>
+                    )}
                   </>
                 ) : (
                   (mode === 'CREDIT_CARD_PAYMENT' && creditCards.length > 0

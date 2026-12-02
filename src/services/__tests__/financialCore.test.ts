@@ -1076,4 +1076,166 @@ Product number
     expect((pulledTx?.date || '') >= '2026-11-30').toBe(true);
     expect(pulledTx?.transactionTime).toBe('10:00');
   });
+
+  it('handles Give Loan & Loan Repaid edge cases: Liquid vs Net Worth, cross-currency, subBeneficiary, Sheet round-trip, and deletion rollback', async () => {
+    const { computePortfolioBalanceBreakdown } = await import('../portfolioMath');
+    const { DEFAULT_LIQUID_CASH_CONFIG } = await import('../categoryService');
+    const liquidConfig = DEFAULT_LIQUID_CASH_CONFIG;
+    await db.accounts.bulkAdd([
+      {
+        id: 'adcb-aed',
+        name: 'ADCB (AED)',
+        type: 'BANK',
+        currency: 'AED',
+        initialBalance: 1000,
+        currentBalance: 1000,
+        isCustodial: false,
+        isKhumsExempt: false,
+        country: 'AE'
+      },
+      {
+        id: 'bank-pkr',
+        name: 'Bank Al Habib',
+        type: 'BANK',
+        currency: 'PKR',
+        initialBalance: 50000,
+        currentBalance: 50000,
+        isCustodial: false,
+        isKhumsExempt: false,
+        country: 'PK'
+      },
+      {
+        id: 'general-loan-pkr',
+        name: 'General Loan (PKR)',
+        type: 'LOAN_RECEIVABLE',
+        currency: 'PKR',
+        initialBalance: 0,
+        currentBalance: 0,
+        isCustodial: false,
+        isKhumsExempt: false,
+        country: 'PK'
+      }
+    ]);
+    await db.fx_rates.bulkPut(DEFAULT_FX_RATES);
+    const { getSyncFXRate } = await import('../fxService');
+    const fxRates = await db.fx_rates.toArray();
+    const aedRate = getSyncFXRate('AED', fxRates);
+    const expectedBaseline = 1000 * aedRate + 50000;
+    const baselinePortfolio = computePortfolioBalanceBreakdown(
+      await db.accounts.toArray(),
+      fxRates,
+      liquidConfig
+    );
+    expect(baselinePortfolio.spendableCashPKR).toBe(expectedBaseline);
+    expect(baselinePortfolio.totalNetWorthPKR).toBe(expectedBaseline);
+
+    // 1. Give Loan (no person name) in PKR: 10,000 PKR from Bank -> General Loan
+    await db.transactions.add({
+      id: 'loan-give-nameless',
+      date: '2026-12-02',
+      type: 'TRANSFER',
+      amount: 10000,
+      currency: 'PKR',
+      convertedAmountPKR: 10000,
+      fxRateUsed: 1,
+      category: 'Loan',
+      subCategory: 'Loan Given',
+      merchantOrRecipient: 'Loan Given: Bank Al Habib → General Loan (PKR)',
+      sourceAccountId: 'bank-pkr',
+      destinationAccountId: 'general-loan-pkr',
+      status: 'CONFIRMED'
+    });
+
+    // 2. Cross-currency Give Loan with subBeneficiary: 200 AED from ADCB -> 200 * aedRate PKR in General Loan
+    const crossLoanPKR = Math.round(200 * aedRate);
+    await db.transactions.add({
+      id: 'loan-give-cross-fx',
+      date: '2026-12-02',
+      type: 'TRANSFER',
+      amount: 200,
+      currency: 'AED',
+      convertedAmountPKR: crossLoanPKR,
+      fxRateUsed: aedRate,
+      category: 'Loan',
+      subCategory: 'Loan Given',
+      subBeneficiary: 'Ali',
+      merchantOrRecipient: 'Loan Given: Ali',
+      sourceAccountId: 'adcb-aed',
+      destinationAccountId: 'general-loan-pkr',
+      destinationAmount: crossLoanPKR,
+      status: 'CONFIRMED'
+    });
+
+    await recalculateAllAccountBalances();
+
+    expect((await db.accounts.get('bank-pkr'))?.currentBalance).toBe(40000);
+    expect((await db.accounts.get('adcb-aed'))?.currentBalance).toBe(800);
+    expect((await db.accounts.get('general-loan-pkr'))?.currentBalance).toBe(10000 + crossLoanPKR);
+
+    // Liquid Cash drops by (10,000 + crossLoanPKR), while Total Net Worth remains unchanged!
+    const afterGivePortfolio = computePortfolioBalanceBreakdown(
+      await db.accounts.toArray(),
+      fxRates,
+      liquidConfig
+    );
+    expect(afterGivePortfolio.spendableCashPKR).toBe(expectedBaseline - 10000 - crossLoanPKR);
+    expect(afterGivePortfolio.totalNetWorthPKR).toBe(expectedBaseline);
+
+    // 3. Partial Loan Repayment: Ali repays crossLoanPKR into Bank Al Habib
+    await db.transactions.add({
+      id: 'loan-repay-partial',
+      date: '2026-12-03',
+      type: 'TRANSFER',
+      amount: crossLoanPKR,
+      currency: 'PKR',
+      convertedAmountPKR: crossLoanPKR,
+      fxRateUsed: 1,
+      category: 'Loan',
+      subCategory: 'Loan Repayment',
+      subBeneficiary: 'Ali',
+      merchantOrRecipient: 'Loan Repaid: Ali',
+      sourceAccountId: 'general-loan-pkr',
+      destinationAccountId: 'bank-pkr',
+      status: 'CONFIRMED'
+    });
+    await recalculateAllAccountBalances();
+
+    expect((await db.accounts.get('bank-pkr'))?.currentBalance).toBe(40000 + crossLoanPKR);
+    expect((await db.accounts.get('general-loan-pkr'))?.currentBalance).toBe(10000);
+
+    const afterRepayPortfolio = computePortfolioBalanceBreakdown(
+      await db.accounts.toArray(),
+      fxRates,
+      liquidConfig
+    );
+    expect(afterRepayPortfolio.spendableCashPKR).toBe(expectedBaseline - 10000);
+    expect(afterRepayPortfolio.totalNetWorthPKR).toBe(expectedBaseline);
+
+    // 4. Google Sheet export -> re-import preserves Loan category, subCategory, and subBeneficiary
+    const accMap = new Map((await db.accounts.toArray()).map(a => [a.id, a.name]));
+    const txsSnap = await db.transactions.toArray();
+    const sheetRows = [
+      ORGANIZED_SHEET_HEADERS,
+      ...txsSnap.map(t => buildSheetRowForTransaction(t, accMap))
+    ];
+    await db.transactions.clear();
+    const reimport = await processGoogleSheetRows(sheetRows);
+    expect(reimport.importedCount).toBe(3);
+
+    const reimportedCross = await db.transactions.get('loan-give-cross-fx');
+    expect(reimportedCross?.category).toBe('Loan');
+    expect(reimportedCross?.subCategory).toBe('Loan Given');
+    expect(reimportedCross?.subBeneficiary).toBe('Ali');
+
+    const reimportedRepay = await db.transactions.get('loan-repay-partial');
+    expect(reimportedRepay?.category).toBe('Loan');
+    expect(reimportedRepay?.subCategory).toBe('Loan Repayment');
+    expect(reimportedRepay?.subBeneficiary).toBe('Ali');
+
+    // 5. Deleting a Give Loan transaction rolls back balances cleanly
+    await db.transactions.delete('loan-give-nameless');
+    await recalculateAllAccountBalances();
+    expect((await db.accounts.get('bank-pkr'))?.currentBalance).toBe(50000 + crossLoanPKR);
+    expect((await db.accounts.get('general-loan-pkr'))?.currentBalance).toBe(0);
+  });
 });
