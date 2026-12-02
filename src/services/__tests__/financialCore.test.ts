@@ -14,6 +14,14 @@ import { exportJSONBackup, restoreJSONBackup, runAutoBackupIfDue, getLatestAutoB
 import { parseExtractedReceiptText } from '../billScanner';
 import { buildSheetRowForTransaction, ORGANIZED_SHEET_HEADERS, processGoogleSheetRows } from '../googleSheetSync';
 import { KhumsSnapshot } from '../../types';
+import { DEFAULT_ACCOUNTS, DEFAULT_FX_RATES, HISTORICAL_KHUMS_SNAPSHOTS } from '../../db/defaultData';
+import { DEFAULT_LIQUID_CASH_CONFIG } from '../categoryService';
+import {
+  computePortfolioBalanceBreakdown,
+  computeHoldingCategoryTotals,
+  computeCurrencyTotals,
+  getHoldingCategory
+} from '../portfolioMath';
 
 describe('SadaHisab Financial Core', () => {
   beforeEach(async () => {
@@ -582,5 +590,70 @@ Product number
     // Liability = 1000 (cc-owe)
     expect(snap.totalSavingsPKR).toBe(115000);
     expect(snap.pendingLiabilitiesCCSubtractPKR).toBe(1000);
+  });
+
+  it('reconciles DEFAULT_ACCOUNTS across holding categories, currencies, and Khums benchmarks', () => {
+    const breakdown = computePortfolioBalanceBreakdown(
+      DEFAULT_ACCOUNTS,
+      DEFAULT_FX_RATES,
+      DEFAULT_LIQUID_CASH_CONFIG
+    );
+    const holdingTotals = computeHoldingCategoryTotals(DEFAULT_ACCOUNTS, DEFAULT_FX_RATES);
+    const currencyTotals = computeCurrencyTotals(DEFAULT_ACCOUNTS, DEFAULT_FX_RATES);
+
+    // 1. Cash in Wallet vs Cash at Home & Digital vs Store Wallets & Carrefour Share Points classification
+    const walletCashAcc = DEFAULT_ACCOUNTS.find(a => a.id === 'cash-wallet-aed');
+    const spentTodayAcc = DEFAULT_ACCOUNTS.find(a => a.id === 'spent-today-aed');
+    const carrefourPointsAcc = DEFAULT_ACCOUNTS.find(a => a.id === 'carrefour-share-points-aed');
+    expect(walletCashAcc && getHoldingCategory(walletCashAcc)).toBe('Cash in Wallet');
+    expect(spentTodayAcc && getHoldingCategory(spentTodayAcc)).toBe('Cash in Wallet');
+    expect(carrefourPointsAcc && getHoldingCategory(carrefourPointsAcc)).toBe('Points');
+
+    // Legacy customCategoryLabel === 'Wallets' migration
+    expect(
+      getHoldingCategory({
+        ...DEFAULT_ACCOUNTS[0],
+        type: 'DIGITAL_WALLET',
+        customCategoryLabel: 'Wallets'
+      })
+    ).toBe('Digital Wallets');
+    expect(
+      getHoldingCategory({
+        ...DEFAULT_ACCOUNTS[0],
+        type: 'STORE_WALLET',
+        customCategoryLabel: 'Wallets'
+      })
+    ).toBe('Store Wallets');
+
+    // 2. Sum of Net Worth holding categories (excluding Points, Store Wallets, Transit; negating Credit Card) === totalNetWorthPKR
+    const excludedFromNetWorth = new Set(['Points', 'Store Wallets', 'Transit']);
+    const holdingNetWorthSum = holdingTotals.reduce((sum, entry) => {
+      if (excludedFromNetWorth.has(entry.category)) return sum;
+      return sum + (entry.category === 'Credit Card' ? -entry.totalPKR : entry.totalPKR);
+    }, 0);
+    expect(Math.abs(holdingNetWorthSum - breakdown.totalNetWorthPKR)).toBeLessThan(0.05);
+
+    // 3. Sum of currencyTotals.pkrEquiv === totalNetWorthPKR
+    const currencyNetWorthSum = currencyTotals.reduce((sum, c) => sum + c.pkrEquiv, 0);
+    expect(Math.abs(currencyNetWorthSum - breakdown.totalNetWorthPKR)).toBeLessThan(0.05);
+
+    // 4. Exact expected totals for DEFAULT_ACCOUNTS
+    expect(breakdown.totalNetWorthPKR).toBeCloseTo(22472566.9, 1);
+    expect(breakdown.spendableCashPKR).toBeCloseTo(19970893.66, 1);
+    expect(breakdown.ccCreditFavorPKR).toBeCloseTo(624031.7, 1);
+    expect(breakdown.totalLiabilitiesPKR).toBeCloseTo(5781.46, 1);
+    expect(breakdown.pointsTotalPKR).toBeCloseTo(647803.17, 1);
+    expect(breakdown.storeWalletsTotalPKR).toBeCloseTo(42553.87, 1);
+    expect(breakdown.transitTotalPKR).toBeCloseTo(27161.49, 1);
+
+    // 5. Khums 2026 locked benchmark check
+    const snap2026 = HISTORICAL_KHUMS_SNAPSHOTS.find(s => s.year === 2026);
+    expect(snap2026).toBeDefined();
+    if (snap2026) {
+      expect(getKhumsPayablePKR(snap2026)).toBeGreaterThan(0);
+      expect(getKhumsRemainingPKR(snap2026)).toBe(
+        Math.max(0, getKhumsPayablePKR(snap2026) - (snap2026.khumsPaidPKR || 0))
+      );
+    }
   });
 });

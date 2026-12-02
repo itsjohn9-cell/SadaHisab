@@ -33,6 +33,13 @@ import {
 } from '../services/fxService';
 import { getKhumsPayablePKR, getKhumsRemainingPKR } from '../services/khumsEngine';
 import {
+  HOLDING_CATEGORIES,
+  getHoldingCategory,
+  computePortfolioBalanceBreakdown,
+  computeHoldingCategoryTotals,
+  computeCurrencyTotals
+} from '../services/portfolioMath';
+import {
   Wallet,
   TrendingUp,
   Scale,
@@ -162,75 +169,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     convertCurrencySync(amountPKR, 'PKR', primaryCurrency, fxRates);
 
   const metrics = useMemo(() => {
-    let totalNetWorthPKR = 0;
-    let spendableCashPKR = 0;
-    let liquidAccountCount = 0;
-    let custodialCashPKR = 0;
-    let totalLiabilitiesPKR = 0;
-    let ccCreditFavorPKR = 0;
-    let pointsTotalPKR = 0;
-    let storeWalletsTotalPKR = 0;
-    let transitTotalPKR = 0;
-
-    accounts.forEach(acc => {
-      const rate = getSyncFXRate(acc.currency, fxRates);
-      const balancePKR = (acc.currentBalance || 0) * rate;
-
-      if (acc.type === 'POINTS') {
-        pointsTotalPKR += balancePKR;
-        return;
-      }
-      if (acc.type === 'STORE_WALLET') {
-        storeWalletsTotalPKR += balancePKR;
-        return;
-      }
-      if (acc.type === 'TRANSIT') {
-        transitTotalPKR += balancePKR;
-        return;
-      }
-
-      if (acc.type === 'CREDIT_CARD') {
-        if (balancePKR < 0) {
-          // Negative CC balance = credit/cash in your favor (adds to Total Available, not Liquid)
-          const favor = Math.abs(balancePKR);
-          ccCreditFavorPKR += favor;
-          totalNetWorthPKR += favor;
-        } else if (balancePKR > 0) {
-          // Positive CC balance = pending bill to pay (subtracts from Totals)
-          totalLiabilitiesPKR += balancePKR;
-          totalNetWorthPKR -= balancePKR;
-        }
-        return;
-      }
-
-      totalNetWorthPKR += balancePKR;
-
-      if (acc.isCustodial) {
-        custodialCashPKR += balancePKR;
-      } else if (balancePKR < 0) {
-        totalLiabilitiesPKR += Math.abs(balancePKR);
-      }
-
-      const isExcluded = liquidConfig.excludedAccountIds.includes(acc.id);
-      const isForceIncluded = liquidConfig.includedAccountIds.includes(acc.id);
-      if (!isExcluded) {
-        if (isForceIncluded) {
-          spendableCashPKR += balancePKR;
-          if (Math.abs(acc.currentBalance || 0) >= 0.005) liquidAccountCount += 1;
-        } else if (
-          (!acc.isCustodial || liquidConfig.includeCustodial) &&
-          balancePKR >= 0 &&
-          liquidConfig.includedTypes.includes(acc.type)
-        ) {
-          spendableCashPKR += balancePKR;
-          if (Math.abs(acc.currentBalance || 0) >= 0.005) liquidAccountCount += 1;
-        }
-      }
-    });
-
-    if (liquidConfig.deductCreditCardPending) {
-      spendableCashPKR -= totalLiabilitiesPKR;
-    }
+    const {
+      totalNetWorthPKR,
+      spendableCashPKR,
+      liquidAccountCount,
+      custodialCashPKR,
+      totalLiabilitiesPKR,
+      ccCreditFavorPKR,
+      pointsTotalPKR,
+      storeWalletsTotalPKR,
+      transitTotalPKR
+    } = computePortfolioBalanceBreakdown(accounts, fxRates, liquidConfig);
 
     const currentYearMonth = new Date().toISOString().slice(0, 7);
     let monthlySpentPKR = 0;
@@ -282,58 +231,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     };
   }, [accounts, transactions, fxRates, khumsSnapshots, rosterItems, liquidConfig]);
 
-  const HOLDING_CATEGORIES = [
-    'Bank',
-    'With Family',
-    'With Friend',
-    'Loan',
-    'Cash in Wallet',
-    'Cash at Home',
-    'Wallets',
-    'Transit',
-    'Points',
-    'Credit Card',
-    'Investment',
-    'Custodial',
-    'Others'
-  ] as const;
-
-  const getHoldingCategory = (acc: Account): string => {
-    if (acc.customCategoryLabel && (HOLDING_CATEGORIES as readonly string[]).includes(acc.customCategoryLabel)) {
-      return acc.customCategoryLabel;
-    }
-    const lowerName = (acc.name || '').toLowerCase();
-    if (acc.isCustodial) return 'Custodial';
-    if (acc.type === 'CREDIT_CARD') return 'Credit Card';
-    if (acc.type === 'POINTS') return 'Points';
-    if (acc.type === 'TRANSIT') return 'Transit';
-    if (acc.type === 'STORE_WALLET' || acc.type === 'DIGITAL_WALLET') return 'Wallets';
-    if (acc.type === 'LOAN_RECEIVABLE') return 'Loan';
-    if (acc.type === 'INVESTMENT' || acc.type === 'PRIZE_BOND') return 'Investment';
-    if (lowerName.includes('with abu') || lowerName.includes('family') || lowerName.includes('mama')) return 'With Family';
-    if (lowerName.includes('friend')) return 'With Friend';
-    if (acc.type === 'FOREIGN_CASH' || lowerName.includes('at home') || lowerName.includes('cupboard')) return 'Cash at Home';
-    if (acc.type === 'CASH' || lowerName.includes('cash in wallet')) return 'Cash in Wallet';
-    if (acc.type === 'BANK') return 'Bank';
-    return 'Others';
-  };
-
-  const holdingCategoryTotals = useMemo(() => {
-    const map = new Map<string, { category: string; totalPKR: number; count: number }>();
-    for (const cat of HOLDING_CATEGORIES) {
-      map.set(cat, { category: cat, totalPKR: 0, count: 0 });
-    }
-    for (const acc of accounts) {
-      const cat = getHoldingCategory(acc);
-      const rate = getSyncFXRate(acc.currency, fxRates);
-      const balPKR = (acc.currentBalance || 0) * rate;
-      const entry = map.get(cat) || { category: cat, totalPKR: 0, count: 0 };
-      entry.totalPKR += balPKR;
-      if (Math.abs(acc.currentBalance || 0) >= 0.005) entry.count += 1;
-      map.set(cat, entry);
-    }
-    return Array.from(map.values()).filter(e => e.count > 0 || Math.abs(e.totalPKR) >= 0.01);
-  }, [accounts, fxRates]);
+  const holdingCategoryTotals = useMemo(
+    () => computeHoldingCategoryTotals(accounts, fxRates),
+    [accounts, fxRates]
+  );
 
   const handleChangeHoldingCategory = async (acc: Account, nextCat: string) => {
     const typePatch: Partial<Account> = {
@@ -346,7 +247,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     else if (nextCat === 'Loan') typePatch.type = 'LOAN_RECEIVABLE';
     else if (nextCat === 'Cash in Wallet') typePatch.type = 'CASH';
     else if (nextCat === 'Cash at Home') typePatch.type = 'FOREIGN_CASH';
-    else if (nextCat === 'Wallets') typePatch.type = acc.type === 'DIGITAL_WALLET' ? 'DIGITAL_WALLET' : 'STORE_WALLET';
+    else if (nextCat === 'Digital Wallets') typePatch.type = 'DIGITAL_WALLET';
+    else if (nextCat === 'Store Wallets') typePatch.type = 'STORE_WALLET';
     else if (nextCat === 'Transit') typePatch.type = 'TRANSIT';
     else if (nextCat === 'Points') typePatch.type = 'POINTS';
     else if (nextCat === 'Credit Card') typePatch.type = 'CREDIT_CARD';
@@ -393,22 +295,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return { ccAccounts, totalPendingPKR, creditCards };
   }, [accounts, cardMappings, fxRates]);
 
-  const currencyTotals = useMemo(() => {
-    const map = new Map<string, { currency: string; total: number; pkrEquiv: number; accountCount: number }>();
-    for (const acc of accounts) {
-      if (acc.isCustodial) continue;
-      const bal = Number(acc.currentBalance || 0);
-      if (Math.abs(bal) < 0.005) continue;
-      const cur = acc.currency || 'PKR';
-      const rate = getSyncFXRate(cur, fxRates);
-      const existing = map.get(cur) || { currency: cur, total: 0, pkrEquiv: 0, accountCount: 0 };
-      existing.total = Math.round((existing.total + bal) * 100) / 100;
-      existing.pkrEquiv = Math.round((existing.pkrEquiv + bal * rate) * 100) / 100;
-      existing.accountCount += 1;
-      map.set(cur, existing);
-    }
-    return Array.from(map.values()).sort((a, b) => b.pkrEquiv - a.pkrEquiv);
-  }, [accounts, fxRates]);
+  const currencyTotals = useMemo(() => computeCurrencyTotals(accounts, fxRates), [accounts, fxRates]);
 
   const incomeAndExpenseTables = useMemo(() => {
     const currentYM = new Date().toISOString().slice(0, 7);

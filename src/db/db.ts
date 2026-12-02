@@ -42,6 +42,7 @@ export const AED_CARDS_TYPE_PATCH_KEY = 'aed_cards_type_patch_2026_12_01_v1';
 export const CC_BALANCES_SYNC_DEC_2026_KEY = 'cc_balances_sync_2026_12_02_v2';
 export const AUDIT_DEC_2026_V3_KEY = 'audit_dec_2026_v4';
 export const REMOVE_ADCB_365_SAMPLE_KEY = 'remove_adcb_365_87_sample_2026_12_02_v1';
+export const CARREFOUR_POINTS_PATCH_KEY = 'carrefour_points_type_patch_2026_12_02_v1';
 export const PUBLIC_ONBOARDING_COMPLETED_KEY = 'v2_onboarding_completed';
 
 export interface AppSetting {
@@ -783,6 +784,18 @@ export async function initializeDatabase(): Promise<{ needsOnboarding: boolean }
       await recalculateAllAccountBalances();
     }
     await db.app_settings.put({ key: REMOVE_ADCB_365_SAMPLE_KEY, value: new Date().toISOString() });
+  }
+
+  const carrefourPointsPatched = await db.app_settings.get(CARREFOUR_POINTS_PATCH_KEY);
+  if (!carrefourPointsPatched) {
+    const carrefourPoints = await db.accounts.get('carrefour-share-points-aed');
+    if (carrefourPoints && carrefourPoints.type === 'INVESTMENT' && !carrefourPoints.customCategoryLabel) {
+      await db.accounts.update('carrefour-share-points-aed', {
+        type: 'POINTS',
+        updatedAt: new Date().toISOString()
+      });
+    }
+    await db.app_settings.put({ key: CARREFOUR_POINTS_PATCH_KEY, value: new Date().toISOString() });
   }
 
   // Initialize blocked OTP counter & settings
