@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeftRight, CreditCard, X, ArrowRight, CheckCircle2 } from 'lucide-react';
-import { Account, FXRate, Transaction } from '../types';
+import { Account, Currency, FXRate, Transaction } from '../types';
 import { db, recalculateAllAccountBalances } from '../db/db';
 import { convertCurrencySync } from '../services/fxService';
 import { formatCurrencyMasked, getLocalISODate, getLocalTimeHHMM } from '../utils/formatters';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
+
+const GENERAL_LOAN_OPTION_ID = '__GENERAL_LOAN__';
 
 interface TransferModalProps {
   isOpen: boolean;
@@ -14,7 +16,7 @@ interface TransferModalProps {
   isPrivacyMasked: boolean;
   initialFromAccountId?: string;
   initialToAccountId?: string;
-  initialMode?: 'TRANSFER' | 'CREDIT_CARD_PAYMENT' | 'LOAN_REPAYMENT';
+  initialMode?: 'TRANSFER' | 'CREDIT_CARD_PAYMENT' | 'LOAN_REPAYMENT' | 'GIVE_LOAN';
   onCompleted: () => void;
 }
 
@@ -29,13 +31,14 @@ export const TransferModal: React.FC<TransferModalProps> = ({
   initialMode = 'TRANSFER',
   onCompleted
 }) => {
-  const [mode, setMode] = useState<'TRANSFER' | 'CREDIT_CARD_PAYMENT' | 'LOAN_REPAYMENT'>(initialMode);
+  const [mode, setMode] = useState<'TRANSFER' | 'CREDIT_CARD_PAYMENT' | 'LOAN_REPAYMENT' | 'GIVE_LOAN'>(initialMode);
   const [fromId, setFromId] = useState<string>(initialFromAccountId || '');
   const [toId, setToId] = useState<string>(initialToAccountId || '');
   const [amount, setAmount] = useState<string>('');
   const [destAmountOverride, setDestAmountOverride] = useState<string>('');
   const [date, setDate] = useState<string>(() => getLocalISODate());
   const [transactionTime, setTransactionTime] = useState<string>(() => getLocalTimeHHMM());
+  const [beneficiary, setBeneficiary] = useState<string>('');
   const [note, setNote] = useState<string>('');
   const [isSaving, setIsSaving] = useState(false);
 
@@ -59,13 +62,26 @@ export const TransferModal: React.FC<TransferModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setMode(initialMode);
-    const defaultFrom = initialFromAccountId || liquidSources[0]?.id || accounts[0]?.id || '';
-    const targetList = initialMode === 'CREDIT_CARD_PAYMENT' && creditCards.length > 0 ? creditCards : accounts;
-    const defaultTo =
+    let defaultFrom = initialFromAccountId || liquidSources[0]?.id || accounts[0]?.id || '';
+    if (initialMode === 'LOAN_REPAYMENT' && !initialFromAccountId) {
+      const activeLoan = loanReceivables.find(l => (l.currentBalance || 0) > 0) || loanReceivables[0];
+      defaultFrom = activeLoan?.id || GENERAL_LOAN_OPTION_ID;
+    } else if (initialMode === 'GIVE_LOAN' && !initialFromAccountId) {
+      defaultFrom = bankDestinations[0]?.id || liquidSources[0]?.id || accounts[0]?.id || '';
+    }
+
+    const targetList =
+      initialMode === 'CREDIT_CARD_PAYMENT' && creditCards.length > 0
+        ? creditCards
+        : initialMode === 'LOAN_REPAYMENT' && bankDestinations.length > 0
+        ? bankDestinations
+        : initialMode === 'GIVE_LOAN'
+        ? loanReceivables
+        : accounts;
+    let defaultTo =
       initialToAccountId ||
       targetList.find(a => a.id !== defaultFrom)?.id ||
-      accounts.find(a => a.id !== defaultFrom)?.id ||
-      '';
+      (initialMode === 'GIVE_LOAN' ? GENERAL_LOAN_OPTION_ID : accounts.find(a => a.id !== defaultFrom)?.id || '');
     setFromId(defaultFrom);
     setToId(defaultTo);
     if (initialMode === 'CREDIT_CARD_PAYMENT' && defaultTo) {
@@ -79,10 +95,14 @@ export const TransferModal: React.FC<TransferModalProps> = ({
       } else {
         setAmount('');
       }
+    } else if (initialMode === 'LOAN_REPAYMENT' && defaultFrom !== GENERAL_LOAN_OPTION_ID) {
+      const loanAcc = accounts.find(a => a.id === defaultFrom);
+      setAmount(loanAcc && (loanAcc.currentBalance || 0) > 0 ? String(loanAcc.currentBalance) : '');
     } else {
       setAmount('');
     }
     setDestAmountOverride('');
+    setBeneficiary('');
     setNote('');
   }, [isOpen, initialFromAccountId, initialToAccountId, initialMode]);
 
@@ -90,6 +110,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
 
   const fromAcc = accounts.find(a => a.id === fromId);
   const toAcc = accounts.find(a => a.id === toId);
+  const effectiveCurrency: Currency = (fromAcc?.currency || toAcc?.currency || 'AED') as Currency;
   const numAmount = parseFloat(amount) || 0;
   const isCrossCurrency = Boolean(fromAcc && toAcc && fromAcc.currency !== toAcc.currency);
   const autoConvertedDest = fromAcc && toAcc
@@ -99,43 +120,88 @@ export const TransferModal: React.FC<TransferModalProps> = ({
     ? parseFloat(destAmountOverride) || 0
     : Number(autoConvertedDest.toFixed(2));
 
+  const ensureGeneralLoanAccount = async (cur: Currency): Promise<Account> => {
+    const generalId = `general-loan-${cur.toLowerCase()}`;
+    const existing = await db.accounts.get(generalId);
+    if (existing) return existing;
+    const created: Account = {
+      id: generalId,
+      name: `General Loan (${cur})`,
+      type: 'LOAN_RECEIVABLE',
+      currency: cur,
+      initialBalance: 0,
+      currentBalance: 0,
+      isCustodial: false,
+      isKhumsExempt: false,
+      country: cur === 'AED' ? 'AE' : 'PK'
+    };
+    await db.accounts.add(created);
+    return created;
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fromAcc || !toAcc || fromAcc.id === toAcc.id || numAmount <= 0) return;
+    if (numAmount <= 0) return;
+    if (fromId !== GENERAL_LOAN_OPTION_ID && !fromAcc) return;
+    if (toId !== GENERAL_LOAN_OPTION_ID && !toAcc) return;
+    if (fromId === toId) return;
 
     setIsSaving(true);
     try {
-      const amountPKR = convertCurrencySync(numAmount, fromAcc.currency, 'PKR', fxRates);
+      const fallbackCurrency = (fromAcc?.currency || toAcc?.currency || 'AED') as Currency;
+      const resolvedFromAcc = fromId === GENERAL_LOAN_OPTION_ID
+        ? await ensureGeneralLoanAccount(fallbackCurrency)
+        : fromAcc!;
+      const resolvedToAcc = toId === GENERAL_LOAN_OPTION_ID
+        ? await ensureGeneralLoanAccount(fallbackCurrency)
+        : toAcc!;
+
+      if (resolvedFromAcc.id === resolvedToAcc.id) return;
+
+      const trimmedBeneficiary = beneficiary.trim();
+      const amountPKR = convertCurrencySync(numAmount, resolvedFromAcc.currency, 'PKR', fxRates);
+      const isLoanMode = mode === 'LOAN_REPAYMENT' || mode === 'GIVE_LOAN';
       const tx: Transaction = {
         id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         date,
         transactionTime: transactionTime || undefined,
-        type: mode === 'LOAN_REPAYMENT' ? 'TRANSFER' : mode,
+        type: isLoanMode ? 'TRANSFER' : mode,
         amount: numAmount,
-        currency: fromAcc.currency,
+        currency: resolvedFromAcc.currency,
         convertedAmountPKR: amountPKR,
         fxRateUsed: numAmount > 0 ? amountPKR / numAmount : 1,
         category:
           mode === 'CREDIT_CARD_PAYMENT'
             ? 'Credit Card Bill'
+            : isLoanMode
+            ? 'Loan'
+            : 'Transfer',
+        subCategory:
+          mode === 'GIVE_LOAN'
+            ? 'Loan Given'
             : mode === 'LOAN_REPAYMENT'
             ? 'Loan Repayment'
-            : 'Transfer',
+            : undefined,
+        subBeneficiary: isLoanMode ? (trimmedBeneficiary || undefined) : undefined,
         merchantOrRecipient:
           mode === 'CREDIT_CARD_PAYMENT'
-            ? `Pay ${toAcc.name}`
+            ? `Pay ${resolvedToAcc.name}`
+            : mode === 'GIVE_LOAN'
+            ? (trimmedBeneficiary ? `Loan Given: ${trimmedBeneficiary}` : `Loan Given: ${resolvedFromAcc.name} → ${resolvedToAcc.name}`)
             : mode === 'LOAN_REPAYMENT'
-            ? `Loan Repaid: ${fromAcc.name} → ${toAcc.name}`
-            : `${fromAcc.name} → ${toAcc.name}`,
-        sourceAccountId: fromAcc.id,
-        destinationAccountId: toAcc.id,
-        destinationAmount: isCrossCurrency ? finalDestAmount : numAmount,
+            ? (trimmedBeneficiary ? `Loan Repaid: ${trimmedBeneficiary}` : `Loan Repaid: ${resolvedFromAcc.name} → ${resolvedToAcc.name}`)
+            : `${resolvedFromAcc.name} → ${resolvedToAcc.name}`,
+        sourceAccountId: resolvedFromAcc.id,
+        destinationAccountId: resolvedToAcc.id,
+        destinationAmount: resolvedFromAcc.currency !== resolvedToAcc.currency ? finalDestAmount : numAmount,
         description:
           note.trim() ||
           (mode === 'CREDIT_CARD_PAYMENT'
             ? 'Card Settlement'
+            : mode === 'GIVE_LOAN'
+            ? `Loan given from ${resolvedFromAcc.name}${trimmedBeneficiary ? ` to ${trimmedBeneficiary}` : ''}`
             : mode === 'LOAN_REPAYMENT'
-            ? `Loan Repayment received into ${toAcc.name}`
+            ? `Loan Repayment received into ${resolvedToAcc.name}${trimmedBeneficiary ? ` from ${trimmedBeneficiary}` : ''}`
             : 'Internal Account Transfer'),
         status: 'CONFIRMED',
         createdAt: new Date().toISOString()
@@ -177,7 +243,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
         </div>
 
         {/* Mode Toggle */}
-        <div className="grid grid-cols-3 gap-1.5 bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-200 dark:border-slate-800 text-[11px] font-bold">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-200 dark:border-slate-800 text-[11px] font-bold">
           <button
             type="button"
             onClick={() => setMode('TRANSFER')}
@@ -210,6 +276,24 @@ export const TransferModal: React.FC<TransferModalProps> = ({
           <button
             type="button"
             onClick={() => {
+              setMode('GIVE_LOAN');
+              const defFrom = bankDestinations[0]?.id || liquidSources[0]?.id || accounts[0]?.id || '';
+              setFromId(defFrom);
+              const defTo = loanReceivables[0]?.id || GENERAL_LOAN_OPTION_ID;
+              setToId(defTo);
+              setAmount('');
+            }}
+            className={`py-2 px-1 rounded-lg transition flex items-center justify-center space-x-1 ${
+              mode === 'GIVE_LOAN'
+                ? 'bg-amber-600 text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            <span>Give Loan</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               setMode('LOAN_REPAYMENT');
               const activeLoan = loanReceivables.find(l => (l.currentBalance || 0) > 0) || loanReceivables[0];
               if (activeLoan) {
@@ -217,6 +301,8 @@ export const TransferModal: React.FC<TransferModalProps> = ({
                 if ((activeLoan.currentBalance || 0) > 0) {
                   setAmount(String(activeLoan.currentBalance));
                 }
+              } else {
+                setFromId(GENERAL_LOAN_OPTION_ID);
               }
               if (bankDestinations.length > 0) {
                 setToId(bankDestinations[0].id);
@@ -236,7 +322,11 @@ export const TransferModal: React.FC<TransferModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">
-                {mode === 'LOAN_REPAYMENT' ? 'Loan Account (Being Repaid)' : 'From Account'}
+                {mode === 'LOAN_REPAYMENT'
+                  ? 'Loan Account (Being Repaid)'
+                  : mode === 'GIVE_LOAN'
+                  ? 'From Bank / Wallet / Cash'
+                  : 'From Account'}
               </label>
               <select
                 value={fromId}
@@ -252,11 +342,22 @@ export const TransferModal: React.FC<TransferModalProps> = ({
                 className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-900 dark:text-white"
                 required
               >
-                {(mode === 'LOAN_REPAYMENT' && loanReceivables.length > 0 ? loanReceivables : accounts).map(a => (
-                  <option key={a.id} value={a.id}>
-                    {a.name} ({formatCurrencyMasked(a.currentBalance || 0, a.currency, isPrivacyMasked)})
-                  </option>
-                ))}
+                {mode === 'LOAN_REPAYMENT' ? (
+                  <>
+                    {loanReceivables.map(a => (
+                      <option key={a.id} value={a.id}>
+                        {a.name} ({formatCurrencyMasked(a.currentBalance || 0, a.currency, isPrivacyMasked)})
+                      </option>
+                    ))}
+                    <option value={GENERAL_LOAN_OPTION_ID}>General Loan (No Named Person)</option>
+                  </>
+                ) : (
+                  (mode === 'GIVE_LOAN' && bankDestinations.length > 0 ? bankDestinations : accounts).map(a => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} ({formatCurrencyMasked(a.currentBalance || 0, a.currency, isPrivacyMasked)})
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 
@@ -266,6 +367,8 @@ export const TransferModal: React.FC<TransferModalProps> = ({
                   ? 'To Credit Card'
                   : mode === 'LOAN_REPAYMENT'
                   ? 'Receive Into Bank / Wallet'
+                  : mode === 'GIVE_LOAN'
+                  ? 'To Loan Receivable'
                   : 'To Account'}
               </label>
               <select
@@ -274,26 +377,52 @@ export const TransferModal: React.FC<TransferModalProps> = ({
                 className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-900 dark:text-white"
                 required
               >
-                {(mode === 'CREDIT_CARD_PAYMENT' && creditCards.length > 0
-                  ? creditCards
-                  : mode === 'LOAN_REPAYMENT' && bankDestinations.length > 0
-                  ? bankDestinations
-                  : accounts
-                )
-                  .filter(a => a.id !== fromId)
-                  .map(a => (
-                    <option key={a.id} value={a.id}>
-                      {a.name} ({formatCurrencyMasked(a.currentBalance || 0, a.currency, isPrivacyMasked)})
-                    </option>
-                  ))}
+                {mode === 'GIVE_LOAN' ? (
+                  <>
+                    {loanReceivables.map(a => (
+                      <option key={a.id} value={a.id}>
+                        {a.name} ({formatCurrencyMasked(a.currentBalance || 0, a.currency, isPrivacyMasked)})
+                      </option>
+                    ))}
+                    <option value={GENERAL_LOAN_OPTION_ID}>General Loan (No Named Person)</option>
+                  </>
+                ) : (
+                  (mode === 'CREDIT_CARD_PAYMENT' && creditCards.length > 0
+                    ? creditCards
+                    : mode === 'LOAN_REPAYMENT' && bankDestinations.length > 0
+                    ? bankDestinations
+                    : accounts
+                  )
+                    .filter(a => a.id !== fromId)
+                    .map(a => (
+                      <option key={a.id} value={a.id}>
+                        {a.name} ({formatCurrencyMasked(a.currentBalance || 0, a.currency, isPrivacyMasked)})
+                      </option>
+                    ))
+                )}
               </select>
             </div>
           </div>
 
+          {(mode === 'GIVE_LOAN' || mode === 'LOAN_REPAYMENT') && (
+            <div>
+              <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">
+                Person / Beneficiary (Optional)
+              </label>
+              <input
+                type="text"
+                value={beneficiary}
+                onChange={e => setBeneficiary(e.target.value)}
+                placeholder="e.g. Ali, Friend, Colleague (leave blank for General)"
+                className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+              />
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">
-                Amount ({fromAcc?.currency || 'AED'})
+                Amount ({effectiveCurrency})
               </label>
               <input
                 type="number"

@@ -609,31 +609,51 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block mb-1.5">
               1. Is this Income or Expense?
             </label>
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-semibold">
+            <div className="grid grid-cols-3 sm:grid-cols-7 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-semibold">
               {(
                 [
                   { id: 'INCOME', label: '+ Income', cls: 'bg-emerald-950 text-emerald-300 border border-emerald-800' },
                   { id: 'EXPENSE', label: '− Expense', cls: 'bg-rose-950 text-rose-300 border border-rose-800' },
                   { id: 'TRANSFER', label: 'Transfer', cls: 'bg-blue-950 text-blue-300 border border-blue-800' },
+                  { id: 'GIVE_LOAN', label: 'Give Loan', cls: 'bg-amber-950 text-amber-300 border border-amber-800' },
                   { id: 'LOAN_REPAYMENT', label: 'Loan Repaid', cls: 'bg-indigo-950 text-indigo-300 border border-indigo-800' },
                   { id: 'CREDIT_CARD_SWIPE', label: 'CC Swipe', cls: 'bg-purple-950 text-purple-300 border border-purple-800' },
                   { id: 'CREDIT_CARD_PAYMENT', label: 'CC Pay', cls: 'bg-cyan-950 text-cyan-300 border border-cyan-800' }
                 ] as const
               ).map(t => {
+                const isLoanRepaidSelected =
+                  type === 'TRANSFER' && ((category === 'Loan' && subCategory === 'Loan Repayment') || category === 'Loan Repayment');
+                const isGiveLoanSelected =
+                  type === 'TRANSFER' && category === 'Loan' && subCategory === 'Loan Given';
                 const isSelected =
                   t.id === 'LOAN_REPAYMENT'
-                    ? type === 'TRANSFER' && category === 'Loan Repayment'
+                    ? isLoanRepaidSelected
+                    : t.id === 'GIVE_LOAN'
+                    ? isGiveLoanSelected
                     : t.id === 'TRANSFER'
-                    ? type === 'TRANSFER' && category !== 'Loan Repayment'
+                    ? type === 'TRANSFER' && !isLoanRepaidSelected && !isGiveLoanSelected
                     : type === t.id;
                 return (
                   <button
                     key={t.id}
                     type="button"
                     onClick={() => {
-                      if (t.id === 'LOAN_REPAYMENT') {
+                      if (t.id === 'GIVE_LOAN') {
                         handleTypeSwitch('TRANSFER');
-                        setCategory('Loan Repayment');
+                        setCategory('Loan');
+                        setSubCategory('Loan Given');
+                        const bankAcc =
+                          accounts.find(a => a.type === 'BANK' && a.currency === currency) ||
+                          accounts.find(a => a.type === 'BANK');
+                        const loanAcc =
+                          accounts.find(a => a.type === 'LOAN_RECEIVABLE' && a.currency === currency) ||
+                          accounts.find(a => a.type === 'LOAN_RECEIVABLE');
+                        if (bankAcc) setSourceAccountId(bankAcc.id);
+                        if (loanAcc) setDestinationAccountId(loanAcc.id);
+                      } else if (t.id === 'LOAN_REPAYMENT') {
+                        handleTypeSwitch('TRANSFER');
+                        setCategory('Loan');
+                        setSubCategory('Loan Repayment');
                         const loanAcc =
                           accounts.find(a => a.type === 'LOAN_RECEIVABLE' && a.currency === currency) ||
                           accounts.find(a => a.type === 'LOAN_RECEIVABLE');
@@ -644,6 +664,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                         if (bankAcc) setDestinationAccountId(bankAcc.id);
                       } else {
                         handleTypeSwitch(t.id);
+                        if (t.id === 'TRANSFER') {
+                          setSubCategory('');
+                        }
                       }
                     }}
                     className={`py-1.5 rounded-lg transition ${
@@ -693,12 +716,20 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             </div>
           )}
 
+          {(() => {
+            const isLoanRepaidMode =
+              type === 'TRANSFER' && ((category === 'Loan' && subCategory === 'Loan Repayment') || category === 'Loan Repayment');
+            const isGiveLoanMode =
+              type === 'TRANSFER' && category === 'Loan' && subCategory === 'Loan Given';
+            return (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {type !== 'INCOME' && (
-              <div className={`${type !== 'TRANSFER' && type !== 'CREDIT_CARD_PAYMENT' ? 'sm:col-span-2' : ''} ${type === 'TRANSFER' && category === 'Loan Repayment' ? 'order-2' : 'order-1'}`}>
+              <div className={`${type !== 'TRANSFER' && type !== 'CREDIT_CARD_PAYMENT' ? 'sm:col-span-2' : ''} ${isLoanRepaidMode ? 'order-2' : 'order-1'}`}>
                 <label className="text-xs text-slate-400">
-                  {type === 'TRANSFER' && category === 'Loan Repayment'
+                  {isLoanRepaidMode
                     ? 'From Loan Account (Settled → 0)'
+                    : isGiveLoanMode
+                    ? 'From Bank / Wallet (Debited)'
                     : type === 'TRANSFER' || type === 'CREDIT_CARD_PAYMENT'
                     ? 'Paid From (Source Account)'
                     : 'Paid From Account'}
@@ -709,39 +740,12 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   className="w-full mt-1 px-2.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
                 >
                   {type === 'CREDIT_CARD_PAYMENT' && <option value="">Optional (Card only)</option>}
-                  {(type === 'TRANSFER' && category === 'Loan Repayment'
+                  {(isLoanRepaidMode
                     ? [
                         ...accounts.filter(a => a.type === 'LOAN_RECEIVABLE'),
                         ...accounts.filter(a => a.type !== 'LOAN_RECEIVABLE')
                       ]
-                    : accounts
-                  ).map(a => (
-                    <option key={a.id} value={a.id}>
-                      {a.name} ({a.currency}: {formatCurrency(a.currentBalance || 0, a.currency)})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {(type === 'TRANSFER' || type === 'INCOME' || type === 'CREDIT_CARD_PAYMENT') && (
-              <div className={`${type === 'INCOME' ? 'sm:col-span-2' : ''} ${type === 'TRANSFER' && category === 'Loan Repayment' ? 'order-1' : 'order-2'}`}>
-                <label className="text-xs text-slate-400">
-                  {type === 'INCOME'
-                    ? 'Deposited Into Account'
-                    : type === 'CREDIT_CARD_PAYMENT'
-                    ? 'Credit Card Paid (To)'
-                    : type === 'TRANSFER' && category === 'Loan Repayment'
-                    ? 'To Bank / Wallet (Credited)'
-                    : 'To Destination Account'}
-                </label>
-                <select
-                  value={destinationAccountId}
-                  onChange={e => setDestinationAccountId(e.target.value)}
-                  className="w-full mt-1 px-2.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
-                >
-                  <option value="">Select Account...</option>
-                  {(type === 'TRANSFER' && category === 'Loan Repayment'
+                    : isGiveLoanMode
                     ? [
                         ...accounts.filter(a => a.type !== 'LOAN_RECEIVABLE' && a.type !== 'CREDIT_CARD'),
                         ...accounts.filter(a => a.type === 'LOAN_RECEIVABLE' || a.type === 'CREDIT_CARD')
@@ -755,7 +759,48 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 </select>
               </div>
             )}
+
+            {(type === 'TRANSFER' || type === 'INCOME' || type === 'CREDIT_CARD_PAYMENT') && (
+              <div className={`${type === 'INCOME' ? 'sm:col-span-2' : ''} ${isLoanRepaidMode ? 'order-1' : 'order-2'}`}>
+                <label className="text-xs text-slate-400">
+                  {type === 'INCOME'
+                    ? 'Deposited Into Account'
+                    : type === 'CREDIT_CARD_PAYMENT'
+                    ? 'Credit Card Paid (To)'
+                    : isLoanRepaidMode
+                    ? 'To Bank / Wallet (Credited)'
+                    : isGiveLoanMode
+                    ? 'To Loan Receivable (Asset)'
+                    : 'To Destination Account'}
+                </label>
+                <select
+                  value={destinationAccountId}
+                  onChange={e => setDestinationAccountId(e.target.value)}
+                  className="w-full mt-1 px-2.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
+                >
+                  <option value="">Select Account...</option>
+                  {(isLoanRepaidMode
+                    ? [
+                        ...accounts.filter(a => a.type !== 'LOAN_RECEIVABLE' && a.type !== 'CREDIT_CARD'),
+                        ...accounts.filter(a => a.type === 'LOAN_RECEIVABLE' || a.type === 'CREDIT_CARD')
+                      ]
+                    : isGiveLoanMode
+                    ? [
+                        ...accounts.filter(a => a.type === 'LOAN_RECEIVABLE'),
+                        ...accounts.filter(a => a.type !== 'LOAN_RECEIVABLE')
+                      ]
+                    : accounts
+                  ).map(a => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} ({a.currency}: {formatCurrency(a.currentBalance || 0, a.currency)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
+            );
+          })()}
 
           {(() => {
             const srcAcc = type !== 'INCOME' ? accounts.find(a => a.id === sourceAccountId) : undefined;

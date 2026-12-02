@@ -930,7 +930,8 @@ Product number
       accounts
     );
     expect(parsed.direction).toBe('TRANSFER');
-    expect(parsed.category).toBe('Loan Repayment');
+    expect(parsed.category).toBe('Loan');
+    expect(parsed.subCategory).toBe('Loan Repayment');
     expect(parsed.inferredAccountId).toBe('qaim-loan-pkr');
     expect(parsed.destinationAccountId).toBe('al-habib-pkr');
     expect(parsed.transactionTime).toBe('14:20');
@@ -944,7 +945,9 @@ Product number
       currency: 'PKR',
       convertedAmountPKR: 2000,
       fxRateUsed: 1,
-      category: 'Loan Repayment',
+      category: 'Loan',
+      subCategory: 'Loan Repayment',
+      subBeneficiary: 'Qaim',
       merchantOrRecipient: parsed.merchantOrRecipient,
       sourceAccountId: parsed.inferredAccountId,
       destinationAccountId: parsed.destinationAccountId,
@@ -956,6 +959,40 @@ Product number
     const loanAfter = await db.accounts.get('qaim-loan-pkr');
     expect(bankAfter?.currentBalance).toBe(12000);
     expect(loanAfter?.currentBalance).toBe(3000);
+
+    // Give Loan without a person name (General Loan account)
+    await db.accounts.add({
+      id: 'general-loan-pkr',
+      name: 'General Loan (PKR)',
+      type: 'LOAN_RECEIVABLE',
+      currency: 'PKR',
+      initialBalance: 0,
+      currentBalance: 0,
+      isCustodial: false,
+      isKhumsExempt: false,
+      country: 'PK'
+    });
+    await db.transactions.add({
+      id: 'give-loan-1',
+      date: '2026-12-02',
+      type: 'TRANSFER',
+      amount: 3000,
+      currency: 'PKR',
+      convertedAmountPKR: 3000,
+      fxRateUsed: 1,
+      category: 'Loan',
+      subCategory: 'Loan Given',
+      merchantOrRecipient: 'Loan Given: Bank Al Habib → General Loan (PKR)',
+      sourceAccountId: 'al-habib-pkr',
+      destinationAccountId: 'general-loan-pkr',
+      status: 'CONFIRMED'
+    });
+    await recalculateAllAccountBalances();
+
+    const bankAfterGive = await db.accounts.get('al-habib-pkr');
+    const generalLoanAfter = await db.accounts.get('general-loan-pkr');
+    expect(bankAfterGive?.currentBalance).toBe(9000);
+    expect(generalLoanAfter?.currentBalance).toBe(3000);
   });
 
   it('restores full custom experience on fresh install via JSON backup and converts Apps Script UTC dates on Sheet pull', async () => {

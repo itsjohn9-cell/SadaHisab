@@ -613,7 +613,8 @@ export async function parseSMSMessage(
       destinationAccountId = inferredAccountId;
       inferredAccountId = matchedLoanAcc.id;
       direction = 'TRANSFER';
-      category = 'Loan Repayment';
+      category = 'Loan';
+      subCategory = 'Loan Repayment';
       merchant = `Loan Repaid: ${matchedLoanAcc.name}`;
       ruleApplied = `LOAN_REPAYMENT_MATCH: ${matchedLoanAcc.name}`;
     }

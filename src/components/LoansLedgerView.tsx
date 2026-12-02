@@ -48,6 +48,7 @@ export const LoansLedgerView: React.FC = () => {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [fxRates, setFxRates] = useState<FXRate[]>([]);
   const [repayLoanAccId, setRepayLoanAccId] = useState<string | null>(null);
+  const [isGiveLoanOpen, setIsGiveLoanOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'RECEIVABLES' | 'LIABILITIES'>('RECEIVABLES');
 
   // Khums Cutoff Date Configuration
@@ -343,8 +344,9 @@ export const LoansLedgerView: React.FC = () => {
         currency: repayingLoan.currency,
         convertedAmountPKR: repayingLoan.currency === 'PKR' ? repaymentAmount : repaymentAmount * 76.5,
         fxRateUsed: repayingLoan.currency === 'PKR' ? 1 : 76.5,
-        category: 'Loan Settlement',
-        subCategory: isLent ? 'Loan Collection' : 'Loan Repayment',
+        category: 'Loan',
+        subCategory: isLent ? 'Loan Repayment' : 'Loan Given',
+        subBeneficiary: repayingLoan.counterpartyName,
         merchantOrRecipient: repayingLoan.counterpartyName,
         sourceAccountId: isLent ? undefined : repaymentAccountId,
         destinationAccountId: isLent ? repaymentAccountId : undefined,
@@ -405,13 +407,22 @@ export const LoansLedgerView: React.FC = () => {
           </p>
         </div>
 
-        <button
-          onClick={() => setIsNewLoanOpen(true)}
-          className="px-4 py-2 bg-amber-400 hover:bg-amber-300 text-slate-900 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-md transition-all self-start md:self-auto"
-        >
-          <Plus className="w-4 h-4" />
-          Add Loan / Debt
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+          <button
+            onClick={() => setIsGiveLoanOpen(true)}
+            className="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-md transition-all"
+          >
+            <ArrowUpRight className="w-4 h-4" />
+            Give Loan (From Bank)
+          </button>
+          <button
+            onClick={() => setIsNewLoanOpen(true)}
+            className="px-4 py-2 bg-amber-400 hover:bg-amber-300 text-slate-900 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-md transition-all"
+          >
+            <Plus className="w-4 h-4" />
+            Add Loan / Debt
+          </button>
+        </div>
       </div>
 
       {/* Tabs */}
@@ -946,15 +957,19 @@ export const LoansLedgerView: React.FC = () => {
       <KematiTrackerCard />
 
       <TransferModal
-        isOpen={Boolean(repayLoanAccId)}
-        onClose={() => setRepayLoanAccId(null)}
+        isOpen={Boolean(repayLoanAccId) || isGiveLoanOpen}
+        onClose={() => {
+          setRepayLoanAccId(null);
+          setIsGiveLoanOpen(false);
+        }}
         accounts={accounts}
         fxRates={fxRates}
         isPrivacyMasked={false}
-        initialMode="LOAN_REPAYMENT"
+        initialMode={isGiveLoanOpen ? 'GIVE_LOAN' : 'LOAN_REPAYMENT'}
         initialFromAccountId={repayLoanAccId || undefined}
         onCompleted={() => {
           setRepayLoanAccId(null);
+          setIsGiveLoanOpen(false);
           loadData();
         }}
       />

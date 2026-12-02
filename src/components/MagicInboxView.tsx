@@ -438,8 +438,11 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
       return;
     }
 
+    const isLoanRepayItem =
+      item.direction === 'TRANSFER' &&
+      ((item.category === 'Loan' && item.subCategory === 'Loan Repayment') || item.category === 'Loan Repayment');
     const rememberAccId =
-      item.direction === 'TRANSFER' && item.category === 'Loan Repayment' && item.destinationAccountId
+      isLoanRepayItem && item.destinationAccountId
         ? item.destinationAccountId
         : item.inferredAccountId;
     if (
@@ -600,8 +603,11 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
 
     await db.transactions.add(newTx);
       pushTransactionToGoogleSheet(newTx, 'ADD').catch(() => {});
+      const isLoanRepayBatchItem =
+        item.direction === 'TRANSFER' &&
+        ((item.category === 'Loan' && item.subCategory === 'Loan Repayment') || item.category === 'Loan Repayment');
       const rememberAccId =
-        item.direction === 'TRANSFER' && item.category === 'Loan Repayment' && item.destinationAccountId
+        isLoanRepayBatchItem && item.destinationAccountId
           ? item.destinationAccountId
           : item.inferredAccountId;
       if (
@@ -1000,7 +1006,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                     <div className="bg-slate-950/90 border border-emerald-800/50 rounded-xl p-3 space-y-2.5 text-xs">
                       <div>
                         <label className="text-[10px] text-slate-400 block mb-1">1. Income or Expense?</label>
-                        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 bg-slate-900 p-1 rounded-lg border border-slate-700">
+                        <div className="grid grid-cols-3 sm:grid-cols-7 gap-1 bg-slate-900 p-1 rounded-lg border border-slate-700">
                           {(
                             [
                               { id: 'INCOME', label: '+ Income' },
@@ -1008,28 +1014,48 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                               { id: 'CREDIT_CARD_SWIPE', label: 'CC Swipe' },
                               { id: 'CREDIT_CARD_PAYMENT', label: 'CC Pay' },
                               { id: 'TRANSFER', label: 'Transfer' },
+                              { id: 'GIVE_LOAN', label: 'Give Loan' },
                               { id: 'LOAN_REPAYMENT', label: 'Loan Repaid' }
                             ] as const
                           ).map(opt => {
-                            const isLoanRepayActive =
-                              opt.id === 'LOAN_REPAYMENT' &&
+                            const isLoanRepaySelected =
                               item.direction === 'TRANSFER' &&
-                              item.category === 'Loan Repayment';
-                            const isTransferActive =
-                              opt.id === 'TRANSFER' &&
+                              ((item.category === 'Loan' && item.subCategory === 'Loan Repayment') || item.category === 'Loan Repayment');
+                            const isGiveLoanSelected =
                               item.direction === 'TRANSFER' &&
-                              item.category !== 'Loan Repayment';
+                              item.category === 'Loan' &&
+                              item.subCategory === 'Loan Given';
                             const isActive =
                               opt.id === 'LOAN_REPAYMENT'
-                                ? isLoanRepayActive
+                                ? isLoanRepaySelected
+                                : opt.id === 'GIVE_LOAN'
+                                ? isGiveLoanSelected
                                 : opt.id === 'TRANSFER'
-                                ? isTransferActive
+                                ? item.direction === 'TRANSFER' && !isLoanRepaySelected && !isGiveLoanSelected
                                 : item.direction === opt.id;
                             return (
                               <button
                                 key={opt.id}
                                 type="button"
                                 onClick={() => {
+                                  if (opt.id === 'GIVE_LOAN') {
+                                    const currentSrc = accounts.find(a => a.id === item.inferredAccountId);
+                                    const bankAcc =
+                                      (currentSrc && currentSrc.type !== 'LOAN_RECEIVABLE' ? currentSrc : undefined) ||
+                                      accounts.find(a => a.type === 'BANK' && a.currency === (item.currency || 'PKR')) ||
+                                      accounts.find(a => a.type === 'BANK');
+                                    const loanAcc =
+                                      accounts.find(a => a.type === 'LOAN_RECEIVABLE' && a.currency === (item.currency || 'PKR')) ||
+                                      accounts.find(a => a.type === 'LOAN_RECEIVABLE');
+                                    handleUpdateField(item.id, {
+                                      direction: 'TRANSFER',
+                                      category: 'Loan',
+                                      subCategory: 'Loan Given',
+                                      inferredAccountId: bankAcc?.id || item.inferredAccountId,
+                                      destinationAccountId: loanAcc?.id || item.destinationAccountId
+                                    });
+                                    return;
+                                  }
                                   if (opt.id === 'LOAN_REPAYMENT') {
                                     const currentSrc = accounts.find(a => a.id === item.inferredAccountId);
                                     const loanAcc =
@@ -1041,7 +1067,8 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                                       accounts.find(a => a.type === 'BANK');
                                     handleUpdateField(item.id, {
                                       direction: 'TRANSFER',
-                                      category: 'Loan Repayment',
+                                      category: 'Loan',
+                                      subCategory: 'Loan Repayment',
                                       inferredAccountId: loanAcc?.id || item.inferredAccountId,
                                       destinationAccountId: bankAcc?.id || item.destinationAccountId
                                     });
@@ -1061,15 +1088,21 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                                         ? 'Credit Card Payment'
                                         : nextDir === 'TRANSFER'
                                         ? 'Transfer'
-                                        : item.category === 'Loan Repayment'
+                                        : (item.category === 'Loan Repayment' || item.category === 'Loan')
                                         ? 'Uncategorized'
-                                        : item.category
+                                        : item.category,
+                                    subCategory:
+                                      nextDir === 'TRANSFER' && (item.subCategory === 'Loan Repayment' || item.subCategory === 'Loan Given')
+                                        ? undefined
+                                        : item.subCategory
                                   });
                                 }}
                                 className={`py-1 rounded text-[10px] font-semibold transition ${
                                   isActive
                                     ? opt.id === 'INCOME' || opt.id === 'CREDIT_CARD_PAYMENT' || opt.id === 'LOAN_REPAYMENT'
                                       ? 'bg-emerald-600 text-white'
+                                      : opt.id === 'GIVE_LOAN'
+                                      ? 'bg-amber-600 text-white'
                                       : 'bg-rose-600 text-white'
                                     : 'text-slate-400 hover:text-white'
                                 }`}
@@ -1138,11 +1171,22 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                             '';
                           const dstAcc = accounts.find(a => a.id === effectiveDestId);
                           const isCCPay = item.direction === 'CREDIT_CARD_PAYMENT';
-                          const isLoanRepay = item.direction === 'TRANSFER' && item.category === 'Loan Repayment';
+                          const isLoanRepay =
+                            item.direction === 'TRANSFER' &&
+                            ((item.category === 'Loan' && item.subCategory === 'Loan Repayment') || item.category === 'Loan Repayment');
+                          const isGiveLoan =
+                            item.direction === 'TRANSFER' &&
+                            item.category === 'Loan' &&
+                            item.subCategory === 'Loan Given';
                           const srcOptions = isLoanRepay
                             ? [
                                 ...accounts.filter(a => a.type === 'LOAN_RECEIVABLE'),
                                 ...accounts.filter(a => a.type !== 'LOAN_RECEIVABLE')
+                              ]
+                            : isGiveLoan
+                            ? [
+                                ...accounts.filter(a => a.type !== 'LOAN_RECEIVABLE' && a.type !== 'CREDIT_CARD'),
+                                ...accounts.filter(a => a.type === 'LOAN_RECEIVABLE' || a.type === 'CREDIT_CARD')
                               ]
                             : accounts;
                           const destOptions = isCCPay
@@ -1155,6 +1199,11 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                                 ...accounts.filter(a => a.type !== 'LOAN_RECEIVABLE' && a.type !== 'CREDIT_CARD' && a.id !== item.inferredAccountId),
                                 ...accounts.filter(a => (a.type === 'LOAN_RECEIVABLE' || a.type === 'CREDIT_CARD') && a.id !== item.inferredAccountId)
                               ]
+                            : isGiveLoan
+                            ? [
+                                ...accounts.filter(a => a.type === 'LOAN_RECEIVABLE' && a.id !== item.inferredAccountId),
+                                ...accounts.filter(a => a.type !== 'LOAN_RECEIVABLE' && a.id !== item.inferredAccountId)
+                              ]
                             : accounts.filter(a => a.id !== item.inferredAccountId);
                           const crossCurrency = Boolean(dstAcc && srcAcc && dstAcc.currency !== (item.currency || srcAcc.currency));
                           return (
@@ -1166,6 +1215,8 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                                       ? 'Paid From (Source Bank/Wallet)'
                                       : isLoanRepay
                                       ? 'From Loan Account (Settled → 0)'
+                                      : isGiveLoan
+                                      ? 'From Bank / Wallet (Debited)'
                                       : 'From Account'}
                                   </label>
                                   <select
@@ -1192,6 +1243,8 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                                       ? 'To Credit Card (Destination)'
                                       : isLoanRepay
                                       ? 'To Bank / Wallet (Credited)'
+                                      : isGiveLoan
+                                      ? 'To Loan Receivable (Asset)'
                                       : 'To Account (Destination)'}
                                   </label>
                                   <select
@@ -1237,6 +1290,8 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                                   ? 'Subtracts from Source & reduces Credit Card pending — Net Total stays identical (no double counting).'
                                   : isLoanRepay
                                   ? 'Loan Repaid — subtracts from Loan (toward 0) & adds to Bank (Net Total unchanged).'
+                                  : isGiveLoan
+                                  ? 'Give Loan — subtracts from Bank/Liquid Cash & adds to Loan Receivable (Net Total unchanged).'
                                   : 'Internal Transfer — subtracts from Source & adds to Destination (Net Total unchanged).'}
                               </div>
                             </div>
@@ -1392,7 +1447,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                             <span>
                               Remember <strong>*{item.cardLast4}</strong> for{' '}
                               <strong>
-                                {item.direction === 'TRANSFER' && item.category === 'Loan Repayment' && item.destinationAccountId
+                                {item.direction === 'TRANSFER' && ((item.category === 'Loan' && item.subCategory === 'Loan Repayment') || item.category === 'Loan Repayment') && item.destinationAccountId
                                   ? accounts.find(a => a.id === item.destinationAccountId)?.name || accountName
                                   : accountName}
                               </strong>
