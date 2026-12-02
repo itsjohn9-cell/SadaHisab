@@ -302,21 +302,21 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
   return (
     <div className="space-y-6 min-w-0 w-full">
       {/* Header + Year Picker */}
-      <div className="bg-gradient-to-r from-purple-950/50 via-slate-900 to-slate-900 border border-purple-800/40 rounded-2xl p-5 shadow-xl">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-start space-x-3">
-            <div className="h-11 w-11 rounded-2xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400 shrink-0">
+            <div className="h-11 w-11 rounded-2xl bg-purple-50 dark:bg-purple-500/15 border border-purple-200/70 dark:border-purple-500/20 flex items-center justify-center text-purple-600 dark:text-purple-400 shrink-0">
               <Scale className="h-6 w-6" />
             </div>
             <div>
-              <h3 className="text-xl font-bold text-white">Khums {selectedYear} &amp; Payment Tracker</h3>
-              <p className="text-xs text-purple-200/80 mt-1">
-                Active Cycle: <strong>{activeCycleYear}</strong> &bull; Once Nov 30 passes, prior year&apos;s due amount locks automatically and all payment fields stay active until Paid = 0.
+              <h3 className="text-xl font-bold text-slate-900 dark:text-white">Khums {selectedYear} &amp; Payment Tracker</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                Active Cycle: <strong className="text-slate-800 dark:text-slate-200">{activeCycleYear}</strong> &bull; Once Nov 30 passes, prior year&apos;s due amount locks automatically and all payment fields stay active until Paid = 0.
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 bg-slate-950 p-1.5 rounded-xl border border-slate-800">
+          <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-950 p-1.5 rounded-2xl border border-slate-200/80 dark:border-slate-800">
             {availableYears.map(y => {
               const snap = khumsSnapshots.find(s => s.year === y);
               const remY = snap ? getKhumsRemainingPKR(snap) : 0;
@@ -324,10 +324,10 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
                 <button
                   key={y}
                   onClick={() => setSelectedYear(y)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition flex items-center gap-1 ${
+                  className={`px-3 py-1 rounded-full text-xs font-semibold transition flex items-center gap-1 ${
                     selectedYear === y
                       ? 'bg-purple-600 text-white shadow-sm'
-                      : 'text-slate-400 hover:text-white'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   <span>{y}</span>

@@ -481,8 +481,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Clean Overview Section Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/90 border border-slate-800 rounded-2xl p-2">
-        <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-1.5 shadow-sm dark:shadow-none">
+        <div className="flex flex-wrap items-center gap-1 text-xs font-semibold">
           {(
             [
               { id: 'OVERVIEW' as const, label: 'Overview' },
@@ -496,8 +496,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               onClick={() => setOverviewTab(tab.id)}
               className={`px-3.5 py-2 rounded-xl transition ${
                 overviewTab === tab.id
-                  ? 'bg-emerald-600 text-white shadow'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
+                  ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-950 shadow-sm font-bold'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-slate-800/70'
               }`}
             >
               {tab.label}

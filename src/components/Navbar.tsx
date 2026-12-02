@@ -163,14 +163,14 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           {/* Clean 5-Tab Desktop Nav */}
-          <nav className="hidden lg:flex items-center space-x-1 bg-slate-100 dark:bg-slate-950/70 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
+          <nav className="hidden lg:flex items-center space-x-1 bg-slate-100/90 dark:bg-slate-950/70 p-1 rounded-full border border-slate-200/80 dark:border-slate-800">
             {navItems.map(item => (
               <button
                 key={item.id}
                 onClick={() => setActiveTab(item.id)}
-                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                className={`flex items-center space-x-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all ${
                   item.active
-                    ? 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-400 shadow-sm border border-slate-200 dark:border-slate-700'
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm border border-slate-200/80 dark:border-slate-700'
                     : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-800/50'
                 }`}
               >
@@ -187,16 +187,16 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* Right Controls: Display Currency (PKR | AED | USD), Privacy, Lock, + Add */}
           <div className="flex items-center space-x-1 sm:space-x-2 shrink-0">
-            <div className="flex items-center bg-slate-950 p-0.5 rounded-xl border border-slate-800 text-[11px] sm:text-xs font-bold">
+            <div className="flex items-center bg-slate-100 dark:bg-slate-950 p-0.5 rounded-full border border-slate-200/80 dark:border-slate-800 text-[11px] sm:text-xs font-bold">
               {(['PKR', 'AED', 'USD'] as DisplayCurrency[]).map(cur => (
                 <button
                   key={cur}
                   type="button"
                   onClick={() => setPrimaryCurrency(cur)}
-                  className={`px-1.5 sm:px-2.5 py-1 rounded-lg transition ${
+                  className={`px-2 sm:px-2.5 py-1 rounded-full transition ${
                     primaryCurrency === cur
-                      ? 'bg-emerald-600 text-white shadow-sm'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-950 shadow-sm'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
                   title={`Show all totals in ${cur}`}
                 >
