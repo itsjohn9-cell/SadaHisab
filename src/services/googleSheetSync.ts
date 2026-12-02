@@ -10,6 +10,7 @@ import { checkExactDuplicate, checkFuzzyDuplicate } from './deduplicationEngine'
 import { convertToPKR, convertCurrencySync, getSyncFXRate } from './fxService';
 import { loadCategoryBudgets } from './categoryService';
 import { getKhumsPayablePKR, getKhumsRemainingPKR } from './khumsEngine';
+import { validateTransactionSafeguard, pushAppNotification } from './syncGuard';
 import {
   createSadaHisabGoogleSheet,
   getCachedSheetsAccessToken,
@@ -1330,6 +1331,28 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
       status: 'CONFIRMED'
     };
 
+    const guard = validateTransactionSafeguard(tx, existingTx, accounts, {
+      enforceBaselineCutoff: true
+    });
+    if (!guard.allow) {
+      pushAppNotification({
+        kind: 'SAFEGUARD_FLAG',
+        title: 'Sheet Pull Safeguard Blocked Row',
+        detail: guard.blockReason || `Blocked row ${tx.merchantOrRecipient || tx.category}`,
+        severity: 'warning'
+      });
+      duplicateCount++;
+      continue;
+    }
+    if (guard.warnings.length > 0) {
+      pushAppNotification({
+        kind: 'SAFEGUARD_FLAG',
+        title: `Sheet Pull Flagged: ${tx.merchantOrRecipient || tx.category}`,
+        detail: guard.warnings.join(' • '),
+        severity: 'warning'
+      });
+    }
+
     await db.transactions.add(tx);
     existingTx.push(tx);
     existingById.set(tx.id, tx);
@@ -1338,6 +1361,12 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
 
   if (importedCount > 0 || updatedCount > 0 || deletedCount > 0) {
     await recalculateAllAccountBalances();
+    pushAppNotification({
+      kind: 'SHEET_PULL',
+      title: 'Google Sheet Pull Complete',
+      detail: `${importedCount} imported, ${updatedCount} updated, ${deletedCount} deleted (${duplicateCount} skipped).`,
+      severity: 'info'
+    });
   }
 
   saveGoogleSheetConfig({
@@ -1652,6 +1681,15 @@ export async function pushTransactionToGoogleSheet(
   if (!url) return { ok: false };
 
   const accounts = await db.accounts.toArray();
+  const pushGuard = validateTransactionSafeguard(tx, [], accounts, { enforceBaselineCutoff: false });
+  if (pushGuard.warnings.length > 0) {
+    pushAppNotification({
+      kind: 'SAFEGUARD_FLAG',
+      title: `Sheet Push Flagged: ${tx.merchantOrRecipient || tx.category}`,
+      detail: pushGuard.warnings.join(' • '),
+      severity: 'warning'
+    });
+  }
   const accMap = new Map<string, string>();
   for (const a of accounts) accMap.set(a.id, `${a.name} (${a.currency})`);
 
@@ -1675,6 +1713,12 @@ export async function pushTransactionToGoogleSheet(
       lastSyncTimestamp: new Date().toISOString(),
       syncStatus: 'SUCCESS',
       lastSyncMessage: `Auto-synced ${action.toLowerCase()} (${tx.category})`
+    });
+    pushAppNotification({
+      kind: 'SHEET_PUSH',
+      title: `Sheet ${action === 'DELETE' ? 'Delete' : action === 'UPDATE' ? 'Update' : 'Push'}: ${tx.merchantOrRecipient || tx.category}`,
+      detail: `${tx.amount} ${tx.currency} synced to Google Sheet`,
+      severity: 'info'
     });
     return { ok: true };
   } catch {

@@ -96,6 +96,7 @@ import {
   stageParsedResults
 } from './services/magicQueue';
 import { parseSMSMessage } from './services/smsParser';
+import { pushAppNotification } from './services/syncGuard';
 import { Plus, ArrowLeft } from 'lucide-react';
 
 export const App: React.FC = () => {
@@ -450,6 +451,12 @@ export const App: React.FC = () => {
             const { addedCount, totalStaged } = await drainNativeNotificationsToQueue(currentAccs);
             setStagedInboxCount(totalStaged);
             if (addedCount > 0) {
+              pushAppNotification({
+                kind: 'SMS_PULLED',
+                title: `Pulled ${addedCount} New SMS Alert(s)`,
+                detail: `${totalStaged} item(s) staged in Magic Inbox for review.`,
+                severity: 'info'
+              });
               setActiveTab('magic-inbox');
               showToast(`Staged ${addedCount} captured alert(s) in Magic Inbox for review.`);
             }

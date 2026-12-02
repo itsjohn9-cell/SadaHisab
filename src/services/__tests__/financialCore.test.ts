@@ -22,6 +22,7 @@ import {
   computeCurrencyTotals,
   getHoldingCategory
 } from '../portfolioMath';
+import { validateTransactionSafeguard } from '../syncGuard';
 
 describe('SadaHisab Financial Core', () => {
   beforeEach(async () => {
@@ -751,5 +752,68 @@ Product number
     expect(fetched?.shareQuantity).toBe(2017);
     expect(fetched?.shareTicker).toBe('ALEC');
     expect(fetched?.currentBalance).toBe(755.08);
+  });
+
+  it('blocks sample/pre-baseline rows and flags POINTS misuse & Slip vs Paid variance in syncGuard', () => {
+    const sampleCheck = validateTransactionSafeguard(
+      {
+        id: 't-sample',
+        date: '2026-12-02',
+        type: 'EXPENSE',
+        amount: 4850,
+        currency: 'PKR',
+        convertedAmountPKR: 4850,
+        fxRateUsed: 1,
+        category: 'Grocery',
+        merchantOrRecipient: 'Imtiaz Super Market',
+        description: 'Invoice Ref: INV-882194',
+        status: 'CONFIRMED'
+      },
+      [],
+      DEFAULT_ACCOUNTS,
+      { enforceBaselineCutoff: true }
+    );
+    expect(sampleCheck.allow).toBe(false);
+
+    const preBaselineCheck = validateTransactionSafeguard(
+      {
+        id: 't-old',
+        date: '2026-11-25',
+        type: 'EXPENSE',
+        amount: 100,
+        currency: 'AED',
+        convertedAmountPKR: 7525,
+        fxRateUsed: 75.25,
+        category: 'Food & Dining',
+        merchantOrRecipient: 'Old Cafe',
+        status: 'CONFIRMED'
+      },
+      [],
+      DEFAULT_ACCOUNTS,
+      { enforceBaselineCutoff: true }
+    );
+    expect(preBaselineCheck.allow).toBe(false);
+
+    const varianceAndPointsCheck = validateTransactionSafeguard(
+      {
+        id: 't-nayab',
+        date: '2026-12-01',
+        type: 'CREDIT_CARD_SWIPE',
+        amount: 110,
+        receiptAmount: 102,
+        currency: 'AED',
+        convertedAmountPKR: 8277.5,
+        fxRateUsed: 75.25,
+        category: 'Food & Dining',
+        merchantOrRecipient: 'Nayab Handi',
+        sourceAccountId: 'endb-share-cashback-aed',
+        status: 'CONFIRMED'
+      },
+      [],
+      DEFAULT_ACCOUNTS
+    );
+    expect(varianceAndPointsCheck.allow).toBe(true);
+    expect(varianceAndPointsCheck.warnings.some(w => w.includes('POINTS'))).toBe(true);
+    expect(varianceAndPointsCheck.warnings.some(w => w.includes('Slip 102 vs Paid 110'))).toBe(true);
   });
 });

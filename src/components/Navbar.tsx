@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Wallet,
   CalendarCheck2,
@@ -11,11 +11,22 @@ import {
   EyeOff,
   RefreshCw,
   Sun,
-  Moon
+  Moon,
+  Bell,
+  AlertTriangle,
+  CheckCircle2,
+  X
 } from 'lucide-react';
 import { DisplayCurrency } from '../types';
 import { SadaLogo } from './SadaLogo';
 import { AppThemeMode, getAppTheme, toggleAppTheme } from '../services/themeService';
+import {
+  AppNotification,
+  clearAppNotifications,
+  getUnreadNotificationCount,
+  loadAppNotifications,
+  markAllNotificationsRead
+} from '../services/syncGuard';
 
 export type NavTabType =
   | 'dashboard'
@@ -70,6 +81,18 @@ export const Navbar: React.FC<NavbarProps> = ({
   onSyncSheetNow
 }) => {
   const [themeMode, setThemeMode] = React.useState<AppThemeMode>(() => getAppTheme());
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifications, setNotifications] = useState<AppNotification[]>(() => loadAppNotifications());
+  const [unreadCount, setUnreadCount] = useState<number>(() => getUnreadNotificationCount());
+
+  useEffect(() => {
+    const refreshNotifs = () => {
+      setNotifications(loadAppNotifications());
+      setUnreadCount(getUnreadNotificationCount());
+    };
+    window.addEventListener('sada-notifications-updated', refreshNotifs);
+    return () => window.removeEventListener('sada-notifications-updated', refreshNotifs);
+  }, []);
 
   React.useEffect(() => {
     const onThemeChange = (e: Event) => {
@@ -277,6 +300,24 @@ export const Navbar: React.FC<NavbarProps> = ({
 
             <button
               type="button"
+              onClick={() => {
+                setNotifOpen(true);
+                markAllNotificationsRead();
+              }}
+              className="relative p-1.5 sm:p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition"
+              title="Notifications, SMS Pulls & Sync Safeguard Alerts"
+              aria-label="Open Notifications"
+            >
+              <Bell className="h-4 w-4" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 px-1 min-w-[16px] h-4 flex items-center justify-center text-[9px] font-extrabold rounded-full bg-rose-600 text-white">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={onOpenSecurityModal}
               className="p-1.5 sm:p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition"
               title="App Lock & Security"
@@ -330,6 +371,71 @@ export const Navbar: React.FC<NavbarProps> = ({
         ))}
       </div>
     </nav>
+
+    {notifOpen && (
+      <div className="sada-modal-overlay" onClick={() => setNotifOpen(false)}>
+        <div
+          className="sada-modal-card bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-4 sm:p-5 shadow-2xl space-y-3"
+          onClick={e => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+            <div className="flex items-center gap-2">
+              <Bell className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                Activity &amp; Safeguard Alerts
+              </h3>
+            </div>
+            <div className="flex items-center gap-2">
+              {notifications.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => clearAppNotifications()}
+                  className="text-[11px] font-semibold text-slate-500 hover:text-rose-500 transition"
+                >
+                  Clear
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setNotifOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+            {notifications.length === 0 ? (
+              <div className="py-8 text-center text-slate-500 dark:text-slate-400">
+                No sync alerts, SMS pulls, or safeguard flags yet.
+              </div>
+            ) : (
+              notifications.map(n => (
+                <div key={n.id} className="py-2.5 flex items-start gap-2.5">
+                  {n.severity === 'warning' || n.severity === 'error' ? (
+                    <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
+                  ) : (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="font-bold text-slate-900 dark:text-white flex items-center justify-between gap-2">
+                      <span className="truncate">{n.title}</span>
+                      <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                        {new Date(n.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">
+                      {n.detail}
+                    </p>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+    )}
     </>
   );
 };
