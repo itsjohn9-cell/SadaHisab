@@ -18,6 +18,8 @@ import {
   CreditCard,
   X
 } from 'lucide-react';
+import { showAppToast } from '../services/uiFeedback';
+import { getLocalISODate } from '../utils/formatters';
 
 export const CoordinatorManagerView: React.FC = () => {
   const [groups, setGroups] = useState<CoordinatorGroup[]>([]);
@@ -93,7 +95,7 @@ export const CoordinatorManagerView: React.FC = () => {
     setIsSplitting(true);
     try {
       const parentTransferId = `coord-batch-${Date.now()}`;
-      const todayISO = new Date().toISOString().split('T')[0];
+      const todayISO = getLocalISODate();
 
       let batchTotalPKR = 0;
       const childTransactions: Transaction[] = [];
@@ -145,7 +147,7 @@ export const CoordinatorManagerView: React.FC = () => {
 
       await loadData();
     } catch (err: any) {
-      alert(`Auto-Split failed: ${err.message}`);
+      showAppToast(`Auto-Split failed: ${err.message}`, 'error');
     } finally {
       setIsSplitting(false);
     }

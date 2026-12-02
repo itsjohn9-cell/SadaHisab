@@ -25,6 +25,7 @@ import {
   addNewRosterItem, 
   deleteRosterItem 
 } from '../services/rosterEngine';
+import { requestAppConfirm } from '../services/uiFeedback';
 
 interface MonthlyRosterViewProps {
   accounts: Account[];
@@ -181,7 +182,7 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
   };
 
   const handleDeleteTemplate = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this recurring roster template?')) return;
+    if (await requestAppConfirm('Are you sure you want to delete this recurring roster template?')) return;
     await deleteRosterItem(id);
     await loadRosterDraft(selectedMonth);
     onRefreshData();

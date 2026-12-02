@@ -35,7 +35,7 @@ import { applyKhumsPaymentToSnapshot } from '../services/khumsEngine';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
 import { convertBetweenCurrencies, convertToPKR, getSupportedEntryCurrencies } from '../services/fxService';
-import { formatCurrency, formatDatePretty } from '../utils/formatters';
+import { formatCurrency, formatDatePretty, getLocalISODate } from '../utils/formatters';
 import {
   ShieldCheck,
   ShieldAlert,
@@ -309,7 +309,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
   // 1-Click Auto-Split Coordinator Transfer into Student Rows & Copy WhatsApp
   const handleAutoSplitCoordinator = async (item: StagedInboxItem, group: CoordinatorGroup) => {
     const parentTransferId = `coord-split-sms-${Date.now()}`;
-    const todayISO = item.date || new Date().toISOString().split('T')[0];
+    const todayISO = item.date || getLocalISODate();
     const billingMonth = todayISO.substring(0, 7);
     const sourceAccId = item.inferredAccountId || group.defaultAccountId || 'al-habib-pkr';
 

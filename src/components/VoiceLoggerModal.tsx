@@ -19,7 +19,7 @@ import {
 } from '../services/voiceLogger';
 import { db, recalculateAllAccountBalances } from '../db/db';
 import { convertToPKR } from '../services/fxService';
-import { formatCurrency } from '../utils/formatters';
+import { formatCurrency, getLocalISODate } from '../utils/formatters';
 import { Account, Transaction } from '../types';
 
 interface VoiceLoggerModalProps {
@@ -173,7 +173,7 @@ export const VoiceLoggerModal: React.FC<VoiceLoggerModalProps> = ({
 
     const tx: Transaction = {
       id: `voice-${Date.now()}`,
-      date: new Date().toISOString().split('T')[0],
+      date: getLocalISODate(),
       type: parsedResult.direction,
       amount: finalAmount,
       currency: parsedResult.currency,

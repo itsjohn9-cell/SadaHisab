@@ -11,7 +11,7 @@ import {
   markBackupCompleted 
 } from '../services/cryptoSecurity';
 import { ExcelHealingSummary } from '../types';
-import { formatCurrency } from '../utils/formatters';
+import { formatCurrency, getLocalISODate } from '../utils/formatters';
 import { 
   FileSpreadsheet, 
   UploadCloud, 
@@ -33,6 +33,7 @@ import { importTotalsCsvText } from '../services/googleSheetSync';
 import { Transaction } from '../types';
 import { TimeMachineCard } from './TimeMachineCard';
 import { generateExecutiveHtmlDossier } from '../services/exportExecutiveReport';
+import { showAppToast, requestAppConfirm } from '../services/uiFeedback';
 
 interface ImportExportViewProps {
   onRefreshData: () => void;
@@ -60,7 +61,7 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
 
   // Discard all cloned duplicate monthly block transactions
   const handleDiscardAllDuplicates = async () => {
-    if (!confirm('Discard all duplicate cloned block rows (Jan 2025 rows 49–64 and Oct 2026 rows 671–705)? This prevents double-counting monthly expenses.')) {
+    if (await requestAppConfirm('Discard all duplicate cloned block rows (Jan 2025 rows 49–64 and Oct 2026 rows 671–705)? This prevents double-counting monthly expenses.')) {
       return;
     }
     const duplicateTxs = await db.transactions.filter((t: Transaction) => Boolean(t.isSampleData)).toArray();
@@ -75,7 +76,7 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
       });
     }
     onRefreshData();
-    alert(`Discarded ${ids.length} duplicate transactions from cloned monthly blocks. Your ledger is 100% clean!`);
+    showAppToast(`Discarded ${ids.length} duplicate transactions from cloned monthly blocks. Your ledger is 100% clean!`, 'success');
   };
 
   // Handle file drop / upload
@@ -190,11 +191,11 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `Sada_Hisab_Clean_Ledger_${new Date().toISOString().split('T')[0]}.xlsx`;
+      a.download = `Sada_Hisab_Clean_Ledger_${getLocalISODate()}.xlsx`;
       a.click();
       URL.revokeObjectURL(url);
     } catch (err: any) {
-      alert(`Export error: ${err.message}`);
+      showAppToast(`Export error: ${err.message}`, 'error');
     }
   };
 
@@ -202,11 +203,11 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
   const handleExecuteEncryptExport = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!vaultPassphrase || vaultPassphrase.length < 6) {
-      alert('Passphrase must be at least 6 characters long.');
+      showAppToast('Passphrase must be at least 6 characters long.', 'warning');
       return;
     }
     if (vaultPassphrase !== confirmPassphrase) {
-      alert('Passphrases do not match.');
+      showAppToast('Passphrases do not match.', 'info');
       return;
     }
 
@@ -218,7 +219,7 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `Sada_Hisab_Vault_${new Date().toISOString().split('T')[0]}.khumsvault`;
+      a.download = `Sada_Hisab_Vault_${getLocalISODate()}.khumsvault`;
       a.click();
       URL.revokeObjectURL(url);
 
@@ -229,7 +230,7 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
       setSuccessMessage('Encrypted .khumsvault backup exported successfully! 14-day timer reset.');
       setTimeout(() => setSuccessMessage(null), 5000);
     } catch (err: any) {
-      alert(`Encryption failed: ${err.message}`);
+      showAppToast(`Encryption failed: ${err.message}`, 'error');
     }
   };
 
@@ -250,10 +251,10 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
         setTimeout(() => setSuccessMessage(null), 5000);
         onRefreshData();
       } else {
-        alert(res.message);
+        showAppToast(res.message, 'info');
       }
     } catch (err: any) {
-      alert(`Decryption failed: Incorrect passphrase or damaged cryptographic ciphertext.`);
+      showAppToast(`Decryption failed: Incorrect passphrase or damaged cryptographic ciphertext.`, 'error');
     }
   };
 
@@ -265,11 +266,11 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `Sada_Hisab_Backup_${new Date().toISOString().split('T')[0]}.json`;
+      a.download = `Sada_Hisab_Backup_${getLocalISODate()}.json`;
       a.click();
       URL.revokeObjectURL(url);
     } catch (err: any) {
-      alert(`Backup error: ${err.message}`);
+      showAppToast(`Backup error: ${err.message}`, 'error');
     }
   };
 
@@ -288,10 +289,10 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
     const text = await file.text();
     const res = await restoreJSONBackup(text);
     if (res.success) {
-      alert('Backup restored successfully!');
+      showAppToast('Backup restored successfully!', 'success');
       onRefreshData();
     } else {
-      alert(res.message);
+      showAppToast(res.message, 'info');
     }
   };
 
@@ -335,7 +336,7 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
 
             <button
               onClick={async () => {
-                if (!confirm('Reset all account balances, transactions, and Khums to your Google Sheet baseline (keeping your monthly bills/labels)?')) {
+                if (await requestAppConfirm('Reset all account balances, transactions, and Khums to your Google Sheet baseline (keeping your monthly bills/labels)?')) {
                   return;
                 }
                 await resetToSheetBaseline(true);

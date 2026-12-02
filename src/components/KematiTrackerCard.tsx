@@ -15,6 +15,8 @@ import {
   EyeOff,
   Clock
 } from 'lucide-react';
+import { showAppToast } from '../services/uiFeedback';
+import { getLocalISODate } from '../utils/formatters';
 
 interface Props {
   onTransactionCreated?: () => void;
@@ -80,7 +82,7 @@ export const KematiTrackerCard: React.FC<Props> = ({ onTransactionCreated }) => 
   const handleQuickPayKemati = async () => {
     setIsLoggingPayment(true);
     try {
-      const todayISO = new Date().toISOString().split('T')[0];
+      const todayISO = getLocalISODate();
       const monthYM = todayISO.substring(0, 7);
 
       const newTx: Transaction = {
@@ -119,9 +121,9 @@ export const KematiTrackerCard: React.FC<Props> = ({ onTransactionCreated }) => 
 
       await loadData();
       if (onTransactionCreated) onTransactionCreated();
-      alert(`Logged 50,000 PKR Kemati payment for ${monthYM}! Added to locked equity.`);
+      showAppToast(`Logged 50,000 PKR Kemati payment for ${monthYM}! Added to locked equity.`, 'success');
     } catch (err: any) {
-      alert(`Payment failed: ${err.message}`);
+      showAppToast(`Payment failed: ${err.message}`, 'error');
     } finally {
       setIsLoggingPayment(false);
     }

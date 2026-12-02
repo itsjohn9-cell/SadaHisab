@@ -7,7 +7,7 @@ import {
 } from '../types';
 import { db, recalculateAllAccountBalances } from '../db/db';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
-import { formatCurrency, formatDatePretty } from '../utils/formatters';
+import { formatCurrency, formatDatePretty, getLocalISODate } from '../utils/formatters';
 import { convertToPKR } from '../services/fxService';
 import { 
   Scale, 
@@ -63,7 +63,7 @@ export const ReconciliationAuditView: React.FC<ReconciliationAuditViewProps> = (
 
     if (Math.abs(discrepancy) < 0.01) return;
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = getLocalISODate();
     const converted = await convertToPKR(Math.abs(discrepancy), account.currency);
 
     // If actual > calculated -> adjustment income; if actual < calculated -> adjustment expense

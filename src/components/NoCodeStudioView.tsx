@@ -25,6 +25,7 @@ import {
 } from '../types';
 import { formatCurrency } from '../utils/formatters';
 import { AndroidRoutinesSetupModal } from './AndroidRoutinesSetupModal';
+import { showAppToast } from '../services/uiFeedback';
 
 interface NoCodeStudioViewProps {
   accounts: Account[];
@@ -98,17 +99,17 @@ export const NoCodeStudioView: React.FC<NoCodeStudioViewProps> = ({
         });
       } else {
         setTestOutput(null);
-        alert('Pattern did not match sample text. Please adjust regex or keywords.');
+        showAppToast('Pattern did not match sample text. Please adjust regex or keywords.', 'warning');
       }
     } catch (err: any) {
-      alert(`Regex syntax error: ${err.message}`);
+      showAppToast(`Regex syntax error: ${err.message}`, 'error');
     }
   };
 
   // Save new custom parser rule
   const handleSaveRule = async () => {
     if (!ruleName.trim() || !regexPattern.trim()) {
-      alert('Please provide a rule name and regex pattern.');
+      showAppToast('Please provide a rule name and regex pattern.', 'warning');
       return;
     }
 
@@ -140,7 +141,7 @@ export const NoCodeStudioView: React.FC<NoCodeStudioViewProps> = ({
   // Save Custom Asset Class
   const handleSaveAsset = async () => {
     if (!assetName.trim() || assetValue <= 0) {
-      alert('Please provide asset name and a positive estimated value.');
+      showAppToast('Please provide asset name and a positive estimated value.', 'warning');
       return;
     }
 

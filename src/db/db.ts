@@ -31,6 +31,7 @@ import {
 } from './defaultData';
 import { convertBetweenCurrencies, convertToPKR } from '../services/fxService';
 import { syncKhumsRolloverIfNeeded } from '../services/khumsEngine';
+import { getLocalISODate } from '../utils/formatters';
 
 export const SHEET_BASELINE_MIGRATION_KEY = 'sheet_baseline_2026_11_30_v1';
 export const HARIS_LOAN_PATCH_KEY = 'sheet_patch_haris_loan_2026_12_01_v1';
@@ -422,7 +423,7 @@ export async function adjustAccountBalance(params: {
   const isAdd = mode === 'ADD';
   const tx: Transaction = {
     id: `bal-${Date.now()}`,
-    date: new Date().toISOString().split('T')[0],
+    date: getLocalISODate(),
     type: isAdd ? 'INCOME' : 'EXPENSE',
     amount: amountInAccountCur,
     currency: account.currency,

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { KhumsSnapshot, Account, Transaction, FXRate, DisplayCurrency, Currency } from '../types';
-import { formatCurrency, formatCurrencyMasked, formatDatePretty, compareTransactionsDateTimeDesc } from '../utils/formatters';
+import { formatCurrency, formatCurrencyMasked, formatDatePretty, compareTransactionsDateTimeDesc, getLocalISODate } from '../utils/formatters';
 import {
   computeKhums,
   computeLockedPriorCapitalForYear,
@@ -85,7 +85,7 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
   const [payCurrency, setPayCurrency] = useState<Currency>('PKR');
   const [payAccountId, setPayAccountId] = useState<string>('al-habib-pkr');
   const [payRecipient, setPayRecipient] = useState<string>('Al Qaim');
-  const [payDate, setPayDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [payDate, setPayDate] = useState<string>(getLocalISODate());
   const [payNotes, setPayNotes] = useState<string>('');
   const [payAccountPreview, setPayAccountPreview] = useState<number>(0);
   const [isPaying, setIsPaying] = useState<boolean>(false);

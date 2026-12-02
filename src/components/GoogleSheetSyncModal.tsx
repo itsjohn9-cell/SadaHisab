@@ -27,6 +27,8 @@ import {
 } from '../services/googleSheetSync';
 import { getSavedGoogleOAuthClientId, saveGoogleOAuthClientId } from '../services/googleDriveSync';
 import { exportToExcelWorkbook } from '../services/excelHealer';
+import { showAppToast } from '../services/uiFeedback';
+import { getLocalISODate } from '../utils/formatters';
 
 interface GoogleSheetSyncModalProps {
   isOpen: boolean;
@@ -87,10 +89,10 @@ export const GoogleSheetSyncModal: React.FC<GoogleSheetSyncModalProps> = ({
         showToast(result.message);
         onRefreshData();
       } else {
-        alert(result.message);
+        showAppToast(result.message, 'info');
       }
     } catch (e: any) {
-      alert(`Sync failed: ${e.message}`);
+      showAppToast(`Sync failed: ${e.message}`, 'error');
     } finally {
       setIsSyncing(false);
       setConfig(getGoogleSheetConfig());
@@ -110,12 +112,12 @@ export const GoogleSheetSyncModal: React.FC<GoogleSheetSyncModalProps> = ({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `SadaHisab-Organized-GoogleSheet-Template-${new Date().toISOString().split('T')[0]}.xlsx`;
+      a.download = `SadaHisab-Organized-GoogleSheet-Template-${getLocalISODate()}.xlsx`;
       a.click();
       URL.revokeObjectURL(url);
       showToast('Downloaded organized multi-tab Excel workbook ready for Google Sheets!');
     } catch (e: any) {
-      alert(`Export failed: ${e.message}`);
+      showAppToast(`Export failed: ${e.message}`, 'error');
     }
   };
 

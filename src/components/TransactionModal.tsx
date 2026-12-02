@@ -16,7 +16,7 @@ import {
   convertToPKR,
   getSupportedEntryCurrencies
 } from '../services/fxService';
-import { formatCurrency } from '../utils/formatters';
+import { formatCurrency, getLocalISODate, getLocalYearMonth } from '../utils/formatters';
 import { db, deleteReceiptBlob, recalculateAllAccountBalances, saveReceiptAttachment } from '../db/db';
 import {
   adjustKhumsPaymentDelta,
@@ -34,6 +34,7 @@ import {
 } from '../services/categoryService';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { X, Phone, CreditCard, Scale, Paperclip, Trash2, ListChecks, Settings2, Plus, RotateCcw, ArrowLeftRight, Split, Camera } from 'lucide-react';
+import { requestAppConfirm } from '../services/uiFeedback';
 
 interface TransactionModalProps {
   isOpen: boolean;
@@ -54,7 +55,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [type, setType] = useState<TransactionType>('EXPENSE');
   const [amount, setAmount] = useState<number>(0);
   const [currency, setCurrency] = useState<Currency>('PKR');
-  const [date, setDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState<string>(getLocalISODate());
   const [transactionTime, setTransactionTime] = useState<string>(() => {
     const now = new Date();
     return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
@@ -67,7 +68,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [destinationAccountId, setDestinationAccountId] = useState<string>('');
   const [beneficiaryPhone, setBeneficiaryPhone] = useState<string>('');
   const [paymentChannel, setPaymentChannel] = useState<string>('');
-  const [billingMonth, setBillingMonth] = useState<string>(new Date().toISOString().slice(0, 7));
+  const [billingMonth, setBillingMonth] = useState<string>(getLocalYearMonth());
   const [monthsCovered, setMonthsCovered] = useState<number>(1);
   const [subBeneficiary, setSubBeneficiary] = useState<string>('');
   const [showAdditionalInfo, setShowAdditionalInfo] = useState<boolean>(false);
@@ -132,7 +133,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setType(editingTransaction.type);
       setAmount(editingTransaction.amount);
       setCurrency(editingTransaction.currency);
-      const txDate = editingTransaction.date || new Date().toISOString().split('T')[0];
+      const txDate = editingTransaction.date || getLocalISODate();
       setDate(txDate);
       setTransactionTime(editingTransaction.transactionTime || '');
       setCategory(editingTransaction.category || (editingTransaction.type === 'INCOME' ? 'Salary / Paycheck' : 'Grocery'));
@@ -1356,7 +1357,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               <button
                 type="button"
                 onClick={async () => {
-                  if (!confirm('Delete this transaction and recalculate account balances?')) return;
+                  if (await requestAppConfirm('Delete this transaction and recalculate account balances?')) return;
                   await db.transactions.delete(editingTransaction.id);
                   if (editingTransaction.receiptBlobId) await deleteReceiptBlob(editingTransaction.receiptBlobId);
                   for (const att of editingTransaction.attachments || []) {

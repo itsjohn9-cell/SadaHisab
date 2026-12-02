@@ -39,6 +39,8 @@ import {
   downloadGDriveBackup,
   GDriveBackupFile,
 } from '../services/googleDriveSync';
+import { showAppToast, requestAppConfirm } from '../services/uiFeedback';
+import { getLocalISODate } from '../utils/formatters';
 
 export const LoansLedgerView: React.FC = () => {
   const [loans, setLoans] = useState<LoanRecord[]>([]);
@@ -46,7 +48,7 @@ export const LoansLedgerView: React.FC = () => {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [fxRates, setFxRates] = useState<FXRate[]>([]);
   const [repayLoanAccId, setRepayLoanAccId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'RECEIVABLES' | 'LIABILITIES' | 'CONSUMABLES' | 'SETTINGS'>('RECEIVABLES');
+  const [activeTab, setActiveTab] = useState<'RECEIVABLES' | 'LIABILITIES'>('RECEIVABLES');
 
   // Khums Cutoff Date Configuration
   const [khumsCutoff, setKhumsCutoff] = useState<string>(() => {
@@ -80,9 +82,9 @@ export const LoansLedgerView: React.FC = () => {
         created_at: Date.now(),
       };
       await pushPacket(pkt);
-      alert(`✅ Reminder dispatched for ${loan.counterpartyName}! Delivering into SadaLink.`);
+      showAppToast(`✅ Reminder dispatched for ${loan.counterpartyName}! Delivering into SadaLink.`, 'success');
     } catch {
-      alert('Reminder saved to outbox');
+      showAppToast('Reminder saved to outbox', 'success');
     }
   };
 
@@ -118,7 +120,7 @@ export const LoansLedgerView: React.FC = () => {
     originalAmount: 10000,
     remainingAmount: 10000,
     currency: 'PKR',
-    lentDate: new Date().toISOString().split('T')[0],
+    lentDate: getLocalISODate(),
     isRecoverable: true,
     notes: '',
   });
@@ -152,7 +154,7 @@ export const LoansLedgerView: React.FC = () => {
   const handleKhumsCutoffSave = (val: string) => {
     setKhumsCutoff(val);
     localStorage.setItem('sada_khums_cutoff_date', val);
-    alert(`Khums Cutoff Date updated to: ${val}. All annual calculations will benchmark against this day.`);
+    showAppToast(`Khums Cutoff Date updated to: ${val}. All annual calculations will benchmark against this day.`, 'success');
   };
 
   const handleSaveConsumables = () => {
@@ -160,7 +162,7 @@ export const LoansLedgerView: React.FC = () => {
     localStorage.setItem('sada_fiqh_clothes_val', String(unstitchedClothesValue));
     localStorage.setItem('sada_fiqh_gifts_val', String(unusedGiftsValue));
     localStorage.setItem('sada_fiqh_cosmetics_val', String(unusedCosmeticsValue));
-    alert('Consumables & Unused Items checklist saved successfully! Integrated into Khums calculation.');
+    showAppToast('Consumables & Unused Items checklist saved successfully! Integrated into Khums calculation.', 'success');
   };
 
   const totalConsumablesValue = pantryValue + unstitchedClothesValue + unusedGiftsValue + unusedCosmeticsValue;
@@ -169,7 +171,7 @@ export const LoansLedgerView: React.FC = () => {
   // Google Drive Authentication & Sync
   const handleConnectGDrive = async () => {
     if (!gdriveClientId.trim()) {
-      alert('Please enter your Google Cloud OAuth 2.0 Client ID.');
+      showAppToast('Please enter your Google Cloud OAuth 2.0 Client ID.', 'warning');
       return;
     }
     localStorage.setItem('gdrive_client_id', gdriveClientId.trim());
@@ -191,7 +193,7 @@ export const LoansLedgerView: React.FC = () => {
 
   const handleUploadGDriveBackup = async () => {
     if (!gdriveToken) {
-      alert('Please authorize Google Drive first.');
+      showAppToast('Please authorize Google Drive first.', 'warning');
       return;
     }
     setIsSyncingGDrive(true);
@@ -243,7 +245,7 @@ export const LoansLedgerView: React.FC = () => {
   };
 
   const handleRestoreGDriveFile = async (file: GDriveBackupFile) => {
-    if (!confirm(`Restore local database from Google Drive backup '${file.name}'? Existing local tables will be synchronized.`)) {
+    if (await requestAppConfirm(`Restore local database from Google Drive backup '${file.name}'? Existing local tables will be synchronized.`)) {
       return;
     }
     if (!gdriveToken) return;
@@ -259,11 +261,11 @@ export const LoansLedgerView: React.FC = () => {
         if (parsed.data.transactions) await db.transactions.bulkPut(parsed.data.transactions);
         if (parsed.data.loans) await db.loans.bulkPut(parsed.data.loans);
         if (parsed.data.roster_items) await db.roster_items.bulkPut(parsed.data.roster_items);
-        alert('Database restored successfully from Google Drive!');
+        showAppToast('Database restored successfully from Google Drive!', 'success');
         await loadData();
       }
     } catch (err: any) {
-      alert(`Restore failed: ${err.message}`);
+      showAppToast(`Restore failed: ${err.message}`, 'error');
     } finally {
       setIsSyncingGDrive(false);
     }
@@ -278,7 +280,7 @@ export const LoansLedgerView: React.FC = () => {
   // Save new loan
   const handleSaveLoan = async () => {
     if (!newLoan.counterpartyName || !newLoan.originalAmount) {
-      alert('Please fill counterparty name and amount.');
+      showAppToast('Please fill counterparty name and amount.', 'warning');
       return;
     }
 
@@ -290,7 +292,7 @@ export const LoansLedgerView: React.FC = () => {
       originalAmount: Number(newLoan.originalAmount),
       remainingAmount: Number(newLoan.remainingAmount || newLoan.originalAmount),
       currency: newLoan.currency || 'PKR',
-      lentDate: newLoan.lentDate || new Date().toISOString().split('T')[0],
+      lentDate: newLoan.lentDate || getLocalISODate(),
       dueDate: newLoan.dueDate || '',
       isRecoverable: newLoan.isRecoverable ?? true,
       notes: newLoan.notes || '',
@@ -306,7 +308,7 @@ export const LoansLedgerView: React.FC = () => {
       originalAmount: 10000,
       remainingAmount: 10000,
       currency: 'PKR',
-      lentDate: new Date().toISOString().split('T')[0],
+      lentDate: getLocalISODate(),
       isRecoverable: true,
       notes: '',
     });
@@ -319,7 +321,7 @@ export const LoansLedgerView: React.FC = () => {
 
     const newRemaining = Math.max(0, repayingLoan.remainingAmount - repaymentAmount);
     const repaymentEntry = {
-      date: new Date().toISOString().split('T')[0],
+      date: getLocalISODate(),
       amount: repaymentAmount,
       notes: repaymentNotes || 'Repayment recorded in Loans Ledger',
     };
@@ -431,35 +433,11 @@ export const LoansLedgerView: React.FC = () => {
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
             activeTab === 'LIABILITIES'
               ? 'bg-slate-900 text-white shadow-xs'
-              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           <ArrowDownLeft className="w-4 h-4 text-rose-400" />
           Loans Taken / Debts ({liabilities.length})
-        </button>
-
-        <button
-          onClick={() => setActiveTab('CONSUMABLES')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-            activeTab === 'CONSUMABLES'
-              ? 'bg-slate-900 text-white shadow-xs'
-              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-          }`}
-        >
-          <FileCheck className="w-4 h-4 text-amber-400" />
-          20% Consumables & Unused Items
-        </button>
-
-        <button
-          onClick={() => setActiveTab('SETTINGS')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-            activeTab === 'SETTINGS'
-              ? 'bg-slate-900 text-white shadow-xs'
-              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-          }`}
-        >
-          <Cloud className="w-4 h-4 text-teal-400" />
-          Khums Cutoff & Google Drive Sync
         </button>
       </div>
 
@@ -733,253 +711,6 @@ export const LoansLedgerView: React.FC = () => {
                 </div>
               ))
             )}
-          </div>
-        </div>
-      )}
-
-      {/* TAB 3: CONSUMABLES & UNUSED ITEMS CHECKLIST */}
-      {activeTab === 'CONSUMABLES' && (
-        <div className="space-y-6">
-          <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-6">
-            <div className="flex items-start gap-3">
-              <FileCheck className="w-6 h-6 text-amber-700 flex-shrink-0 mt-0.5" />
-              <div>
-                <h3 className="text-base font-bold text-amber-950">
-                  Fiqh Rules on Year-End Consumables & Unused Goods
-                </h3>
-                <p className="text-xs text-amber-900/80 mt-1 leading-relaxed">
-                  Under Islamic Khums jurisprudence (Ayatollah Sistani & Khamenei rulings), any provisions, food
-                  reserves, or luxury goods purchased with income during the fiscal year that remain unused by the Khums
-                  cutoff date are considered surplus wealth and are subject to <strong>20% Khums</strong>.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-xs space-y-5">
-            <h4 className="text-sm font-bold text-slate-900 border-b pb-2">
-              Annual Surplus Inventory Estimator
-            </h4>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  1. Pantry & Non-Perishable Provisions (₨)
-                </label>
-                <p className="text-[11px] text-slate-400 mb-1.5">
-                  Surplus rice bags, oil tins, ghee, tea, flour, spices, and non-perishable stocks.
-                </p>
-                <input
-                  type="number"
-                  value={pantryValue}
-                  onChange={e => setPantryValue(Number(e.target.value))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-bold text-slate-900"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  2. Unstitched Fabric & Unworn Luxury Garments (₨)
-                </label>
-                <p className="text-[11px] text-slate-400 mb-1.5">
-                  Clothes or unstitched suits bought during the year not yet tailored or worn once.
-                </p>
-                <input
-                  type="number"
-                  value={unstitchedClothesValue}
-                  onChange={e => setUnstitchedClothesValue(Number(e.target.value))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-bold text-slate-900"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  3. Unused Electronics & Undistributed Gifts (₨)
-                </label>
-                <p className="text-[11px] text-slate-400 mb-1.5">
-                  Surplus gadgets, boxed appliances, or gift items purchased but not yet gifted.
-                </p>
-                <input
-                  type="number"
-                  value={unusedGiftsValue}
-                  onChange={e => setUnusedGiftsValue(Number(e.target.value))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-bold text-slate-900"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  4. Unopened Fragrances & Cosmetics (₨)
-                </label>
-                <p className="text-[11px] text-slate-400 mb-1.5">
-                  Sealed perfumes, makeup palettes, and luxury toiletries kept in reserve.
-                </p>
-                <input
-                  type="number"
-                  value={unusedCosmeticsValue}
-                  onChange={e => setUnusedCosmeticsValue(Number(e.target.value))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-bold text-slate-900"
-                />
-              </div>
-            </div>
-
-            {/* Calculated summary card */}
-            <div className="bg-slate-50 rounded-xl p-4 border border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-4">
-              <div>
-                <span className="text-xs text-slate-500 font-semibold block">Total Estimated Unused Surplus</span>
-                <span className="text-xl font-black text-slate-900">
-                  ₨ {totalConsumablesValue.toLocaleString()}
-                </span>
-              </div>
-
-              <div>
-                <span className="text-xs text-amber-700 font-semibold block">20% Khums Liability on Surplus</span>
-                <span className="text-xl font-black text-amber-600">
-                  ₨ {consumablesKhumsObligation.toLocaleString()}
-                </span>
-              </div>
-
-              <button
-                onClick={handleSaveConsumables}
-                className="px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-xl text-xs font-bold shadow-sm transition-all"
-              >
-                Save & Apply to Khums
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 4: KHUMS CUTOFF & GOOGLE DRIVE SYNC */}
-      {activeTab === 'SETTINGS' && (
-        <div className="space-y-6">
-          {/* Khums Cutoff Date Card */}
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-xs">
-            <h3 className="text-base font-bold text-slate-900 mb-2 flex items-center gap-2">
-              <Calendar className="w-5 h-5 text-teal-700" />
-              Annual Khums Fiscal Cutoff Date
-            </h3>
-            <p className="text-xs text-slate-500 mb-4">
-              Configure your specific Khums accounting anniversary. The historical workbook default is November 30
-              (11-30). You can also set any Gregorian date or your Islamic Hijri date equivalent.
-            </p>
-
-            <div className="flex items-center gap-3 max-w-sm">
-              <input
-                type="text"
-                placeholder="MM-DD (e.g. 11-30)"
-                value={khumsCutoff}
-                onChange={e => setKhumsCutoff(e.target.value)}
-                className="px-3.5 py-2 border border-slate-300 rounded-xl text-sm font-bold text-slate-900 flex-1"
-              />
-              <button
-                onClick={() => handleKhumsCutoffSave(khumsCutoff)}
-                className="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white rounded-xl text-xs font-bold"
-              >
-                Save Cutoff
-              </button>
-            </div>
-          </div>
-
-          {/* Client-Side Google Drive Sync Card */}
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-xs space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                  <Cloud className="w-5 h-5 text-blue-600" />
-                  Client-Side Google Drive Backup & Restore (Zero Backend)
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Direct OAuth2 client backup to your personal Google Drive folder <code>SadaCash_Backups/</code>.
-                  Zero external servers. 100% encrypted & private.
-                </p>
-              </div>
-
-              {gdriveToken && (
-                <span className="px-3 py-1 bg-emerald-100 text-emerald-800 text-xs font-bold rounded-full flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  Authorized
-                </span>
-              )}
-            </div>
-
-            <div className="space-y-3 pt-2">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Google Cloud OAuth 2.0 Client ID
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    placeholder="e.g. 123456789-abcdefg.apps.googleusercontent.com"
-                    value={gdriveClientId}
-                    onChange={e => setGdriveClientId(e.target.value)}
-                    className="flex-1 px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono text-slate-800"
-                  />
-                  <button
-                    onClick={handleConnectGDrive}
-                    disabled={isSyncingGDrive}
-                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all"
-                  >
-                    <FolderSync className="w-4 h-4" />
-                    {gdriveToken ? 'Re-Connect' : 'Authorize Drive'}
-                  </button>
-                </div>
-                <p className="text-[11px] text-slate-400 mt-1">
-                  Obtained from Google Cloud Console → Credentials → OAuth Client ID (Web Application).
-                </p>
-              </div>
-
-              {syncStatusMsg && (
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 flex items-center gap-2">
-                  {isSyncingGDrive && <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-600" />}
-                  {syncStatusMsg}
-                </div>
-              )}
-
-              {gdriveToken && (
-                <div className="pt-2 flex items-center gap-3">
-                  <button
-                    onClick={handleUploadGDriveBackup}
-                    disabled={isSyncingGDrive}
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm"
-                  >
-                    <Cloud className="w-4 h-4" />
-                    Backup Now to Google Drive
-                  </button>
-                </div>
-              )}
-
-              {/* List of Drive Backups */}
-              {gdriveFiles.length > 0 && (
-                <div className="mt-4 border-t pt-4">
-                  <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                    Backups in 'SadaCash_Backups' on Google Drive
-                  </h4>
-                  <div className="space-y-2">
-                    {gdriveFiles.map(file => (
-                      <div
-                        key={file.id}
-                        className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between text-xs"
-                      >
-                        <div>
-                          <span className="font-bold text-slate-800 block">{file.name}</span>
-                          <span className="text-[10px] text-slate-400">
-                            Created: {new Date(file.createdTime).toLocaleString()}
-                          </span>
-                        </div>
-                        <button
-                          onClick={() => handleRestoreGDriveFile(file)}
-                          className="px-3 py-1 bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 rounded-lg font-semibold"
-                        >
-                          Restore
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
           </div>
         </div>
       )}

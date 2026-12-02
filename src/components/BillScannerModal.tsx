@@ -31,7 +31,7 @@ import { db, recalculateAllAccountBalances } from '../db/db';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { convertToPKR, getSupportedEntryCurrencies } from '../services/fxService';
 import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
-import { formatCurrency } from '../utils/formatters';
+import { formatCurrency, getLocalISODate } from '../utils/formatters';
 import { 
   Account, 
   Currency, 
@@ -41,6 +41,7 @@ import {
   StatementRowDraft, 
   PotentialDuplicateMatch 
 } from '../types';
+import { showAppToast } from '../services/uiFeedback';
 
 interface BillScannerModalProps {
   isOpen: boolean;
@@ -132,7 +133,7 @@ export const BillScannerModal: React.FC<BillScannerModalProps> = ({
       // Check Tier 1 & Tier 2 Anti-Duplication
       if ((extractedData.totalAmount || 0) > 0) {
         const fuzzyMatch = await checkFuzzyDuplicate(
-          extractedData.date || new Date().toISOString().split('T')[0],
+          extractedData.date || getLocalISODate(),
           extractedData.totalAmount || 0,
           extractedData.currency || 'PKR'
         );
@@ -155,7 +156,7 @@ export const BillScannerModal: React.FC<BillScannerModalProps> = ({
     if (type === 'IMTIAZ') {
       const mock: ExtractedBillData = {
         merchant: 'Imtiaz Super Market',
-        date: new Date().toISOString().split('T')[0],
+        date: getLocalISODate(),
         totalAmount: 4850,
         currency: 'PKR',
         category: 'Grocery',
@@ -175,7 +176,7 @@ export const BillScannerModal: React.FC<BillScannerModalProps> = ({
     } else if (type === 'DEWA') {
       const mock: ExtractedBillData = {
         merchant: 'DEWA Dubai Electricity & Water',
-        date: new Date().toISOString().split('T')[0],
+        date: getLocalISODate(),
         totalAmount: 365.87,
         currency: 'AED',
         category: 'Utilities',
@@ -208,7 +209,7 @@ export const BillScannerModal: React.FC<BillScannerModalProps> = ({
   const handleCommitSingleBill = async () => {
     if (!extractedBill || !extractedBill.totalAmount || extractedBill.totalAmount <= 0) return;
 
-    const billDate = extractedBill.date || new Date().toISOString().split('T')[0];
+    const billDate = extractedBill.date || getLocalISODate();
     const billAmount = extractedBill.totalAmount;
     const billCurrency = extractedBill.currency || 'PKR';
 
@@ -258,7 +259,7 @@ export const BillScannerModal: React.FC<BillScannerModalProps> = ({
       receiptThumbnail: thumbnailUrl || undefined,
       extraNote: `Scanned ${extractedBill?.merchant || 'Bill'} receipt verified & merged on ${new Date().toLocaleDateString()}`
     });
-    alert('Scanned bill successfully merged into existing transaction without creating duplicate row!');
+    showAppToast('Scanned bill successfully merged into existing transaction without creating duplicate row!', 'success');
     onSuccess();
     onClose();
   };
@@ -299,7 +300,7 @@ export const BillScannerModal: React.FC<BillScannerModalProps> = ({
     }
 
     await recalculateAllAccountBalances();
-    alert(`Successfully imported ${selected.length} statement rows into Ledger!`);
+    showAppToast(`Successfully imported ${selected.length} statement rows into Ledger!`, 'success');
     onSuccess();
     onClose();
   };
@@ -344,7 +345,7 @@ export const BillScannerModal: React.FC<BillScannerModalProps> = ({
             <button
               onClick={() => {
                 if (!geminiApiKey) {
-                  alert('Please paste your personal Gemini API key in Settings to activate Gemini Flash Vision.');
+                  showAppToast('Please paste your personal Gemini API key in Settings to activate Gemini Flash Vision.', 'warning');
                 }
                 setEngineMode('GEMINI_VISION');
               }}

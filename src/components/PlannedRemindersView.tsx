@@ -19,6 +19,8 @@ import {
   GraduationCap,
   X,
 } from 'lucide-react';
+import { showAppToast } from '../services/uiFeedback';
+import { getLocalISODate } from '../utils/formatters';
 
 export const PlannedRemindersView: React.FC = () => {
   const [items, setItems] = useState<RosterItem[]>([]);
@@ -31,7 +33,7 @@ export const PlannedRemindersView: React.FC = () => {
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
   const [payingItem, setPayingItem] = useState<RosterItem | null>(null);
   const [payAccountId, setPayAccountId] = useState<string>('');
-  const [payDate, setPayDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [payDate, setPayDate] = useState<string>(getLocalISODate());
   const [payAmount, setPayAmount] = useState<number>(0);
 
   // New item form state
@@ -76,7 +78,7 @@ export const PlannedRemindersView: React.FC = () => {
 
   const requestNotificationPermission = async () => {
     if (typeof Notification === 'undefined') {
-      alert('Browser notifications are not supported in this environment.');
+      showAppToast('Browser notifications are not supported in this environment.', 'info');
       return;
     }
     const perm = await Notification.requestPermission();
@@ -124,7 +126,7 @@ export const PlannedRemindersView: React.FC = () => {
     setPayingItem(item);
     setPayAmount(item.defaultAmount);
     setPayAccountId(item.sourceAccountId || (accounts[0] ? accounts[0].id : ''));
-    setPayDate(new Date().toISOString().split('T')[0]);
+    setPayDate(getLocalISODate());
   };
 
   const confirmPayment = async () => {
@@ -163,7 +165,7 @@ export const PlannedRemindersView: React.FC = () => {
 
   const handleSaveNewItem = async () => {
     if (!newItem.name || !newItem.defaultAmount) {
-      alert('Please fill recipient name and amount.');
+      showAppToast('Please fill recipient name and amount.', 'warning');
       return;
     }
 

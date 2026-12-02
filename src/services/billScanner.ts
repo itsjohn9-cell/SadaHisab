@@ -2,6 +2,7 @@ import { ExtractedBillData, StatementRowDraft, Currency, TransactionType } from 
 import { db } from '../db/db';
 import { extractPakistaniPhone, healAmountAndCurrency } from './excelHealer';
 import { parseSMSMessage } from './smsParser';
+import { getLocalISODate } from '../utils/formatters';
 
 // PDF.js worker setup
 let pdfjsLib: any = null;
@@ -158,7 +159,7 @@ Extract and return STRICT JSON with this schema (no markdown, no backticks, ONLY
 
   return {
     merchant: parsed.merchant || 'Scanned Merchant',
-    date: parsed.date || new Date().toISOString().split('T')[0],
+    date: parsed.date || getLocalISODate(),
     totalAmount: Number(parsed.totalAmount) || 0,
     taxAmount: Number(parsed.taxAmount) || 0,
     currency: (parsed.currency?.toUpperCase() as Currency) || 'PKR',
@@ -177,7 +178,7 @@ Extract and return STRICT JSON with this schema (no markdown, no backticks, ONLY
 export function parseExtractedReceiptText(rawText: string, engine: 'LOCAL_PDF' | 'LOCAL_OCR'): ExtractedBillData {
   const lines = rawText.split('\n').map(l => l.trim()).filter(Boolean);
   let merchant = 'Scanned Receipt / Bill';
-  let date = new Date().toISOString().split('T')[0];
+  let date = getLocalISODate();
   let totalAmount = 0;
   let currency: Currency = 'PKR';
   let category = 'Household';
@@ -366,7 +367,7 @@ export function parseStatementTextToRows(rawText: string, defaultAccountId = 'ad
       else if (desc.toLowerCase().includes('school') || desc.toLowerCase().includes('tuition')) category = 'School';
       else if (desc.toLowerCase().includes('salary')) category = 'Salary';
 
-      let fullDate = new Date().toISOString().split('T')[0];
+      let fullDate = getLocalISODate();
       try {
         const d = Date.parse(rawDate);
         if (!isNaN(d)) fullDate = new Date(d).toISOString().split('T')[0];

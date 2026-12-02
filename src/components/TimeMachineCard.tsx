@@ -14,6 +14,7 @@ import {
 import { platformBridge } from '../services/platformBridge';
 import { TimeMachineSnapshot } from '../types';
 import { formatDatePretty } from '../utils/formatters';
+import { showAppToast, requestAppConfirm } from '../services/uiFeedback';
 
 interface TimeMachineCardProps {
   onRestored: () => void;
@@ -50,13 +51,13 @@ export const TimeMachineCard: React.FC<TimeMachineCardProps> = ({ onRestored }) 
       setTimeout(() => setActionMessage(null), 3000);
       await loadSnapshots();
     } catch (err: any) {
-      alert(`Capture failed: ${err.message}`);
+      showAppToast(`Capture failed: ${err.message}`, 'error');
     }
   };
 
   const handleRestore = async (snapshot: TimeMachineSnapshot) => {
     const confirmMsg = `Are you sure you want to restore to snapshot "${snapshot.label}" from ${new Date(snapshot.timestamp).toLocaleString()}?\n\nThis will restore ${snapshot.transactionsCount} transactions and ${snapshot.accountsCount} accounts.`;
-    if (!confirm(confirmMsg)) return;
+    if (await requestAppConfirm(confirmMsg)) return;
 
     try {
       const ok = await platformBridge.restoreTimeMachineSnapshot(snapshot.id);
@@ -66,15 +67,15 @@ export const TimeMachineCard: React.FC<TimeMachineCardProps> = ({ onRestored }) 
         onRestored();
         await loadSnapshots();
       } else {
-        alert('Failed to restore snapshot. Please check console for details.');
+        showAppToast('Failed to restore snapshot. Please check console for details.', 'error');
       }
     } catch (err: any) {
-      alert(`Restore error: ${err.message}`);
+      showAppToast(`Restore error: ${err.message}`, 'error');
     }
   };
 
   const handleDelete = async (id: string, label: string) => {
-    if (!confirm(`Delete snapshot "${label}"?`)) return;
+    if (await requestAppConfirm(`Delete snapshot "${label}"?`)) return;
     await platformBridge.deleteTimeMachineSnapshot(id);
     await loadSnapshots();
   };

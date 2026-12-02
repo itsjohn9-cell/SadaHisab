@@ -29,6 +29,7 @@ import { db } from '../../db/db';
 import { Account, Transaction } from '../../types';
 import { ManagementCenterModal, ManagementTab } from '../ManagementCenterModal';
 import { exportJSONBackup } from '../../services/excelHealer';
+import { showAppToast, requestAppConfirm } from '../../services/uiFeedback';
 
 export type SettingsTab = 'general' | 'appearance' | 'security' | 'bridge' | 'vault' | 'management';
 
@@ -583,7 +584,7 @@ export const SadaSettingsView: React.FC<SadaSettingsViewProps> = ({
                         document.body.removeChild(a);
                         URL.revokeObjectURL(url);
                       } catch (err: any) {
-                        alert(`Backup failed: ${err?.message || 'Unknown error'}`);
+                        showAppToast(`Backup failed: ${err?.message || 'Unknown error'}`, 'error');
                       }
                     }}
                     className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl border border-border bg-background hover:bg-muted text-xs font-medium text-foreground transition min-h-[44px]"
@@ -594,10 +595,10 @@ export const SadaSettingsView: React.FC<SadaSettingsViewProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => {
-                      if (confirm('Clear temporary image caches and sync metadata? Local ledger remains untouched.')) {
+                    onClick={async () => {
+                      if (await requestAppConfirm('Clear temporary image caches and sync metadata? Local ledger remains untouched.')) {
                         localStorage.removeItem('sada_cache_temp');
-                        alert('Cache cleared.');
+                        showAppToast('Cache cleared.', 'success');
                       }
                     }}
                     className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl border border-destructive/30 bg-destructive/5 hover:bg-destructive/10 text-xs font-medium text-destructive transition min-h-[44px]"

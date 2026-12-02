@@ -20,13 +20,14 @@ import {
   SadaPacket, 
   getActivePassportSession 
 } from './sada-bridge';
+import { getLocalISODate } from '../utils/formatters';
 
 let activeSyncInterval: any = null;
 
 export async function processBridgePacket(packet: SadaPacket, masterKey: Uint8Array): Promise<boolean> {
   try {
     const payload = await decryptPayload(packet.encrypted_payload, packet.iv, masterKey);
-    const today = new Date().toISOString().split('T')[0];
+    const today = getLocalISODate();
 
     // Handle batched items (e.g. from SadaFlow #hisaab slip note)
     if (Array.isArray(payload.items) && payload.items.length > 0) {

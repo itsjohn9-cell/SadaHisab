@@ -19,6 +19,7 @@ import {
   requestGSheetsToken,
   syncTabsViaSheetsRestApi
 } from './googleDriveSync';
+import { getLocalYearMonth } from '../utils/formatters';
 
 export const DEFAULT_SHEET_ID = '1UybhQ6dyrudvKTqgGF7yXy2Y8m6XILTNRJus5r-leUQ';
 const LEGACY_SHEET_ID = '1Bh1hquZWW1DiM-exX4cjl5o3JzJbUw4e2J_YoEpmRS4';
@@ -1796,7 +1797,7 @@ async function buildSnapshotPayloads() {
   ];
 
   const monthTotals = new Map<string, { inflow: number; outflow: number }>();
-  const currentMonth = new Date().toISOString().slice(0, 7);
+  const currentMonth = getLocalYearMonth();
   const currentMonthSpentByCat = new Map<string, number>();
 
   for (const tx of transactions) {

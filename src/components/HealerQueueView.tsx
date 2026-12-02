@@ -18,6 +18,7 @@ import {
 import { db, deleteReceiptBlob, recalculateAllAccountBalances } from '../db/db';
 import { adjustKhumsPaymentDelta } from '../services/khumsEngine';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
+import { requestAppConfirm } from '../services/uiFeedback';
 
 interface HealerQueueViewProps {
   transactions: Transaction[];
@@ -68,7 +69,7 @@ export const HealerQueueView: React.FC<HealerQueueViewProps> = ({
   };
 
   const handleDelete = async (id: string) => {
-    if (confirm('Delete this transaction?')) {
+    if (await requestAppConfirm('Delete this transaction?')) {
       const tx = await db.transactions.get(id);
       await db.transactions.delete(id);
       if (tx) {

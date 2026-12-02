@@ -45,6 +45,7 @@ import { SmartCaptureModal } from './components/SmartCaptureModal';
 import { PrivacyRevealModal } from './components/PrivacyRevealModal';
 import { SecuritySettingsModal } from './components/SecuritySettingsModal';
 import { BackupReminderBanner } from './components/BackupReminderBanner';
+import { AppFeedbackHost } from './components/AppFeedbackHost';
 
 const QuickActionHubModal = React.lazy(() =>
   import('./components/QuickActionHubModal').then(m => ({ default: m.QuickActionHubModal }))
@@ -813,6 +814,7 @@ export const App: React.FC = () => {
         showToast={showToast}
       />
       </React.Suspense>
+      <AppFeedbackHost />
     </div>
   );
 };

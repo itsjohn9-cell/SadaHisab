@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Sponsorship, Account, Currency, Transaction } from '../types';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
-import { formatCurrency, formatDatePretty } from '../utils/formatters';
+import { formatCurrency, formatDatePretty, getLocalISODate } from '../utils/formatters';
 import { 
   HeartHandshake, 
   PlusCircle, 
@@ -15,6 +15,7 @@ import {
   Send
 } from 'lucide-react';
 import { db, recalculateAllAccountBalances } from '../db/db';
+import { showAppToast, requestAppConfirm } from '../services/uiFeedback';
 
 interface SponsorshipViewProps {
   sponsorships: Sponsorship[];
@@ -74,7 +75,7 @@ export const SponsorshipView: React.FC<SponsorshipViewProps> = ({
   // Quick 1-click Pay: records an EXPENSE in transactions
   const handleRecordPayment = async (s: Sponsorship) => {
     const defaultAccount = accounts.find(a => a.currency === s.currency && (a.id.includes('easypaisa') || a.id.includes('al-habib'))) || accounts[0];
-    const today = new Date().toISOString().split('T')[0];
+    const today = getLocalISODate();
 
     const tx: Transaction = {
       id: `pay-spons-${s.id}-${Date.now()}`,
@@ -101,13 +102,13 @@ export const SponsorshipView: React.FC<SponsorshipViewProps> = ({
     });
 
     await recalculateAllAccountBalances();
-    alert(`Payment of ${formatCurrency(s.monthlyAmount, s.currency)} successfully recorded to Ledger!`);
+    showAppToast(`Payment of ${formatCurrency(s.monthlyAmount, s.currency)} successfully recorded to Ledger!`, 'success');
     onRefreshData();
   };
 
   // Delete sponsorship
   const handleDeleteSponsorship = async (id: string) => {
-    if (confirm('Delete this sponsorship record?')) {
+    if (await requestAppConfirm('Delete this sponsorship record?')) {
       await db.sponsorships.delete(id);
       onRefreshData();
     }
