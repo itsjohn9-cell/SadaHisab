@@ -438,14 +438,18 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
       return;
     }
 
+    const rememberAccId =
+      item.direction === 'TRANSFER' && item.category === 'Loan Repayment' && item.destinationAccountId
+        ? item.destinationAccountId
+        : item.inferredAccountId;
     if (
       item.cardLast4 &&
-      item.inferredAccountId &&
+      rememberAccId &&
       rememberCardIds[item.id] !== false &&
       (!item.cardLast4Matched || rememberCardIds[item.id] === true)
     ) {
       const entryType = rememberEntryTypeIds[item.id] || item.detectedSuffixKind || 'CARD';
-      await saveAccountCardLast4(item.inferredAccountId, item.cardLast4, undefined, entryType);
+      await saveAccountCardLast4(rememberAccId, item.cardLast4, undefined, entryType);
     }
     if (item.availableLimit !== undefined) {
       await recordCardAvailableLimit({
@@ -594,14 +598,18 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
 
     await db.transactions.add(newTx);
       pushTransactionToGoogleSheet(newTx, 'ADD').catch(() => {});
+      const rememberAccId =
+        item.direction === 'TRANSFER' && item.category === 'Loan Repayment' && item.destinationAccountId
+          ? item.destinationAccountId
+          : item.inferredAccountId;
       if (
         item.cardLast4 &&
-        item.inferredAccountId &&
+        rememberAccId &&
         rememberCardIds[item.id] !== false &&
         (!item.cardLast4Matched || rememberCardIds[item.id] === true)
       ) {
         const entryType = rememberEntryTypeIds[item.id] || item.detectedSuffixKind || 'CARD';
-        await saveAccountCardLast4(item.inferredAccountId, item.cardLast4, undefined, entryType);
+        await saveAccountCardLast4(rememberAccId, item.cardLast4, undefined, entryType);
       }
       if (item.availableLimit !== undefined) {
         await recordCardAvailableLimit({
@@ -1216,6 +1224,8 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                               <div className="text-[10px] text-emerald-300 bg-emerald-950/30 border border-emerald-800/40 rounded-lg px-2.5 py-1.5">
                                 {isCCPay
                                   ? 'Subtracts from Source & reduces Credit Card pending — Net Total stays identical (no double counting).'
+                                  : isLoanRepay
+                                  ? 'Loan Repaid — subtracts from Loan (toward 0) & adds to Bank (Net Total unchanged).'
                                   : 'Internal Transfer — subtracts from Source & adds to Destination (Net Total unchanged).'}
                               </div>
                             </div>
@@ -1370,7 +1380,11 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                             />
                             <span>
                               Remember <strong>*{item.cardLast4}</strong> for{' '}
-                              <strong>{accountName}</strong>
+                              <strong>
+                                {item.direction === 'TRANSFER' && item.category === 'Loan Repayment' && item.destinationAccountId
+                                  ? accounts.find(a => a.id === item.destinationAccountId)?.name || accountName
+                                  : accountName}
+                              </strong>
                             </span>
                           </label>
                           {rememberCardIds[item.id] !== false && (

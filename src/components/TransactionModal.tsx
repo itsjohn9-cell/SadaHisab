@@ -697,7 +697,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             {type !== 'INCOME' && (
               <div className={type !== 'TRANSFER' && type !== 'CREDIT_CARD_PAYMENT' ? 'sm:col-span-2' : ''}>
                 <label className="text-xs text-slate-400">
-                  {type === 'TRANSFER' || type === 'CREDIT_CARD_PAYMENT'
+                  {type === 'TRANSFER' && category === 'Loan Repayment'
+                    ? 'From Loan Account (Settled → 0)'
+                    : type === 'TRANSFER' || type === 'CREDIT_CARD_PAYMENT'
                     ? 'Paid From (Source Account)'
                     : 'Paid From Account'}
                 </label>
@@ -707,7 +709,13 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   className="w-full mt-1 px-2.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
                 >
                   {type === 'CREDIT_CARD_PAYMENT' && <option value="">Optional (Card only)</option>}
-                  {accounts.map(a => (
+                  {(type === 'TRANSFER' && category === 'Loan Repayment'
+                    ? [
+                        ...accounts.filter(a => a.type === 'LOAN_RECEIVABLE'),
+                        ...accounts.filter(a => a.type !== 'LOAN_RECEIVABLE')
+                      ]
+                    : accounts
+                  ).map(a => (
                     <option key={a.id} value={a.id}>
                       {a.name} ({a.currency}: {formatCurrency(a.currentBalance || 0, a.currency)})
                     </option>
@@ -723,6 +731,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     ? 'Deposited Into Account'
                     : type === 'CREDIT_CARD_PAYMENT'
                     ? 'Credit Card Paid (To)'
+                    : type === 'TRANSFER' && category === 'Loan Repayment'
+                    ? 'To Bank / Wallet (Credited)'
                     : 'To Destination Account'}
                 </label>
                 <select
@@ -731,7 +741,13 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   className="w-full mt-1 px-2.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
                 >
                   <option value="">Select Account...</option>
-                  {accounts.map(a => (
+                  {(type === 'TRANSFER' && category === 'Loan Repayment'
+                    ? [
+                        ...accounts.filter(a => a.type !== 'LOAN_RECEIVABLE' && a.type !== 'CREDIT_CARD'),
+                        ...accounts.filter(a => a.type === 'LOAN_RECEIVABLE' || a.type === 'CREDIT_CARD')
+                      ]
+                    : accounts
+                  ).map(a => (
                     <option key={a.id} value={a.id}>
                       {a.name} ({a.currency}: {formatCurrency(a.currentBalance || 0, a.currency)})
                     </option>
