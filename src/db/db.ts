@@ -49,6 +49,7 @@ export const E_ISLAMIC_CASHBACK_366_PATCH_KEY = 'e_islamic_cashback_366_2026_12_
 export const KHUMS_2026_SHARES_UPDATE_KEY = 'khums_2026_shares_1700k_2026_12_02_v1';
 export const DEC_2026_LEDGER_CLEANUP_KEY = 'dec_2026_ledger_cleanup_v1';
 export const DEC_2026_NAYAB_HANDI_SLIP_KEY = 'dec_2026_nayab_handi_slip_v1';
+export const DEDUPE_KHUMS_200K_DEC_2026_KEY = 'dedupe_khums_200k_dec_2026_v1';
 export const PUBLIC_ONBOARDING_COMPLETED_KEY = 'v2_onboarding_completed';
 
 export interface AppSetting {
@@ -1055,6 +1056,73 @@ export async function initializeDatabase(): Promise<{ needsOnboarding: boolean }
       }
     }
     await db.app_settings.put({ key: DEC_2026_NAYAB_HANDI_SLIP_KEY, value: nowIso });
+  }
+
+  const dedupeKhumsDone = await db.app_settings.get(DEDUPE_KHUMS_200K_DEC_2026_KEY);
+  if (!dedupeKhumsDone) {
+    const nowIso = new Date().toISOString();
+    const allTxs = await db.transactions.toArray();
+
+    // 1. Deduplicate 200,000 PKR Khums payments down to the 2 real Dec 1 & Dec 2 payments (400,000 total)
+    const khums200k = allTxs.filter(
+      t =>
+        Math.abs(Number(t.amount || 0) - 200000) < 1 &&
+        t.currency === 'PKR' &&
+        (Boolean(t.isKhumsPayment) || (t.category || '').toLowerCase() === 'khums')
+    );
+    if (khums200k.length > 2) {
+      // Prefer keeping one Dec 1/Noor Ali and one Mashreq SMS, deleting extra duplicates
+      const sorted = [...khums200k].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+      for (let i = 2; i < sorted.length; i++) {
+        await db.transactions.delete(sorted[i].id);
+      }
+      await db.transactions.update(sorted[0].id, {
+        date: '2026-12-02',
+        sourceAccountId: 'mashriq-rs-pkr',
+        isKhumsPayment: true,
+        khumsCycleYear: 2026
+      });
+      await db.transactions.update(sorted[1].id, {
+        date: '2026-12-01',
+        sourceAccountId: 'mashriq-rs-pkr',
+        isKhumsPayment: true,
+        khumsCycleYear: 2026
+      });
+    }
+
+    // 2. Normalize FX rate on Dec 1 Rent 10,000 AED & Nayab Handi 110 AED to 75.25
+    const refreshedTxs = await db.transactions.toArray();
+    for (const tx of refreshedTxs) {
+      if (tx.currency === 'AED' && Math.abs(Number(tx.amount) - 10000) < 0.01) {
+        await db.transactions.update(tx.id, {
+          date: '2026-12-01',
+          convertedAmountPKR: 752500,
+          fxRateUsed: 75.25
+        });
+      } else if (tx.currency === 'AED' && Math.abs(Number(tx.amount) - 110) < 0.01) {
+        await db.transactions.update(tx.id, {
+          date: '2026-12-01',
+          convertedAmountPKR: 8277.5,
+          fxRateUsed: 75.25
+        });
+      }
+    }
+
+    await recalculateAllAccountBalances();
+
+    const finalTxs = await db.transactions.toArray();
+    const paidSum = finalTxs
+      .filter(t => Boolean(t.isKhumsPayment) || (t.category || '').toLowerCase() === 'khums')
+      .reduce((s, t) => s + Number(t.convertedAmountPKR || t.amount || 0), 0);
+    const snap2026 = await db.khums_snapshots.get(2026);
+    if (snap2026 && paidSum > 0) {
+      await db.khums_snapshots.put({
+        ...snap2026,
+        khumsPaidPKR: Math.round(paidSum * 100) / 100
+      });
+    }
+
+    await db.app_settings.put({ key: DEDUPE_KHUMS_200K_DEC_2026_KEY, value: nowIso });
   }
 
   // Initialize blocked OTP counter & settings

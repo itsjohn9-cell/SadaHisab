@@ -178,11 +178,11 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="flex items-center justify-between min-h-[3.5rem] sm:h-16 py-1.5 gap-1.5 min-w-0">
           {/* Brand */}
           <div
-            className="flex items-center space-x-2 cursor-pointer min-w-0 flex-1 lg:flex-initial"
+            className="flex items-center space-x-2 cursor-pointer shrink-0"
             onClick={() => setActiveTab('dashboard')}
           >
-            <SadaLogo size={36} className="shrink-0 shadow-lg shadow-emerald-500/20 rounded-xl" />
-            <div className="min-w-0">
+            <SadaLogo size={32} className="shrink-0 shadow-md shadow-emerald-500/20 rounded-xl" />
+            <div className="hidden sm:block min-w-0">
               <div className="flex items-center space-x-1.5 min-w-0">
                 <span className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white tracking-tight truncate">Sada Hisab</span>
                 <span className="text-[9px] px-1.5 py-0.5 rounded-full font-mono font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 shrink-0">
@@ -218,13 +218,13 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* Right Controls: Display Currency (PKR | AED | USD), Privacy, Lock, + Add */}
           <div className="flex items-center space-x-1 sm:space-x-2 shrink-0">
-            <div className="flex items-center bg-slate-100 dark:bg-slate-950 p-0.5 rounded-full border border-slate-200/80 dark:border-slate-800 text-[11px] sm:text-xs font-bold">
+            <div className="flex items-center bg-slate-100 dark:bg-slate-950 p-0.5 rounded-full border border-slate-200/80 dark:border-slate-800 text-[10px] sm:text-xs font-bold">
               {(['PKR', 'AED', 'USD'] as DisplayCurrency[]).map(cur => (
                 <button
                   key={cur}
                   type="button"
                   onClick={() => setPrimaryCurrency(cur)}
-                  className={`px-2 sm:px-2.5 py-1 rounded-full transition ${
+                  className={`px-1.5 sm:px-2.5 py-1 rounded-full transition ${
                     primaryCurrency === cur
                       ? 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-400 shadow-sm border border-slate-200/80 dark:border-slate-700'
                       : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -261,7 +261,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       : 'bg-emerald-400'
                   }`}
                 />
-                <span>
+                <span className="hidden md:inline">
                   {sheetSyncStatus === 'SYNCING'
                     ? 'Syncing'
                     : sheetSyncStatus === 'ERROR'
