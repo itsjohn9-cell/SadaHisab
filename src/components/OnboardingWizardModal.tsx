@@ -79,6 +79,7 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
       if (sheetMode !== 'skip' && (sheetUrlInput.trim() || webAppUrlInput.trim())) {
         const sid = extractSheetId(sheetUrlInput);
         saveGoogleSheetConfig({
+          isExplicitlyUnlinked: false,
           sheetId: sid || undefined,
           sheetUrl: sid ? `https://docs.google.com/spreadsheets/d/${sid}/edit` : undefined,
           appsScriptWebAppUrl: webAppUrlInput.trim() || undefined
@@ -90,6 +91,7 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
       } else {
         // Clear any hardcoded personal sheet defaults for brand-new public users who skip
         saveGoogleSheetConfig({
+          isExplicitlyUnlinked: true,
           sheetId: '',
           sheetUrl: '',
           appsScriptWebAppUrl: '',

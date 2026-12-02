@@ -28,6 +28,7 @@ import {
   Scale
 } from 'lucide-react';
 import { db, deleteReceiptBlob, getReceiptBlob, ReceiptBlobRecord, recalculateAllAccountBalances } from '../db/db';
+import { MerchantAvatar } from './MerchantAvatar';
 import { adjustKhumsPaymentDelta } from '../services/khumsEngine';
 import { getGoogleSheetConfig, pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { TransactionModal } from './TransactionModal';
@@ -713,6 +714,14 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                       <td className="py-3 px-4 whitespace-nowrap">{getTypeBadge(tx.type)}</td>
 
                       <td className="py-3 px-4 max-w-xs">
+                        <div className="flex items-start space-x-2.5">
+                          <MerchantAvatar
+                            title={tx.merchantOrRecipient}
+                            category={tx.category}
+                            type={tx.type}
+                            size="sm"
+                          />
+                          <div className="min-w-0">
                         <div className="flex items-center space-x-1.5">
                           <span className="font-semibold text-white truncate">
                             {tx.merchantOrRecipient || tx.category}
@@ -731,6 +740,8 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                               <span className="text-slate-300">{tx.subCategory}</span>
                             </>
                           )}
+                        </div>
+                          </div>
                         </div>
 
                         {(tx.beneficiaryPhone || tx.paymentChannel || hasAttachmentOrList) && (

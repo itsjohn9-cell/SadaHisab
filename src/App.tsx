@@ -142,6 +142,10 @@ export const App: React.FC = () => {
   const [sheetOutboxCount, setSheetOutboxCount] = useState<number>(() => getSheetOutboxCount());
   const [isOnboardingOpen, setIsOnboardingOpen] = useState<boolean>(false);
   const [isSmartCaptureOpen, setIsSmartCaptureOpen] = useState<boolean>(false);
+  const [pullDistance, setPullDistance] = useState<number>(0);
+  const [isPullRefreshing, setIsPullRefreshing] = useState<boolean>(false);
+  const pullStartYRef = useRef<number | null>(null);
+  const backgroundedAtRef = useRef<number | null>(null);
 
   // Discreet Privacy Mode (Always masked on launch)
   const [isPrivacyMasked, setIsPrivacyMasked] = useState<boolean>(true);
@@ -331,14 +335,42 @@ export const App: React.FC = () => {
       }
     }, 10000);
 
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        backgroundedAtRef.current = Date.now();
+      } else if (backgroundedAtRef.current) {
+        const awayMs = Date.now() - backgroundedAtRef.current;
+        backgroundedAtRef.current = null;
+        if (awayMs >= 60000 && securitySettings.isAppLockEnabled && securitySettings.pinHash) {
+          setIsLocked(true);
+          setIsPrivacyMasked(true);
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
     return () => {
       window.removeEventListener('mousemove', handleUserActivity);
       window.removeEventListener('keydown', handleUserActivity);
       window.removeEventListener('click', handleUserActivity);
       window.removeEventListener('touchstart', handleUserActivity);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       clearInterval(interval);
     };
   }, [securitySettings, isLocked, isPrivacyMasked]);
+
+  const handleSyncSheetNow = async () => {
+    setSheetSyncStatus('SYNCING');
+    const res = await autoSyncGoogleSheetInBackground(true);
+    setSheetSyncStatus(getGoogleSheetConfig().syncStatus);
+    setSheetOutboxCount(getSheetOutboxCount());
+    if (res.changed) {
+      await refreshAllData();
+      showToast(`Synced: ${res.importedCount} new, ${res.updatedCount} updated, ${res.deletedCount} deleted.`);
+    } else {
+      showToast(getGoogleSheetConfig().lastSyncMessage || 'Google Sheet is up to date.');
+    }
+  };
 
   const handleSyncFX = async () => {
     setIsSyncingFX(true);
@@ -446,18 +478,7 @@ export const App: React.FC = () => {
         needsReviewCount={needsReviewCount}
         sheetSyncStatus={sheetSyncStatus}
         sheetOutboxCount={sheetOutboxCount}
-        onSyncSheetNow={async () => {
-          setSheetSyncStatus('SYNCING');
-          const res = await autoSyncGoogleSheetInBackground(true);
-          setSheetSyncStatus(getGoogleSheetConfig().syncStatus);
-          setSheetOutboxCount(getSheetOutboxCount());
-          if (res.changed) {
-            await refreshAllData();
-            showToast(`Synced: ${res.importedCount} new, ${res.updatedCount} updated, ${res.deletedCount} deleted.`);
-          } else {
-            showToast(getGoogleSheetConfig().lastSyncMessage || 'Google Sheet is up to date.');
-          }
-        }}
+        onSyncSheetNow={handleSyncSheetNow}
       />
 
       {toastMessage && (
@@ -476,7 +497,43 @@ export const App: React.FC = () => {
         <Plus className="w-6 h-6" />
       </button>
 
-      <main className="flex-1 w-full max-w-7xl mx-auto pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] sm:px-6 lg:px-8 pt-4 pb-28 sm:pb-12">
+      <main
+        onTouchStart={e => {
+          if (window.scrollY <= 4 && e.touches.length === 1) {
+            pullStartYRef.current = e.touches[0].clientY;
+          } else {
+            pullStartYRef.current = null;
+          }
+        }}
+        onTouchMove={e => {
+          if (pullStartYRef.current === null || isPullRefreshing) return;
+          const dy = e.touches[0].clientY - pullStartYRef.current;
+          if (dy > 12 && window.scrollY <= 4) {
+            setPullDistance(Math.min(72, Math.round(dy * 0.45)));
+          } else {
+            setPullDistance(0);
+          }
+        }}
+        onTouchEnd={async () => {
+          const dist = pullDistance;
+          pullStartYRef.current = null;
+          setPullDistance(0);
+          if (dist >= 48 && !isPullRefreshing) {
+            setIsPullRefreshing(true);
+            try {
+              await Promise.all([handleSyncFX(), handleSyncSheetNow()]);
+            } finally {
+              setIsPullRefreshing(false);
+            }
+          }
+        }}
+        className="flex-1 w-full max-w-7xl mx-auto pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] sm:px-6 lg:px-8 pt-4 pb-28 sm:pb-12"
+      >
+        {(pullDistance > 16 || isPullRefreshing) && (
+          <div className="mb-3 py-1.5 px-3 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold text-center w-fit mx-auto transition-all">
+            {isPullRefreshing ? 'Refreshing live FX & Google Sheet...' : pullDistance >= 48 ? 'Release to refresh FX & Sheet' : 'Pull down to refresh'}
+          </div>
+        )}
         {backupReminder.needsReminder && !dismissedReminder && (
           <BackupReminderBanner
             daysSinceLastBackup={backupReminder.daysSinceLastBackup}
@@ -591,6 +648,7 @@ export const App: React.FC = () => {
             onOpenSecurityModal={() => setIsSecurityModalOpen(true)}
             onOpenGoogleSheetModal={() => setIsGoogleSheetModalOpen(true)}
             onNavigateTab={setActiveTab}
+            onSyncSheetNow={handleSyncSheetNow}
           />
         )}
 

@@ -24,9 +24,11 @@ import {
   EyeOff,
   FileSpreadsheet,
   BarChart3,
-  Download
+  Download,
+  RefreshCw
 } from 'lucide-react';
 import { AppThemeMode, applyAppTheme, getAppTheme } from '../services/themeService';
+import { getGoogleSheetConfig, getSheetOutboxCount } from '../services/googleSheetSync';
 import { Account, DisplayCurrency, Transaction } from '../types';
 import { db } from '../db/db';
 import { CardRegistryModal } from './CardRegistryModal';
@@ -54,6 +56,7 @@ interface MoreFeaturesViewProps {
   onOpenSecurityModal?: () => void;
   onOpenGoogleSheetModal?: () => void;
   onNavigateTab?: (tab: NavTabType) => void;
+  onSyncSheetNow?: () => Promise<void> | void;
 }
 
 export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({
@@ -69,7 +72,8 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({
   onTogglePrivacyMask,
   onOpenSecurityModal,
   onOpenGoogleSheetModal,
-  onNavigateTab
+  onNavigateTab,
+  onSyncSheetNow
 }) => {
   const unusedOver30Days = getUnusedEnabledFeatures(featureState);
 
@@ -292,6 +296,56 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({
             )}
           </div>
         </div>
+
+        {/* Live Google Sheet Sync Health Bar */}
+        {(() => {
+          const sheetCfg = getGoogleSheetConfig();
+          const outbox = getSheetOutboxCount();
+          const isLinked = Boolean(sheetCfg.sheetId && !sheetCfg.isExplicitlyUnlinked);
+          return (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start space-x-2.5">
+                <div className={`mt-1 h-2.5 w-2.5 rounded-full shrink-0 ${
+                  !isLinked ? 'bg-slate-400' : sheetCfg.syncStatus === 'ERROR' ? 'bg-rose-500' : outbox > 0 ? 'bg-amber-500' : 'bg-emerald-500'
+                }`} />
+                <div className="text-xs">
+                  <div className="font-bold text-slate-900 dark:text-white">
+                    Google Sheet Health:{' '}
+                    <span className={isLinked ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500'}>
+                      {isLinked ? 'Linked (Transactions • Accounts_Live • Monthly_Summary)' : 'Not Linked Yet'}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-mono">
+                    {isLinked
+                      ? `${sheetCfg.lastSyncMessage || 'Ready'} • Pending outbox: ${outbox}${sheetCfg.lastSyncTimestamp ? ` • ${new Date(sheetCfg.lastSyncTimestamp).toLocaleTimeString()}` : ''}`
+                      : 'Attach or create your own private Google Sheet anytime.'}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center space-x-2 shrink-0">
+                {isLinked && onSyncSheetNow && (
+                  <button
+                    type="button"
+                    onClick={() => onSyncSheetNow()}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center space-x-1 transition"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span>Sync Now</span>
+                  </button>
+                )}
+                {onOpenGoogleSheetModal && (
+                  <button
+                    type="button"
+                    onClick={onOpenGoogleSheetModal}
+                    className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200"
+                  >
+                    {isLinked ? 'Configure' : 'Attach / Create Sheet'}
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })()}
       </div>
 
       {/* 30-Day Unused Feature Nudge */}

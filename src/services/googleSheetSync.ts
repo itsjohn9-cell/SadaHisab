@@ -22,6 +22,7 @@ export interface GoogleSheetSyncConfig {
   lastSyncTimestamp?: string;
   syncStatus: 'IDLE' | 'SYNCING' | 'SUCCESS' | 'ERROR';
   lastSyncMessage?: string;
+  isExplicitlyUnlinked?: boolean;
 }
 
 const STORAGE_KEY = 'sada_hisab_google_sheet_config';
@@ -31,6 +32,17 @@ export function getGoogleSheetConfig(): GoogleSheetSyncConfig {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
+      if (parsed.isExplicitlyUnlinked) {
+        return {
+          sheetId: '',
+          sheetUrl: '',
+          appsScriptWebAppUrl: '',
+          syncStatus: parsed.syncStatus || 'IDLE',
+          lastSyncTimestamp: parsed.lastSyncTimestamp,
+          lastSyncMessage: parsed.lastSyncMessage,
+          isExplicitlyUnlinked: true
+        };
+      }
       if (!parsed.sheetId || parsed.sheetId === LEGACY_SHEET_ID) {
         parsed.sheetId = DEFAULT_SHEET_ID;
         parsed.sheetUrl = DEFAULT_SHEET_URL;
@@ -776,6 +788,9 @@ export async function pullFromGoogleSheet(sheetName: string = 'Transactions'): P
   message: string;
 }> {
   const config = getGoogleSheetConfig();
+  if (config.isExplicitlyUnlinked) {
+    return { success: false, importedCount: 0, updatedCount: 0, deletedCount: 0, duplicateCount: 0, message: 'No Google Sheet linked yet.' };
+  }
   const sheetId = config.sheetId || DEFAULT_SHEET_ID;
   saveGoogleSheetConfig({ syncStatus: 'SYNCING' });
 
@@ -1375,6 +1390,7 @@ export function getSheetOutboxCount(): number {
 
 export async function flushSheetOutbox(): Promise<{ flushed: number; remaining: number }> {
   const config = getGoogleSheetConfig();
+  if (config.isExplicitlyUnlinked) return { flushed: 0, remaining: getSheetOutboxCount() };
   const url = config.appsScriptWebAppUrl || DEFAULT_APPS_SCRIPT_URL;
   if (!url) return { flushed: 0, remaining: getSheetOutboxCount() };
   let list: Record<string, unknown>[] = [];
@@ -1455,6 +1471,7 @@ export async function pushTransactionToGoogleSheet(
   action: 'ADD' | 'UPDATE' | 'DELETE' = 'ADD'
 ): Promise<{ ok: boolean; queued?: boolean }> {
   const config = getGoogleSheetConfig();
+  if (config.isExplicitlyUnlinked) return { ok: false };
   const url = config.appsScriptWebAppUrl || DEFAULT_APPS_SCRIPT_URL;
   if (!url) return { ok: false };
 
