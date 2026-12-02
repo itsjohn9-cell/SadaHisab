@@ -979,6 +979,113 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       )}
 
+      {/* v2.6 Compact Banking Insights: 6-Month Cashflow & Top Spending */}
+      {transactions.length > 0 && (() => {
+        const monthBuckets = new Map<string, { label: string; inflow: number; outflow: number }>();
+        const now = new Date();
+        for (let i = 5; i >= 0; i--) {
+          const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+          const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+          const lbl = d.toLocaleDateString(undefined, { month: 'short' });
+          monthBuckets.set(ym, { label: lbl, inflow: 0, outflow: 0 });
+        }
+        const curYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        const curCatTotals = new Map<string, number>();
+
+        for (const tx of transactions) {
+          if (!tx.date) continue;
+          const ym = tx.date.slice(0, 7);
+          const pkr = tx.convertedAmountPKR || 0;
+          const bucket = monthBuckets.get(ym);
+          if (bucket) {
+            if (tx.type === 'INCOME') bucket.inflow += pkr;
+            else if (tx.type === 'EXPENSE' || tx.type === 'CREDIT_CARD_SWIPE') bucket.outflow += pkr;
+          }
+          if (ym === curYm && (tx.type === 'EXPENSE' || tx.type === 'CREDIT_CARD_SWIPE')) {
+            const cat = tx.category || 'Other';
+            curCatTotals.set(cat, (curCatTotals.get(cat) || 0) + pkr);
+          }
+        }
+
+        const series = Array.from(monthBuckets.values());
+        const maxBarVal = Math.max(1, ...series.map(s => Math.max(s.inflow, s.outflow)));
+        const topCats = Array.from(curCatTotals.entries()).sort((a, b) => b[1] - a[1]).slice(0, 4);
+        const maxCatVal = Math.max(1, topCats[0]?.[1] || 1);
+
+        return (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {/* 6-Month Cashflow Bars */}
+            <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm dark:shadow-none space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center space-x-1.5">
+                  <TrendingUp className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>6-Month Cashflow</span>
+                </span>
+                <div className="flex items-center space-x-2 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                  <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-500" />In</span>
+                  <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-rose-500" />Out</span>
+                </div>
+              </div>
+              <div className="grid grid-cols-6 gap-2 items-end h-20 pt-2">
+                {series.map(m => (
+                  <div key={m.label} className="flex flex-col items-center h-full justify-end gap-1">
+                    <div className="flex items-end gap-1 h-14 w-full justify-center">
+                      <div
+                        className="w-2 rounded-t bg-emerald-500/85 transition-all"
+                        style={{ height: `${Math.max(4, Math.round((m.inflow / maxBarVal) * 100))}%` }}
+                        title={`In: ${formatCurrencyMasked(toDisplay(m.inflow), primaryCurrency, isPrivacyMasked)}`}
+                      />
+                      <div
+                        className="w-2 rounded-t bg-rose-500/85 transition-all"
+                        style={{ height: `${Math.max(4, Math.round((m.outflow / maxBarVal) * 100))}%` }}
+                        title={`Out: ${formatCurrencyMasked(toDisplay(m.outflow), primaryCurrency, isPrivacyMasked)}`}
+                      />
+                    </div>
+                    <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">{m.label}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Top Categories This Month */}
+            <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm dark:shadow-none space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-900 dark:text-white">Top Spending This Month</span>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('reports')}
+                  className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 hover:underline"
+                >
+                  Reports &rarr;
+                </button>
+              </div>
+              {topCats.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400 py-4 text-center">No expenses logged this month yet.</p>
+              ) : (
+                <div className="space-y-2">
+                  {topCats.map(([cat, val]) => (
+                    <div key={cat} className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">{cat}</span>
+                        <span className="font-mono font-bold text-slate-900 dark:text-white">
+                          {formatCurrencyMasked(toDisplay(val), primaryCurrency, isPrivacyMasked)}
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-500"
+                          style={{ width: `${Math.max(6, Math.round((val / maxCatVal) * 100))}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
       {/* v2.1 Grouped Recent Activity Feed */}
       {transactions.length > 0 && (
         <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3 shadow-sm dark:shadow-none">

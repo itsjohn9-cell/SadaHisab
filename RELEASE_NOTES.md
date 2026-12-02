@@ -1,4 +1,5 @@
-v2.5.0 (ADCB Google Sheet Overhaul + Live Budgets & Charts):
-- Upgraded Google Sheet Sync & Apps Script UI to ADCB Pearl-Emerald design (pearl canvas, hidden dashboard gridlines, deep emerald headers, zebra rows, conditional colored Type pills on the ledger, and 2 embedded native Google Charts for Category Spending & Monthly Cashflow).
-- Expanded Push All & Organize snapshot to include Budgets_Live plus PKR & AED equivalents on Accounts_Live and Monthly_Summary.
-- Fixed Apps Script reorderTabs/insertSheet bounds handling and isolated E2E tests from live Google Sheets.
+v2.6.0 (Live Multi-Tab Google Sheet Sync, Home Cashflow Insights & Receipts Filter):
+- Push All & Organize now syncs Sponsorships, Loans, and Khums live from your device alongside Transactions, Accounts_Live, Monthly_Summary, and Budgets_Live.
+- Added compact 6-Month Cashflow (Inflow vs Outflow) & Top Spending This Month progress card directly on Home.
+- Added 1-tap Receipts filter pill in the Ledger bar to view all OCR-scanned receipts and attachments.
+- Added .env.example documenting optional VITE_GOOGLE_CLIENT_ID for 1-click Google OAuth Sheets setup.

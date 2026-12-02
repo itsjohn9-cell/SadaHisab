@@ -185,8 +185,8 @@ function buildModernSummaryTab(ss) {
     ["Total Outflows (All-Time)", '=SUMIF(' + ledgerRef + '!B:B,"EXPENSE",' + ledgerRef + '!M:M)+SUMIF(' + ledgerRef + '!B:B,"CREDIT_CARD_SWIPE",' + ledgerRef + '!M:M)', '=B7/76.5', "Verified expenses & card swipes", "", "", ""],
     ["Net Savings (All-Time)", '=B6-B7', '=B8/76.5', "Net surplus retained", "", "", ""],
     ["Total Accounts Balance (Live)", '=IFERROR(SUM(Accounts_Live!E2:E100),0)', '=IFERROR(SUM(Accounts_Live!F2:F100),0)', "Sum across synced Accounts_Live", "", "", ""],
-    ["Estimated Khums Liability", "=IFERROR(Khums!B12,0)", "=B10/76.5", "20% Sharia wealth purification due", "", "", ""],
-    ["Active Loans & Monthly Sponsorships", "=IFERROR(Loans!D6,0)+IFERROR(SUM(Sponsorships!D4:D25),0)", "=B11/76.5", "Qard-e-Hasana + active student stipends", "", "", ""],
+    ["Estimated Khums Liability", '=IF(Khums!A1="Year",SUM(Khums!G2:G20),IFERROR(Khums!B12,0))', "=B10/76.5", "Remaining Sharia wealth purification due", "", "", ""],
+    ["Active Loans & Monthly Sponsorships", '=IF(Loans!A1="Counterparty",SUMIFS(Loans!G2:G100,Loans!C2:C100,"LENT_RECEIVABLE"),IFERROR(Loans!D6,0))+IF(Sponsorships!A1="Beneficiary / Student",SUMIFS(Sponsorships!E2:E200,Sponsorships!H2:H200,"ACTIVE"),IFERROR(SUM(Sponsorships!D4:D25),0))', "=B11/76.5", "Qard-e-Hasana + active student stipends", "", "", ""],
     ["", "", "", "", "", "", ""],
     ["LIVE ACCOUNTS & LIQUIDITY MATRIX (SYNCED FROM ACCOUNTS_LIVE)", "", "", "", "", "", ""],
     ["Account Name", "Type", "Currency", "Balance", "PKR Equiv", "AED Equiv", "Custodial"],
@@ -789,6 +789,42 @@ function doPost(e) {
         if (payload.budgetRows.length >= 2) {
           budSheet.getRange(2, 2, payload.budgetRows.length - 1, 3).setNumberFormat('#,##0');
           budSheet.getRange(2, 5, payload.budgetRows.length - 1, 1).setNumberFormat('0.0%');
+        }
+      }
+      if (payload.sponsorshipRows && payload.sponsorshipRows.length > 0) {
+        var spSheet = ss.getSheetByName("Sponsorships") || ss.insertSheet("Sponsorships");
+        spSheet.clearContents();
+        try {
+          var sb = spSheet.getBandings();
+          for (var si = 0; si < sb.length; si++) sb[si].remove();
+        } catch (e) {}
+        spSheet.getRange(1, 1, payload.sponsorshipRows.length, payload.sponsorshipRows[0].length).setValues(payload.sponsorshipRows);
+        spSheet.getRange(1, 1, 1, payload.sponsorshipRows[0].length).setBackground("#064E3B").setFontColor("#FFFFFF").setFontWeight("bold");
+        spSheet.setFrozenRows(1);
+        if (payload.sponsorshipRows.length >= 2) {
+          spSheet.getRange(2, 3, payload.sponsorshipRows.length - 1, 1).setNumberFormat('#,##0.00');
+          spSheet.getRange(2, 5, payload.sponsorshipRows.length - 1, 1).setNumberFormat('#,##0.00');
+        }
+      }
+      if (payload.loanRows && payload.loanRows.length > 0) {
+        var lnSheet = ss.getSheetByName("Loans") || ss.insertSheet("Loans");
+        lnSheet.clearContents();
+        lnSheet.getRange(1, 1, payload.loanRows.length, payload.loanRows[0].length).setValues(payload.loanRows);
+        lnSheet.getRange(1, 1, 1, payload.loanRows[0].length).setBackground("#064E3B").setFontColor("#FFFFFF").setFontWeight("bold");
+        lnSheet.setFrozenRows(1);
+        if (payload.loanRows.length >= 2) {
+          lnSheet.getRange(2, 4, payload.loanRows.length - 1, 2).setNumberFormat('#,##0.00');
+          lnSheet.getRange(2, 7, payload.loanRows.length - 1, 1).setNumberFormat('#,##0.00');
+        }
+      }
+      if (payload.khumsRows && payload.khumsRows.length > 0) {
+        var khSheet = ss.getSheetByName("Khums") || ss.insertSheet("Khums");
+        khSheet.clearContents();
+        khSheet.getRange(1, 1, payload.khumsRows.length, payload.khumsRows[0].length).setValues(payload.khumsRows);
+        khSheet.getRange(1, 1, 1, payload.khumsRows[0].length).setBackground("#064E3B").setFontColor("#FFFFFF").setFontWeight("bold");
+        khSheet.setFrozenRows(1);
+        if (payload.khumsRows.length >= 2) {
+          khSheet.getRange(2, 3, payload.khumsRows.length - 1, 5).setNumberFormat('#,##0.00');
         }
       }
       try {

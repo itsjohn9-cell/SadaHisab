@@ -504,6 +504,21 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
               <Scale className="h-3.5 w-3.5 text-purple-400" />
               <span>Khums</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setOnlyWithReceipt(prev => !prev)}
+              className={`flex items-center space-x-1 px-3 py-1.5 rounded-lg transition ${
+                onlyWithReceipt
+                  ? 'bg-cyan-700/40 text-cyan-200 border border-cyan-500/50 font-semibold'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Paperclip className="h-3.5 w-3.5 text-cyan-400" />
+              <span>
+                Receipts ({transactions.filter(t => Boolean(t.receiptBlobId) || (t.attachments && t.attachments.length > 0)).length})
+              </span>
+            </button>
           </div>
 
           <div className="flex items-center space-x-3 text-xs text-slate-400">

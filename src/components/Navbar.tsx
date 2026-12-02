@@ -155,7 +155,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <div className="flex items-center space-x-1.5 min-w-0">
                 <span className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white tracking-tight truncate">Sada Hisab</span>
                 <span className="text-[9px] px-1.5 py-0.5 rounded-full font-mono font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 shrink-0">
-                  v2.5
+                  v2.6
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 hidden md:block">Smart Multi-Currency Ledger</p>

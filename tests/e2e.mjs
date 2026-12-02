@@ -99,9 +99,10 @@ async function main() {
     await page.locator('button:has-text("Save Selected (2)")').click();
     await page.waitForTimeout(300);
 
-    // 7. Light Mode Readability, Theme Toggle, Transfer Modal, Card Detail Sheet & Reports
+    // 7. Light Mode Readability, Cashflow Card, Theme Toggle, Transfer Modal, Card Detail Sheet & Reports
     await page.locator('[data-mobile-nav="true"] button:has-text("Home")').first().click();
     await page.waitForTimeout(300);
+    await page.locator('text=6-Month Cashflow').waitFor({ timeout: 3000 });
     const recentColor = await page.locator('h4:has-text("Recent Activity")').evaluate(el => getComputedStyle(el).color);
     if (recentColor === 'rgb(255, 255, 255)') {
       throw new Error(`Light mode readability regression: Recent Activity heading is white (${recentColor})`);
