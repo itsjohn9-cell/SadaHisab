@@ -609,27 +609,51 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block mb-1.5">
               1. Is this Income or Expense?
             </label>
-            <div className="grid grid-cols-5 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-semibold">
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-semibold">
               {(
                 [
                   { id: 'INCOME', label: '+ Income', cls: 'bg-emerald-950 text-emerald-300 border border-emerald-800' },
                   { id: 'EXPENSE', label: '− Expense', cls: 'bg-rose-950 text-rose-300 border border-rose-800' },
                   { id: 'TRANSFER', label: 'Transfer', cls: 'bg-blue-950 text-blue-300 border border-blue-800' },
+                  { id: 'LOAN_REPAYMENT', label: 'Loan Repaid', cls: 'bg-indigo-950 text-indigo-300 border border-indigo-800' },
                   { id: 'CREDIT_CARD_SWIPE', label: 'CC Swipe', cls: 'bg-purple-950 text-purple-300 border border-purple-800' },
                   { id: 'CREDIT_CARD_PAYMENT', label: 'CC Pay', cls: 'bg-cyan-950 text-cyan-300 border border-cyan-800' }
                 ] as const
-              ).map(t => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => handleTypeSwitch(t.id)}
-                  className={`py-1.5 rounded-lg transition ${
-                    type === t.id ? t.cls : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
+              ).map(t => {
+                const isSelected =
+                  t.id === 'LOAN_REPAYMENT'
+                    ? type === 'TRANSFER' && category === 'Loan Repayment'
+                    : t.id === 'TRANSFER'
+                    ? type === 'TRANSFER' && category !== 'Loan Repayment'
+                    : type === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      if (t.id === 'LOAN_REPAYMENT') {
+                        handleTypeSwitch('TRANSFER');
+                        setCategory('Loan Repayment');
+                        const loanAcc =
+                          accounts.find(a => a.type === 'LOAN_RECEIVABLE' && a.currency === currency) ||
+                          accounts.find(a => a.type === 'LOAN_RECEIVABLE');
+                        const bankAcc =
+                          accounts.find(a => a.type === 'BANK' && a.currency === currency) ||
+                          accounts.find(a => a.type === 'BANK');
+                        if (loanAcc) setSourceAccountId(loanAcc.id);
+                        if (bankAcc) setDestinationAccountId(bankAcc.id);
+                      } else {
+                        handleTypeSwitch(t.id);
+                      }
+                    }}
+                    className={`py-1.5 rounded-lg transition ${
+                      isSelected ? t.cls : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 

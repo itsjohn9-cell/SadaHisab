@@ -519,26 +519,51 @@ export const Navbar: React.FC<NavbarProps> = ({
                 No sync alerts, SMS pulls, or safeguard flags yet.
               </div>
             ) : (
-              notifications.map(n => (
-                <div key={n.id} className="py-2.5 flex items-start gap-2.5">
-                  {n.severity === 'warning' || n.severity === 'error' ? (
-                    <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
-                  ) : (
-                    <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="font-bold text-slate-900 dark:text-white flex items-center justify-between gap-2">
-                      <span className="truncate">{n.title}</span>
-                      <span className="text-[10px] font-mono text-slate-400 shrink-0">
-                        {new Date(n.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              notifications.map(n => {
+                const targetTab: NavTabType =
+                  n.kind === 'SMS_PULLED'
+                    ? 'magic-inbox'
+                    : n.kind === 'SHEET_PULL' || n.kind === 'SHEET_PUSH'
+                    ? 'backup'
+                    : 'activity';
+                const targetLabel =
+                  n.kind === 'SMS_PULLED'
+                    ? 'Magic Inbox'
+                    : n.kind === 'SHEET_PULL' || n.kind === 'SHEET_PUSH'
+                    ? 'Sync & Backup'
+                    : 'Ledger';
+                return (
+                  <button
+                    key={n.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(targetTab);
+                      setNotifOpen(false);
+                    }}
+                    className="w-full text-left py-2.5 px-1.5 -mx-1.5 rounded-xl flex items-start gap-2.5 hover:bg-slate-100 dark:hover:bg-slate-800/70 transition cursor-pointer"
+                  >
+                    {n.severity === 'warning' || n.severity === 'error' ? (
+                      <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
+                    ) : (
+                      <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold text-slate-900 dark:text-white flex items-center justify-between gap-2">
+                        <span className="truncate">{n.title}</span>
+                        <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                          {new Date(n.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">
+                        {n.detail}
+                      </p>
+                      <span className="inline-block mt-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                        Open {targetLabel} &rarr;
                       </span>
                     </div>
-                    <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">
-                      {n.detail}
-                    </p>
-                  </div>
-                </div>
-              ))
+                  </button>
+                );
+              })
             )}
           </div>
           )}

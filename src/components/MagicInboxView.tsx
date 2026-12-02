@@ -990,48 +990,84 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                     <div className="bg-slate-950/90 border border-emerald-800/50 rounded-xl p-3 space-y-2.5 text-xs">
                       <div>
                         <label className="text-[10px] text-slate-400 block mb-1">1. Income or Expense?</label>
-                        <div className="grid grid-cols-5 gap-1 bg-slate-900 p-1 rounded-lg border border-slate-700">
+                        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 bg-slate-900 p-1 rounded-lg border border-slate-700">
                           {(
                             [
                               { id: 'INCOME', label: '+ Income' },
                               { id: 'EXPENSE', label: '− Expense' },
                               { id: 'CREDIT_CARD_SWIPE', label: 'CC Swipe' },
                               { id: 'CREDIT_CARD_PAYMENT', label: 'CC Pay' },
-                              { id: 'TRANSFER', label: 'Transfer' }
+                              { id: 'TRANSFER', label: 'Transfer' },
+                              { id: 'LOAN_REPAYMENT', label: 'Loan Repaid' }
                             ] as const
-                          ).map(opt => (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => {
-                                const nextDir = opt.id;
-                                const nextDest =
-                                  nextDir === 'CREDIT_CARD_PAYMENT' || nextDir === 'TRANSFER'
-                                    ? item.destinationAccountId ||
-                                      pickDefaultDestinationId(nextDir, item.inferredAccountId, item.rawText)
-                                    : undefined;
-                                handleUpdateField(item.id, {
-                                  direction: nextDir,
-                                  destinationAccountId: nextDest,
-                                  category:
-                                    nextDir === 'CREDIT_CARD_PAYMENT'
-                                      ? 'Credit Card Payment'
-                                      : nextDir === 'TRANSFER'
-                                      ? 'Transfer'
-                                      : item.category
-                                });
-                              }}
-                              className={`py-1 rounded text-[10px] font-semibold transition ${
-                                item.direction === opt.id
-                                  ? opt.id === 'INCOME' || opt.id === 'CREDIT_CARD_PAYMENT'
-                                    ? 'bg-emerald-600 text-white'
-                                    : 'bg-rose-600 text-white'
-                                  : 'text-slate-400 hover:text-white'
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
+                          ).map(opt => {
+                            const isLoanRepayActive =
+                              opt.id === 'LOAN_REPAYMENT' &&
+                              item.direction === 'TRANSFER' &&
+                              item.category === 'Loan Repayment';
+                            const isTransferActive =
+                              opt.id === 'TRANSFER' &&
+                              item.direction === 'TRANSFER' &&
+                              item.category !== 'Loan Repayment';
+                            const isActive =
+                              opt.id === 'LOAN_REPAYMENT'
+                                ? isLoanRepayActive
+                                : opt.id === 'TRANSFER'
+                                ? isTransferActive
+                                : item.direction === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => {
+                                  if (opt.id === 'LOAN_REPAYMENT') {
+                                    const currentSrc = accounts.find(a => a.id === item.inferredAccountId);
+                                    const loanAcc =
+                                      accounts.find(a => a.type === 'LOAN_RECEIVABLE' && a.currency === (item.currency || 'PKR')) ||
+                                      accounts.find(a => a.type === 'LOAN_RECEIVABLE');
+                                    const bankAcc =
+                                      (currentSrc && currentSrc.type !== 'LOAN_RECEIVABLE' ? currentSrc : undefined) ||
+                                      accounts.find(a => a.type === 'BANK' && a.currency === (item.currency || 'PKR')) ||
+                                      accounts.find(a => a.type === 'BANK');
+                                    handleUpdateField(item.id, {
+                                      direction: 'TRANSFER',
+                                      category: 'Loan Repayment',
+                                      inferredAccountId: loanAcc?.id || item.inferredAccountId,
+                                      destinationAccountId: bankAcc?.id || item.destinationAccountId
+                                    });
+                                    return;
+                                  }
+                                  const nextDir = opt.id;
+                                  const nextDest =
+                                    nextDir === 'CREDIT_CARD_PAYMENT' || nextDir === 'TRANSFER'
+                                      ? item.destinationAccountId ||
+                                        pickDefaultDestinationId(nextDir, item.inferredAccountId, item.rawText)
+                                      : undefined;
+                                  handleUpdateField(item.id, {
+                                    direction: nextDir,
+                                    destinationAccountId: nextDest,
+                                    category:
+                                      nextDir === 'CREDIT_CARD_PAYMENT'
+                                        ? 'Credit Card Payment'
+                                        : nextDir === 'TRANSFER'
+                                        ? 'Transfer'
+                                        : item.category === 'Loan Repayment'
+                                        ? 'Uncategorized'
+                                        : item.category
+                                  });
+                                }}
+                                className={`py-1 rounded text-[10px] font-semibold transition ${
+                                  isActive
+                                    ? opt.id === 'INCOME' || opt.id === 'CREDIT_CARD_PAYMENT' || opt.id === 'LOAN_REPAYMENT'
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-rose-600 text-white'
+                                    : 'text-slate-400 hover:text-white'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
 
@@ -1083,10 +1119,22 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                             '';
                           const dstAcc = accounts.find(a => a.id === effectiveDestId);
                           const isCCPay = item.direction === 'CREDIT_CARD_PAYMENT';
+                          const isLoanRepay = item.direction === 'TRANSFER' && item.category === 'Loan Repayment';
+                          const srcOptions = isLoanRepay
+                            ? [
+                                ...accounts.filter(a => a.type === 'LOAN_RECEIVABLE'),
+                                ...accounts.filter(a => a.type !== 'LOAN_RECEIVABLE')
+                              ]
+                            : accounts;
                           const destOptions = isCCPay
                             ? [
                                 ...accounts.filter(a => a.type === 'CREDIT_CARD' && a.id !== item.inferredAccountId),
                                 ...accounts.filter(a => a.type !== 'CREDIT_CARD' && a.id !== item.inferredAccountId)
+                              ]
+                            : isLoanRepay
+                            ? [
+                                ...accounts.filter(a => a.type !== 'LOAN_RECEIVABLE' && a.type !== 'CREDIT_CARD' && a.id !== item.inferredAccountId),
+                                ...accounts.filter(a => (a.type === 'LOAN_RECEIVABLE' || a.type === 'CREDIT_CARD') && a.id !== item.inferredAccountId)
                               ]
                             : accounts.filter(a => a.id !== item.inferredAccountId);
                           const crossCurrency = Boolean(dstAcc && srcAcc && dstAcc.currency !== (item.currency || srcAcc.currency));
@@ -1095,7 +1143,11 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 <div>
                                   <label className="text-[10px] text-slate-400 block mb-1">
-                                    {isCCPay ? 'Paid From (Source Bank/Wallet)' : 'From Account'}
+                                    {isCCPay
+                                      ? 'Paid From (Source Bank/Wallet)'
+                                      : isLoanRepay
+                                      ? 'From Loan Account (Settled → 0)'
+                                      : 'From Account'}
                                   </label>
                                   <select
                                     value={item.inferredAccountId || ''}
@@ -1107,7 +1159,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                                     }}
                                     className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
                                   >
-                                    {accounts.map(acc => (
+                                    {srcOptions.map(acc => (
                                       <option key={acc.id} value={acc.id}>
                                         {acc.name}
                                         {acc.cardLast4 ? ` (*${acc.cardLast4})` : ''} ({acc.currency})
@@ -1117,7 +1169,11 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                                 </div>
                                 <div>
                                   <label className="text-[10px] text-slate-400 block mb-1">
-                                    {isCCPay ? 'To Credit Card (Destination)' : 'To Account (Destination)'}
+                                    {isCCPay
+                                      ? 'To Credit Card (Destination)'
+                                      : isLoanRepay
+                                      ? 'To Bank / Wallet (Credited)'
+                                      : 'To Account (Destination)'}
                                   </label>
                                   <select
                                     value={effectiveDestId}
