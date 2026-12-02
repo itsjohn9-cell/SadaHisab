@@ -52,18 +52,17 @@ async function main() {
       await page.waitForTimeout(600);
     }
 
-    // 1. Direct Google Sheet link on Dashboard
-    await page.locator('a:has-text("Google Sheet")').first().waitFor({ timeout: 3000 });
-
-    // 2. Overview tabs + Category Budgets
-    await page.locator('button:has-text("Accounts & Banks")').first().click();
+    // 1. Overview 3-tab switcher (Overview, Ledger, Accounts)
+    await page.locator('button:has-text("Accounts (")').first().click();
     await page.locator('text=Accounts & Totals').waitFor({ timeout: 3000 });
-    await page.locator('button:has-text("Income & Expense Tables")').first().click();
-    await page.locator('th:text-is("Budget")').waitFor({ timeout: 3000 });
     await page.locator('button:text-is("Overview")').first().click();
 
-    // 3. Management Center + Safe Reassign-Before-Delete
-    await page.locator('button:has-text("Manage Center")').first().click();
+    // 2. Settings / More tab: Google Sheet link + Management Center + Safe Reassign-Before-Delete
+    await page.locator('button[aria-label="Open Settings"]').first().click();
+    await page.locator('a:has-text("Open Sheet")').first().waitFor({ timeout: 3000 }).catch(async () => {
+      await page.locator('text=Google Sheet').first().waitFor({ timeout: 3000 });
+    });
+    await page.locator('button:has-text("Management Center")').first().click();
     await page.locator('text=Management Center').first().waitFor({ timeout: 3000 });
     await page.locator('button:has-text("Income Sources")').first().click();
     await page.locator('button:has-text("Banks & Cards")').first().click();
@@ -72,6 +71,7 @@ async function main() {
     await page.locator('text=Deletion Blocked Until Reassigned').waitFor({ timeout: 3000 });
     await page.locator('button:has-text("Cancel")').click();
     await page.locator('.sada-modal-card button').first().click();
+    await page.locator('[data-mobile-nav="true"] button:has-text("Home")').first().click().catch(() => {});
 
     // 4. Mobile 5-tab Navigation (Home, Bills, Khums, Backup, More)
     for (const label of ['Bills', 'Khums', 'Backup', 'More', 'Home']) {

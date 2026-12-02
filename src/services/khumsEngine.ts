@@ -350,9 +350,24 @@ export async function recordKhumsPayment(params: {
     convertBetweenCurrencies(amount, inputCurrency, account.currency)
   ]);
 
+  const txDate = date || new Date().toISOString().split('T')[0];
+  const existingTxs = await db.transactions.toArray();
+  const isDuplicate = existingTxs.some(
+    t =>
+      (Boolean(t.isKhumsPayment) || (t.category || '').toLowerCase() === 'khums') &&
+      t.date === txDate &&
+      t.sourceAccountId === account.id &&
+      Math.abs(Number(t.amount || 0) - accountAmount) < 0.01
+  );
+  if (isDuplicate) {
+    throw new Error(
+      `Duplicate Khums payment detected: ${accountAmount} ${account.currency} from ${account.name} on ${txDate} is already logged.`
+    );
+  }
+
   const tx: Transaction = {
     id: `khums-pay-${Date.now()}`,
-    date: date || new Date().toISOString().split('T')[0],
+    date: txDate,
     billingMonth: String(year),
     type: 'EXPENSE',
     amount: accountAmount,

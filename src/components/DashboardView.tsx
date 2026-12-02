@@ -480,68 +480,44 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Clean Overview Section Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-1.5 shadow-sm dark:shadow-none">
-        <div className="flex flex-wrap items-center gap-1 text-xs font-semibold">
-          {(
-            [
-              { id: 'OVERVIEW' as const, label: 'Overview' },
-              { id: 'ACCOUNTS' as const, label: `Accounts & Banks (${accounts.length})` },
-              { id: 'SOURCES' as const, label: 'Income & Expense Tables' }
-            ]
-          ).map(tab => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setOverviewTab(tab.id)}
-              className={`px-3.5 py-2 rounded-xl transition ${
-                overviewTab === tab.id
-                  ? 'bg-emerald-600 text-white shadow-sm font-bold'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-slate-800/70'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {sheetOutboxCount > 0 && (
-            <button
-              type="button"
-              onClick={async () => {
-                const res = await flushSheetOutbox();
-                setSheetOutboxCount(res.remaining);
-              }}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-amber-950/70 hover:bg-amber-900/70 text-amber-200 border border-amber-700/60 rounded-xl text-[11px] font-bold transition"
-            >
-              <span>{sheetOutboxCount} pending sheet sync</span>
-            </button>
-          )}
-          <a
-            href={getGoogleSheetConfig().sheetUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/90 dark:border-slate-800 rounded-full text-xs font-semibold shadow-sm dark:shadow-none transition"
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-            <span>Google Sheet</span>
-            <ExternalLink className="h-3 w-3 opacity-60" />
-          </a>
+      {/* Clean 3-Tab Overview Switcher */}
+      <div className="flex items-center justify-between gap-2 bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-1.5 shadow-sm dark:shadow-none">
+        <div className="grid grid-cols-3 w-full gap-1 text-xs font-semibold">
           <button
             type="button"
-            onClick={() => setIsManagementCenterOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/90 dark:border-slate-800 rounded-full text-xs font-semibold shadow-sm dark:shadow-none transition"
+            onClick={() => setOverviewTab('OVERVIEW')}
+            className={`px-3 py-2 rounded-xl transition text-center ${
+              overviewTab === 'OVERVIEW'
+                ? 'bg-emerald-600 text-white shadow-sm font-bold'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-slate-800/70'
+            }`}
           >
-            <FolderTree className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
-            <span>Manage Center</span>
+            Overview
           </button>
           <button
             type="button"
-            onClick={onOpenPlusMenu}
-            className="inline-flex items-center gap-1 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-full text-xs font-semibold shadow-sm transition"
+            onClick={() => {
+              if (onViewAllTransactions) onViewAllTransactions();
+              else setOverviewTab('SOURCES');
+            }}
+            className={`px-3 py-2 rounded-xl transition text-center ${
+              overviewTab === 'SOURCES'
+                ? 'bg-emerald-600 text-white shadow-sm font-bold'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-slate-800/70'
+            }`}
           >
-            <Plus className="h-3.5 w-3.5" />
-            <span>Add Amount</span>
+            Ledger
+          </button>
+          <button
+            type="button"
+            onClick={() => setOverviewTab('ACCOUNTS')}
+            className={`px-3 py-2 rounded-xl transition text-center ${
+              overviewTab === 'ACCOUNTS'
+                ? 'bg-emerald-600 text-white shadow-sm font-bold'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-slate-800/70'
+            }`}
+          >
+            Accounts ({accounts.length})
           </button>
         </div>
       </div>
@@ -555,7 +531,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="flex items-center space-x-2.5">
             <EyeOff className="h-4 w-4 text-amber-400 shrink-0" />
             <span>
-              <strong className="text-amber-300">Balances Hidden</strong> — tap anywhere here (or Ctrl+B) to reveal totals.
+              <strong className="text-amber-300">Balances Hidden</strong> — tap this banner to reveal totals.
             </span>
           </div>
           <span className="inline-flex items-center gap-1 font-bold text-amber-300 bg-amber-500/20 px-3 py-1 rounded-xl border border-amber-500/30 shrink-0">
@@ -1923,42 +1899,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-white'
               }`}
             >
-              {showZeroAccounts ? 'Hiding $0 Off (Showing All)' : `Show 0-Balance (${accounts.length - nonZeroCount})`}
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsManagementCenterOpen(true)}
-              className="flex items-center space-x-1 px-3 py-1.5 bg-purple-950/70 hover:bg-purple-900/70 text-purple-200 border border-purple-700/60 rounded-xl text-xs font-bold transition"
-            >
-              <FolderTree className="h-3.5 w-3.5" />
-              <span>Manage Center</span>
-            </button>
-            {onViewAllTransactions && (
-              <button
-                type="button"
-                onClick={onViewAllTransactions}
-                className="flex items-center space-x-1 px-3 py-1.5 bg-cyan-950/70 hover:bg-cyan-900/70 text-cyan-200 border border-cyan-700/60 rounded-xl text-xs font-bold transition"
-              >
-                <span>All Transactions ({transactions.length})</span>
-              </button>
-            )}
-            {onOpenNewAccount && (
-              <button
-                type="button"
-                onClick={onOpenNewAccount}
-                className="flex items-center space-x-1 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>New Account</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onOpenPlusMenu}
-              className="flex items-center space-x-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Add Amount</span>
+              {showZeroAccounts ? 'Showing All' : `Show 0-Balance (${accounts.length - nonZeroCount})`}
             </button>
           </div>
         </div>

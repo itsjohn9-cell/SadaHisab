@@ -14,7 +14,7 @@ interface TransferModalProps {
   isPrivacyMasked: boolean;
   initialFromAccountId?: string;
   initialToAccountId?: string;
-  initialMode?: 'TRANSFER' | 'CREDIT_CARD_PAYMENT';
+  initialMode?: 'TRANSFER' | 'CREDIT_CARD_PAYMENT' | 'LOAN_REPAYMENT';
   onCompleted: () => void;
 }
 
@@ -29,7 +29,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
   initialMode = 'TRANSFER',
   onCompleted
 }) => {
-  const [mode, setMode] = useState<'TRANSFER' | 'CREDIT_CARD_PAYMENT'>(initialMode);
+  const [mode, setMode] = useState<'TRANSFER' | 'CREDIT_CARD_PAYMENT' | 'LOAN_REPAYMENT'>(initialMode);
   const [fromId, setFromId] = useState<string>(initialFromAccountId || '');
   const [toId, setToId] = useState<string>(initialToAccountId || '');
   const [amount, setAmount] = useState<string>('');
@@ -44,6 +44,14 @@ export const TransferModal: React.FC<TransferModalProps> = ({
   );
   const creditCards = useMemo(
     () => accounts.filter(a => a.type === 'CREDIT_CARD'),
+    [accounts]
+  );
+  const loanReceivables = useMemo(
+    () => accounts.filter(a => a.type === 'LOAN_RECEIVABLE'),
+    [accounts]
+  );
+  const bankDestinations = useMemo(
+    () => accounts.filter(a => a.type === 'BANK' || a.type === 'DIGITAL_WALLET' || a.type === 'CASH'),
     [accounts]
   );
 
@@ -100,17 +108,33 @@ export const TransferModal: React.FC<TransferModalProps> = ({
       const tx: Transaction = {
         id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         date,
-        type: mode,
+        type: mode === 'LOAN_REPAYMENT' ? 'TRANSFER' : mode,
         amount: numAmount,
         currency: fromAcc.currency,
         convertedAmountPKR: amountPKR,
         fxRateUsed: numAmount > 0 ? amountPKR / numAmount : 1,
-        category: mode === 'CREDIT_CARD_PAYMENT' ? 'Credit Card Bill' : 'Transfer',
-        merchantOrRecipient: mode === 'CREDIT_CARD_PAYMENT' ? `Pay ${toAcc.name}` : `${fromAcc.name} → ${toAcc.name}`,
+        category:
+          mode === 'CREDIT_CARD_PAYMENT'
+            ? 'Credit Card Bill'
+            : mode === 'LOAN_REPAYMENT'
+            ? 'Loan Repayment'
+            : 'Transfer',
+        merchantOrRecipient:
+          mode === 'CREDIT_CARD_PAYMENT'
+            ? `Pay ${toAcc.name}`
+            : mode === 'LOAN_REPAYMENT'
+            ? `Loan Repaid: ${fromAcc.name} → ${toAcc.name}`
+            : `${fromAcc.name} → ${toAcc.name}`,
         sourceAccountId: fromAcc.id,
         destinationAccountId: toAcc.id,
         destinationAmount: isCrossCurrency ? finalDestAmount : numAmount,
-        description: note.trim() || (mode === 'CREDIT_CARD_PAYMENT' ? 'Card Settlement' : 'Internal Account Transfer'),
+        description:
+          note.trim() ||
+          (mode === 'CREDIT_CARD_PAYMENT'
+            ? 'Card Settlement'
+            : mode === 'LOAN_REPAYMENT'
+            ? `Loan Repayment received into ${toAcc.name}`
+            : 'Internal Account Transfer'),
         status: 'CONFIRMED',
         createdAt: new Date().toISOString()
       };
@@ -151,18 +175,18 @@ export const TransferModal: React.FC<TransferModalProps> = ({
         </div>
 
         {/* Mode Toggle */}
-        <div className="grid grid-cols-2 gap-2 bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-bold">
+        <div className="grid grid-cols-3 gap-1.5 bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-200 dark:border-slate-800 text-[11px] font-bold">
           <button
             type="button"
             onClick={() => setMode('TRANSFER')}
-            className={`py-2 rounded-lg transition flex items-center justify-center space-x-1.5 ${
+            className={`py-2 px-1 rounded-lg transition flex items-center justify-center space-x-1 ${
               mode === 'TRANSFER'
                 ? 'bg-emerald-600 text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-400'
             }`}
           >
-            <ArrowLeftRight className="h-3.5 w-3.5" />
-            <span>Account Transfer</span>
+            <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" />
+            <span>Transfer</span>
           </button>
           <button
             type="button"
@@ -172,14 +196,37 @@ export const TransferModal: React.FC<TransferModalProps> = ({
                 setToId(creditCards[0].id);
               }
             }}
-            className={`py-2 rounded-lg transition flex items-center justify-center space-x-1.5 ${
+            className={`py-2 px-1 rounded-lg transition flex items-center justify-center space-x-1 ${
               mode === 'CREDIT_CARD_PAYMENT'
                 ? 'bg-rose-600 text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-400'
             }`}
           >
-            <CreditCard className="h-3.5 w-3.5" />
-            <span>Pay Credit Card</span>
+            <CreditCard className="h-3.5 w-3.5 shrink-0" />
+            <span>Pay Card</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('LOAN_REPAYMENT');
+              const activeLoan = loanReceivables.find(l => (l.currentBalance || 0) > 0) || loanReceivables[0];
+              if (activeLoan) {
+                setFromId(activeLoan.id);
+                if ((activeLoan.currentBalance || 0) > 0) {
+                  setAmount(String(activeLoan.currentBalance));
+                }
+              }
+              if (bankDestinations.length > 0) {
+                setToId(bankDestinations[0].id);
+              }
+            }}
+            className={`py-2 px-1 rounded-lg transition flex items-center justify-center space-x-1 ${
+              mode === 'LOAN_REPAYMENT'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            <span>Loan Repaid</span>
           </button>
         </div>
 
@@ -187,15 +234,23 @@ export const TransferModal: React.FC<TransferModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">
-                From Account
+                {mode === 'LOAN_REPAYMENT' ? 'Loan Account (Being Repaid)' : 'From Account'}
               </label>
               <select
                 value={fromId}
-                onChange={e => setFromId(e.target.value)}
+                onChange={e => {
+                  setFromId(e.target.value);
+                  if (mode === 'LOAN_REPAYMENT') {
+                    const picked = loanReceivables.find(l => l.id === e.target.value);
+                    if (picked && (picked.currentBalance || 0) > 0) {
+                      setAmount(String(picked.currentBalance));
+                    }
+                  }
+                }}
                 className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-900 dark:text-white"
                 required
               >
-                {accounts.map(a => (
+                {(mode === 'LOAN_REPAYMENT' && loanReceivables.length > 0 ? loanReceivables : accounts).map(a => (
                   <option key={a.id} value={a.id}>
                     {a.name} ({formatCurrencyMasked(a.currentBalance || 0, a.currency, isPrivacyMasked)})
                   </option>
@@ -205,7 +260,11 @@ export const TransferModal: React.FC<TransferModalProps> = ({
 
             <div>
               <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">
-                {mode === 'CREDIT_CARD_PAYMENT' ? 'To Credit Card' : 'To Account'}
+                {mode === 'CREDIT_CARD_PAYMENT'
+                  ? 'To Credit Card'
+                  : mode === 'LOAN_REPAYMENT'
+                  ? 'Receive Into Bank / Wallet'
+                  : 'To Account'}
               </label>
               <select
                 value={toId}
@@ -213,7 +272,12 @@ export const TransferModal: React.FC<TransferModalProps> = ({
                 className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-900 dark:text-white"
                 required
               >
-                {(mode === 'CREDIT_CARD_PAYMENT' && creditCards.length > 0 ? creditCards : accounts)
+                {(mode === 'CREDIT_CARD_PAYMENT' && creditCards.length > 0
+                  ? creditCards
+                  : mode === 'LOAN_REPAYMENT' && bankDestinations.length > 0
+                  ? bankDestinations
+                  : accounts
+                )
                   .filter(a => a.id !== fromId)
                   .map(a => (
                     <option key={a.id} value={a.id}>

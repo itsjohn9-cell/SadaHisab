@@ -41,6 +41,7 @@ import {
 export const LoansLedgerView: React.FC = () => {
   const [loans, setLoans] = useState<LoanRecord[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [activeTab, setActiveTab] = useState<'RECEIVABLES' | 'LIABILITIES' | 'CONSUMABLES' | 'SETTINGS'>('RECEIVABLES');
 
   // Khums Cutoff Date Configuration
@@ -125,12 +126,14 @@ export const LoansLedgerView: React.FC = () => {
   const [repaymentNotes, setRepaymentNotes] = useState<string>('');
 
   const loadData = async () => {
-    const [allLoans, allAccounts] = await Promise.all([
+    const [allLoans, allAccounts, allTxs] = await Promise.all([
       db.loans.toArray(),
       db.accounts.toArray(),
+      db.transactions.toArray(),
     ]);
     setLoans(allLoans);
     setAccounts(allAccounts);
+    setTransactions(allTxs);
     if (allAccounts.length > 0 && !repaymentAccountId) {
       setRepaymentAccountId(allAccounts[0].id);
     }
@@ -457,6 +460,74 @@ export const LoansLedgerView: React.FC = () => {
       {/* TAB 1: RECEIVABLES */}
       {activeTab === 'RECEIVABLES' && (
         <div className="space-y-6">
+          {/* Live Loan Accounts Portfolio (from LOAN_RECEIVABLE accounts) */}
+          {(() => {
+            const loanAccounts = accounts.filter(a => a.type === 'LOAN_RECEIVABLE');
+            if (loanAccounts.length === 0) return null;
+            const loanRows = loanAccounts.map(acc => {
+              const repaidAmt = transactions
+                .filter(t => t.sourceAccountId === acc.id && t.type === 'TRANSFER')
+                .reduce((s, t) => s + Number(t.amount || 0), 0);
+              const originalAmt = Math.max(Number(acc.initialBalance || 0), Number(acc.currentBalance || 0) + repaidAmt);
+              const pendingAmt = Math.max(0, Number(acc.currentBalance || 0));
+              const isSettled = pendingAmt < 0.01;
+              return { acc, originalAmt, repaidAmt, pendingAmt, isSettled };
+            });
+            const settledCount = loanRows.filter(r => r.isSettled).length;
+            return (
+              <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900">
+                      Loan Accounts Portfolio ({loanRows.length})
+                    </h2>
+                    <p className="text-[11px] text-slate-500">
+                      Use <strong>Home &rarr; Transfer &rarr; Loan Repaid</strong> when cash is received in Bank; it adds to your Bank and reduces the loan down to 0.
+                    </p>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+                    {settledCount} / {loanRows.length} Fully Paid
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {loanRows.map(({ acc, originalAmt, repaidAmt, pendingAmt, isSettled }) => (
+                    <div
+                      key={acc.id}
+                      className={`p-3.5 rounded-xl border ${
+                        isSettled ? 'bg-emerald-50/60 border-emerald-200' : 'bg-slate-50 border-slate-200'
+                      } space-y-2 text-xs`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-900 truncate">{acc.name}</span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            isSettled ? 'bg-emerald-600 text-white' : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {isSettled ? 'Fully Paid' : 'Pending'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 text-[11px] font-mono">
+                        <div>
+                          <div className="text-slate-400 font-sans">Loaned</div>
+                          <div className="font-bold text-slate-800">{originalAmt.toLocaleString()} {acc.currency}</div>
+                        </div>
+                        <div>
+                          <div className="text-slate-400 font-sans">Repaid</div>
+                          <div className="font-bold text-emerald-700">{repaidAmt.toLocaleString()} {acc.currency}</div>
+                        </div>
+                        <div>
+                          <div className="text-slate-400 font-sans">Pending</div>
+                          <div className="font-bold text-indigo-700">{pendingAmt.toLocaleString()} {acc.currency}</div>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
+
           {/* KPI Summary */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">

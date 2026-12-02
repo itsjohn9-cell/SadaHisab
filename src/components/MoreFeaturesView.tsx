@@ -466,6 +466,42 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({
           })}
         </div>
       </div>
+
+      {/* User Guide & Keyboard Shortcuts */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
+        <div className="flex items-center space-x-2">
+          <Scale className="h-4 w-4 text-emerald-400" />
+          <h4 className="text-sm font-bold text-white">App Guide &amp; Shortcuts</h4>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-slate-300">
+          <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
+            <div className="font-bold text-white">Privacy Mask Shortcut</div>
+            <p className="text-[11px] text-slate-400">
+              Press <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">Ctrl+B</kbd> (or{' '}
+              <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">Cmd+B</kbd> on Mac) anytime, or tap the yellow hidden banner on Home to reveal balances.
+            </p>
+          </div>
+          <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
+            <div className="font-bold text-white">Loan Repayment (Loan &rarr; Bank)</div>
+            <p className="text-[11px] text-slate-400">
+              Open <strong>Transfer &rarr; Loan Repaid</strong> (or <strong>Loans Ledger</strong>) to receive cash into your bank; it adds to your bank and settles the loan down to 0.
+            </p>
+          </div>
+          <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
+            <div className="font-bold text-white">Slip vs Paid Tip Flagging</div>
+            <p className="text-[11px] text-slate-400">
+              Enter <strong>Slip / Receipt Amount</strong> in any transaction (e.g. 102 vs 110 paid) to automatically flag tips or extra charges in the Ledger.
+            </p>
+          </div>
+          <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
+            <div className="font-bold text-white">Safeguard Monitor &amp; Alerts</div>
+            <p className="text-[11px] text-slate-400">
+              Tap the <strong>Bell</strong> icon in the top bar for pulled SMS alerts, Google Sheet sync checks, and 1-click <strong>Live Health Check &amp; Auto-Repair</strong>.
+            </p>
+          </div>
+        </div>
+      </div>
+
       <CardRegistryModal
         isOpen={isCardRegistryOpen}
         onClose={() => setIsCardRegistryOpen(false)}

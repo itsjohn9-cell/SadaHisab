@@ -15,7 +15,8 @@ import {
   Bell,
   AlertTriangle,
   CheckCircle2,
-  X
+  X,
+  Settings
 } from 'lucide-react';
 import { DisplayCurrency } from '../types';
 import { SadaLogo } from './SadaLogo';
@@ -326,11 +327,12 @@ export const Navbar: React.FC<NavbarProps> = ({
 
             <button
               type="button"
-              onClick={onOpenSecurityModal}
+              onClick={() => setActiveTab('more')}
               className="p-1.5 sm:p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition"
-              title="App Lock & Security"
+              title="Settings, Google Sheet, Security & Guide"
+              aria-label="Open Settings"
             >
-              <Lock className="h-4 w-4" />
+              <Settings className="h-4 w-4" />
             </button>
 
             <button
