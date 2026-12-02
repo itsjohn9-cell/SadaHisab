@@ -121,7 +121,86 @@ describe('SadaHisab Financial Core', () => {
 
     expect(aed?.currentBalance).toBe(700); // 1000 - 200 - 100
     expect(pkr?.currentBalance).toBe(25100); // 10000 + 15100
-    expect(cc?.currentBalance).toBe(-50); // 0 - 150 + 100
+    expect(cc?.currentBalance).toBe(50); // 0 + 150 swipe - 100 payment (plus=pending, minus=favor)
+  });
+
+  it('reduces CC pending balance on payment (Switch 6 - 10 = -4, Amazon 76.83 - 76.83 = 0)', async () => {
+    await db.accounts.bulkAdd([
+      {
+        id: 'adcb-aed',
+        name: 'ADCB',
+        type: 'BANK',
+        currency: 'AED',
+        initialBalance: 1000,
+        currentBalance: 1000,
+        isCustodial: false,
+        isKhumsExempt: false,
+        country: 'AE'
+      },
+      {
+        id: 'e-islamic-aed',
+        name: 'Emirates Islamic Switch Cashback',
+        type: 'CREDIT_CARD',
+        currency: 'AED',
+        initialBalance: 6,
+        currentBalance: 6,
+        isCustodial: false,
+        isKhumsExempt: true,
+        country: 'AE'
+      },
+      {
+        id: 'e-islamic-amazon-aed',
+        name: 'Emirates Islamic Amazon',
+        type: 'CREDIT_CARD',
+        currency: 'AED',
+        initialBalance: 76.83,
+        currentBalance: 76.83,
+        isCustodial: false,
+        isKhumsExempt: true,
+        country: 'AE'
+      }
+    ]);
+
+    await db.transactions.bulkAdd([
+      {
+        id: 'tx-pay-switch',
+        date: '2026-12-02',
+        type: 'CREDIT_CARD_PAYMENT',
+        amount: 10,
+        currency: 'AED',
+        convertedAmountPKR: 752.5,
+        fxRateUsed: 75.25,
+        category: 'Credit Card Bill',
+        sourceAccountId: 'adcb-aed',
+        destinationAccountId: 'e-islamic-aed',
+        destinationAmount: 10,
+        status: 'CONFIRMED'
+      },
+      {
+        id: 'tx-pay-amazon',
+        date: '2026-12-02',
+        type: 'CREDIT_CARD_PAYMENT',
+        amount: 76.83,
+        currency: 'AED',
+        convertedAmountPKR: 5781.46,
+        fxRateUsed: 75.25,
+        category: 'Credit Card Bill',
+        sourceAccountId: 'adcb-aed',
+        destinationAccountId: 'e-islamic-amazon-aed',
+        destinationAmount: 76.83,
+        status: 'CONFIRMED'
+      }
+    ]);
+
+    await recalculateAllAccountBalances();
+
+    const adcb = await db.accounts.get('adcb-aed');
+    const switchCard = await db.accounts.get('e-islamic-aed');
+    const amazonCard = await db.accounts.get('e-islamic-amazon-aed');
+
+    expect(adcb?.currentBalance).toBe(913.17);
+    expect(switchCard?.currentBalance).toBe(-4);
+    expect(amazonCard?.currentBalance).toBe(0);
   });
 
   it('enforces reference counting and reassigns categories & accounts before delete', async () => {
@@ -638,10 +717,10 @@ Product number
     expect(Math.abs(currencyNetWorthSum - breakdown.totalNetWorthPKR)).toBeLessThan(0.05);
 
     // 4. Exact expected totals for DEFAULT_ACCOUNTS
-    expect(breakdown.totalNetWorthPKR).toBeCloseTo(22472566.9, 1);
+    expect(breakdown.totalNetWorthPKR).toBeCloseTo(22470371.85, 1);
     expect(breakdown.spendableCashPKR).toBeCloseTo(19970893.66, 1);
-    expect(breakdown.ccCreditFavorPKR).toBeCloseTo(624031.7, 1);
-    expect(breakdown.totalLiabilitiesPKR).toBeCloseTo(5781.46, 1);
+    expect(breakdown.ccCreditFavorPKR).toBeCloseTo(616055.2, 1);
+    expect(breakdown.totalLiabilitiesPKR).toBe(0);
     expect(breakdown.pointsTotalPKR).toBeCloseTo(647803.17, 1);
     expect(breakdown.storeWalletsTotalPKR).toBeCloseTo(42553.87, 1);
     expect(breakdown.transitTotalPKR).toBeCloseTo(27161.49, 1);

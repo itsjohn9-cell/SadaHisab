@@ -43,6 +43,7 @@ export const CC_BALANCES_SYNC_DEC_2026_KEY = 'cc_balances_sync_2026_12_02_v2';
 export const AUDIT_DEC_2026_V3_KEY = 'audit_dec_2026_v4';
 export const REMOVE_ADCB_365_SAMPLE_KEY = 'remove_adcb_365_87_sample_2026_12_02_v1';
 export const CARREFOUR_POINTS_PATCH_KEY = 'carrefour_points_type_patch_2026_12_02_v1';
+export const CC_RENAME_AND_SHARE_AUDIT_KEY = 'cc_rename_share_audit_2026_12_02_v1';
 export const PUBLIC_ONBOARDING_COMPLETED_KEY = 'v2_onboarding_completed';
 
 export interface AppSetting {
@@ -387,15 +388,7 @@ export async function adjustAccountBalance(params: {
 
   if (mode === 'SET') {
     const txs = await db.transactions.toArray();
-    let txDelta = 0;
-    for (const tx of txs) {
-      if (tx.sourceAccountId === account.id && ['EXPENSE', 'CREDIT_CARD_PAYMENT', 'RECONCILIATION_ADJUSTMENT', 'TRANSFER', 'CREDIT_CARD_SWIPE'].includes(tx.type)) {
-        txDelta -= Number(tx.amount || 0);
-      }
-      if (tx.destinationAccountId === account.id && ['TRANSFER', 'INCOME', 'CREDIT_CARD_PAYMENT', 'RECONCILIATION_ADJUSTMENT'].includes(tx.type)) {
-        txDelta += Number(tx.destinationAmount ?? tx.amount ?? 0);
-      }
-    }
+    const txDelta = computeAccountTransactionDelta(account, txs);
     const targetInitial = Math.round((amountInAccountCur - txDelta) * 100) / 100;
     await db.accounts.update(account.id, {
       initialBalance: targetInitial,
@@ -798,6 +791,61 @@ export async function initializeDatabase(): Promise<{ needsOnboarding: boolean }
     await db.app_settings.put({ key: CARREFOUR_POINTS_PATCH_KEY, value: new Date().toISOString() });
   }
 
+  const ccAuditDone = await db.app_settings.get(CC_RENAME_AND_SHARE_AUDIT_KEY);
+  if (!ccAuditDone) {
+    const nowIso = new Date().toISOString();
+    const renameMap: Record<string, string> = {
+      'mashriq-card-aed': 'Mashreq Cashback Card - AED',
+      'endb-main-aed': 'Emirates NBD Main',
+      'endb-share-cashback-aed': 'Emirates NBD Share Cashback',
+      'e-islamic-aed': 'Emirates Islamic Switch Cashback',
+      'e-islamic-amazon-aed': 'Emirates Islamic Amazon',
+      'e-islamic-cashback-aed': 'Emirates Islamic Cashback',
+      'al-hilal-aed': 'Al Hilal Mastercard Cashback',
+      'credit-card-scb-pkr': 'Standard Chartered Platinum - PKR',
+      'adcb-lulu-credit-card-aed': 'ADCB LuLu Mastercard',
+      'adcb-touch-point-credit-card-aed': 'ADCB TouchPoints Mastercard'
+    };
+    for (const [id, name] of Object.entries(renameMap)) {
+      const existing = await db.accounts.get(id);
+      if (existing) {
+        await db.accounts.update(id, { name, updatedAt: nowIso });
+      }
+    }
+
+    // Ensure Emirates NBD Share Credit Card exists and card-3151 points to it
+    const shareCardDef = DEFAULT_ACCOUNTS.find(a => a.id === 'endb-share-card-aed');
+    if (shareCardDef && !(await db.accounts.get('endb-share-card-aed'))) {
+      await db.accounts.add(shareCardDef);
+    }
+    const card3151 = await db.card_mappings.get('card-3151');
+    if (card3151 && card3151.accountId !== 'endb-share-card-aed') {
+      await db.card_mappings.update('card-3151', { accountId: 'endb-share-card-aed', updatedAt: nowIso });
+    }
+
+    // Re-anchor initialBalance for Switch Cashback (-4), Amazon (0), and ENBD Share (-8182.16)
+    // relative to their actual ledger transactions (never hardcoding over future transactions).
+    const allTxs = await db.transactions.toArray();
+    const targetBaselines = new Map<string, number>([
+      ['e-islamic-aed', -4.0],
+      ['e-islamic-amazon-aed', 0.0],
+      ['endb-share-card-aed', -8182.16]
+    ]);
+    for (const [accId, target] of targetBaselines.entries()) {
+      const acc = await db.accounts.get(accId);
+      if (acc) {
+        const txDelta = computeAccountTransactionDelta(acc, allTxs);
+        await db.accounts.update(accId, {
+          initialBalance: Math.round((target - txDelta) * 100) / 100,
+          updatedAt: nowIso
+        });
+      }
+    }
+
+    await recalculateAllAccountBalances();
+    await db.app_settings.put({ key: CC_RENAME_AND_SHARE_AUDIT_KEY, value: nowIso });
+  }
+
   // Initialize blocked OTP counter & settings
   const otpSetting = await db.app_settings.get('blockedOTPsCount');
   if (!otpSetting) {
@@ -905,30 +953,76 @@ export async function commitRosterBatch(
 }
 
 // Recalculate account balances based on initialBalance + all non-sample or sample transactions
+/**
+ * Computes the net transaction delta for an account.
+ * For CREDIT_CARD accounts (where positive = pending bill owed, negative = credit in favor):
+ *   - Swipes / expenses from the card INCREASE pending owed (+amount)
+ *   - Payments / refunds to the card DECREASE pending owed (-amount)
+ * For all other accounts (banks, cash, wallets, loans):
+ *   - Outflows from sourceAccountId DECREASE balance (-amount)
+ *   - Inflows to destinationAccountId INCREASE balance (+amount)
+ */
+export function computeAccountTransactionDelta(
+  acc: Pick<Account, 'id' | 'type'>,
+  transactions: Transaction[]
+): number {
+  let delta = 0;
+  const isCC = acc.type === 'CREDIT_CARD';
+
+  for (const tx of transactions) {
+    if (tx.sourceAccountId === acc.id) {
+      if (isCC) {
+        if (
+          tx.type === 'EXPENSE' ||
+          tx.type === 'CREDIT_CARD_SWIPE' ||
+          tx.type === 'TRANSFER' ||
+          tx.type === 'RECONCILIATION_ADJUSTMENT' ||
+          tx.type === 'CREDIT_CARD_PAYMENT'
+        ) {
+          delta += Number(tx.amount || 0);
+        }
+      } else if (
+        tx.type === 'EXPENSE' ||
+        tx.type === 'CREDIT_CARD_PAYMENT' ||
+        tx.type === 'RECONCILIATION_ADJUSTMENT' ||
+        tx.type === 'TRANSFER' ||
+        tx.type === 'CREDIT_CARD_SWIPE'
+      ) {
+        delta -= Number(tx.amount || 0);
+      }
+    }
+
+    if (tx.destinationAccountId === acc.id) {
+      const destAmt = Number(tx.destinationAmount ?? tx.amount ?? 0);
+      if (isCC) {
+        if (
+          tx.type === 'TRANSFER' ||
+          tx.type === 'INCOME' ||
+          tx.type === 'CREDIT_CARD_PAYMENT' ||
+          tx.type === 'RECONCILIATION_ADJUSTMENT'
+        ) {
+          delta -= destAmt;
+        }
+      } else if (
+        tx.type === 'TRANSFER' ||
+        tx.type === 'INCOME' ||
+        tx.type === 'CREDIT_CARD_PAYMENT' ||
+        tx.type === 'RECONCILIATION_ADJUSTMENT'
+      ) {
+        delta += destAmt;
+      }
+    }
+  }
+
+  return delta;
+}
+
 export async function recalculateAllAccountBalances() {
   const accounts = await db.accounts.toArray();
   const transactions = await db.transactions.toArray();
 
   for (const acc of accounts) {
-    let balance = Number(acc.initialBalance || 0);
-
-    for (const tx of transactions) {
-      if (tx.sourceAccountId === acc.id) {
-        if (tx.type === 'EXPENSE' || tx.type === 'CREDIT_CARD_PAYMENT' || tx.type === 'RECONCILIATION_ADJUSTMENT') {
-          balance -= Number(tx.amount || 0);
-        } else if (tx.type === 'TRANSFER') {
-          balance -= Number(tx.amount || 0);
-        } else if (tx.type === 'CREDIT_CARD_SWIPE') {
-          balance -= Number(tx.amount || 0);
-        }
-      }
-
-      if (tx.destinationAccountId === acc.id) {
-        if (tx.type === 'TRANSFER' || tx.type === 'INCOME' || tx.type === 'CREDIT_CARD_PAYMENT' || tx.type === 'RECONCILIATION_ADJUSTMENT') {
-          balance += Number(tx.destinationAmount ?? tx.amount ?? 0);
-        }
-      }
-    }
+    const balance = Number(acc.initialBalance || 0) + computeAccountTransactionDelta(acc, transactions);
 
     await db.accounts.update(acc.id, {
       currentBalance: Math.round(balance * 100) / 100,

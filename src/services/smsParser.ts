@@ -330,7 +330,11 @@ export async function parseSMSMessage(
     confidence = 'HIGH';
     ruleApplied = 'UAE_ENBD_PARSER';
     currency = 'AED';
-    inferredAccountId = lower.includes('share') ? 'endb-share-cashback-aed' : 'endb-main-aed';
+    inferredAccountId = lower.includes('share')
+      ? lower.includes('cashback') || lower.includes('point')
+        ? 'endb-share-cashback-aed'
+        : 'endb-share-card-aed'
+      : 'endb-main-aed';
     const found = extractAfterPreposition(/(?:at|to)\s+([A-Za-z0-9\s.&\-+]+?)(?:\s+on|\.|\,|$)/i);
     if (found) merchant = found;
   }

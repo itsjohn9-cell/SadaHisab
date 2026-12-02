@@ -135,7 +135,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   },
   {
     "id": "mashriq-card-aed",
-    "name": "Mashriq Card - AED",
+    "name": "Mashreq Cashback Card - AED",
     "type": "CREDIT_CARD",
     "currency": "AED",
     "initialBalance": -0.62,
@@ -195,7 +195,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   },
   {
     "id": "endb-main-aed",
-    "name": "ENDB - Main",
+    "name": "Emirates NBD Main",
     "type": "CREDIT_CARD",
     "currency": "AED",
     "initialBalance": 0.0,
@@ -206,8 +206,20 @@ export const DEFAULT_ACCOUNTS: Account[] = [
     "notes": "Synced from Totals Row 15"
   },
   {
+    "id": "endb-share-card-aed",
+    "name": "Emirates NBD Share Credit Card",
+    "type": "CREDIT_CARD",
+    "currency": "AED",
+    "initialBalance": -8182.16,
+    "currentBalance": -8182.16,
+    "isCustodial": false,
+    "isKhumsExempt": true,
+    "country": "AE",
+    "notes": "Emirates NBD Share Visa (*3151)"
+  },
+  {
     "id": "endb-share-cashback-aed",
-    "name": "ENDB - Share Cashback",
+    "name": "Emirates NBD Share Cashback",
     "type": "POINTS",
     "currency": "AED",
     "initialBalance": 8292.16,
@@ -219,11 +231,11 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   },
   {
     "id": "e-islamic-aed",
-    "name": "E Islamic- AED",
+    "name": "Emirates Islamic Switch Cashback",
     "type": "CREDIT_CARD",
     "currency": "AED",
-    "initialBalance": -8292.16,
-    "currentBalance": -8292.16,
+    "initialBalance": -4.0,
+    "currentBalance": -4.0,
     "isCustodial": false,
     "isKhumsExempt": true,
     "country": "AE",
@@ -231,11 +243,11 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   },
   {
     "id": "e-islamic-amazon-aed",
-    "name": "E Islamic Amazon - AED",
+    "name": "Emirates Islamic Amazon",
     "type": "CREDIT_CARD",
     "currency": "AED",
-    "initialBalance": 76.83,
-    "currentBalance": 76.83,
+    "initialBalance": 0.0,
+    "currentBalance": 0.0,
     "isCustodial": false,
     "isKhumsExempt": true,
     "country": "AE",
@@ -243,7 +255,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   },
   {
     "id": "e-islamic-cashback-aed",
-    "name": "E Islamic Cashback",
+    "name": "Emirates Islamic Cashback",
     "type": "POINTS",
     "currency": "AED",
     "initialBalance": 6.0,
@@ -255,7 +267,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   },
   {
     "id": "al-hilal-aed",
-    "name": "Al Hilal",
+    "name": "Al Hilal Mastercard Cashback",
     "type": "CREDIT_CARD",
     "currency": "AED",
     "initialBalance": 0.0,
@@ -435,7 +447,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   },
   {
     "id": "credit-card-scb-pkr",
-    "name": "Credit Card - SCB",
+    "name": "Standard Chartered Platinum - PKR",
     "type": "CREDIT_CARD",
     "currency": "PKR",
     "initialBalance": 0.0,
@@ -555,7 +567,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   },
   {
     "id": "adcb-lulu-credit-card-aed",
-    "name": "ADCB.- Lulu Credit Card",
+    "name": "ADCB LuLu Mastercard",
     "type": "CREDIT_CARD",
     "currency": "AED",
     "initialBalance": 0.0,
@@ -567,7 +579,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   },
   {
     "id": "adcb-touch-point-credit-card-aed",
-    "name": "ADCB.- Touch Point Credit Card",
+    "name": "ADCB TouchPoints Mastercard",
     "type": "CREDIT_CARD",
     "currency": "AED",
     "initialBalance": 0.0,
@@ -1619,7 +1631,7 @@ export const DEFAULT_CARD_MAPPINGS: CardMapping[] = [
     cardKind: 'CREDIT',
     holderLabel: 'Primary',
     currency: 'AED',
-    accountId: 'endb-main-aed',
+    accountId: 'endb-share-card-aed',
     updatedAt: '2026-12-01T00:00:00.000Z'
   },
   {
