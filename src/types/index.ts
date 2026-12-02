@@ -55,6 +55,9 @@ export interface Account {
   availableLimit?: number; // Latest available credit limit captured from SMS or manual entry
   availableLimitCurrency?: Currency;
   limitUpdatedAt?: string;
+  companyName?: string; // e.g. "Alec Holdings" for company shares
+  shareQuantity?: number; // Number of shares held (e.g. 2017)
+  shareTicker?: string; // Optional ticker/symbol
 }
 
 export interface Transaction {

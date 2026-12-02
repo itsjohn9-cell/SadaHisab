@@ -44,6 +44,7 @@ export const AUDIT_DEC_2026_V3_KEY = 'audit_dec_2026_v4';
 export const REMOVE_ADCB_365_SAMPLE_KEY = 'remove_adcb_365_87_sample_2026_12_02_v1';
 export const CARREFOUR_POINTS_PATCH_KEY = 'carrefour_points_type_patch_2026_12_02_v1';
 export const CC_RENAME_AND_SHARE_AUDIT_KEY = 'cc_rename_share_audit_2026_12_02_v1';
+export const SHARES_ALEC_HOLDINGS_PATCH_KEY = 'shares_alec_holdings_2026_12_02_v1';
 export const PUBLIC_ONBOARDING_COMPLETED_KEY = 'v2_onboarding_completed';
 
 export interface AppSetting {
@@ -234,6 +235,9 @@ export async function createNewAccount(params: {
   dueDate?: string;
   cardLast4?: string;
   notes?: string;
+  companyName?: string;
+  shareQuantity?: number;
+  shareTicker?: string;
 }): Promise<Account> {
   const cleanName = params.name.trim();
   const slug = cleanName
@@ -263,6 +267,9 @@ export async function createNewAccount(params: {
     dueDate: params.dueDate?.trim() || undefined,
     cardLast4: params.cardLast4?.replace(/\D/g, '').slice(-4) || undefined,
     notes: params.notes?.trim() || undefined,
+    companyName: params.companyName?.trim() || undefined,
+    shareQuantity: typeof params.shareQuantity === 'number' && !Number.isNaN(params.shareQuantity) ? params.shareQuantity : undefined,
+    shareTicker: params.shareTicker?.trim() || undefined,
     updatedAt: new Date().toISOString()
   };
 
@@ -844,6 +851,33 @@ export async function initializeDatabase(): Promise<{ needsOnboarding: boolean }
 
     await recalculateAllAccountBalances();
     await db.app_settings.put({ key: CC_RENAME_AND_SHARE_AUDIT_KEY, value: nowIso });
+  }
+
+  const sharesPatched = await db.app_settings.get(SHARES_ALEC_HOLDINGS_PATCH_KEY);
+  if (!sharesPatched) {
+    const nowIso = new Date().toISOString();
+    const shareCard = await db.accounts.get('endb-share-card-aed');
+    if (shareCard) {
+      await db.accounts.update('endb-share-card-aed', {
+        name: 'Emirates NBD Share Visa Credit Card',
+        updatedAt: nowIso
+      });
+    }
+    const sharesAcc = await db.accounts.get('shares-aed');
+    if (sharesAcc) {
+      const allTxs = await db.transactions.toArray();
+      const txDelta = computeAccountTransactionDelta(sharesAcc, allTxs);
+      await db.accounts.update('shares-aed', {
+        name: 'Alec Holdings (Company Shares)',
+        companyName: 'Alec Holdings',
+        shareQuantity: 2017,
+        notes: 'Company Shares — Alec Holdings (2,017 shares)',
+        initialBalance: Math.round((755.08 - txDelta) * 100) / 100,
+        updatedAt: nowIso
+      });
+      await recalculateAllAccountBalances();
+    }
+    await db.app_settings.put({ key: SHARES_ALEC_HOLDINGS_PATCH_KEY, value: nowIso });
   }
 
   // Initialize blocked OTP counter & settings

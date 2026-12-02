@@ -207,7 +207,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   },
   {
     "id": "endb-share-card-aed",
-    "name": "Emirates NBD Share Credit Card",
+    "name": "Emirates NBD Share Visa Credit Card",
     "type": "CREDIT_CARD",
     "currency": "AED",
     "initialBalance": -8182.16,
@@ -673,15 +673,17 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   },
   {
     "id": "shares-aed",
-    "name": "Shares",
+    "name": "Alec Holdings (Company Shares)",
     "type": "INVESTMENT",
     "currency": "AED",
-    "initialBalance": 1277.05,
-    "currentBalance": 1277.05,
+    "initialBalance": 755.08,
+    "currentBalance": 755.08,
     "isCustodial": false,
     "isKhumsExempt": false,
     "country": "AE",
-    "notes": "Synced from Totals Row 53"
+    "companyName": "Alec Holdings",
+    "shareQuantity": 2017,
+    "notes": "Company Shares — Alec Holdings (2,017 shares)"
   },
   {
     "id": "nol-card-jhon-aed",

@@ -87,6 +87,9 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
   const [newAccDueDate, setNewAccDueDate] = useState<string>('');
   const [newAccNotes, setNewAccNotes] = useState<string>('');
   const [newAccCardLast4, setNewAccCardLast4] = useState<string>('');
+  const [newAccCompanyName, setNewAccCompanyName] = useState<string>('');
+  const [newAccShareQuantity, setNewAccShareQuantity] = useState<string>('');
+  const [newAccShareTicker, setNewAccShareTicker] = useState<string>('');
   const [editCardLast4, setEditCardLast4] = useState<string>('');
 
   // New bill form state
@@ -193,29 +196,38 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
 
   const handleSaveNewAccount = async (e: React.FormEvent) => {
     e.preventDefault();
-    const resolvedName =
-      newAccName.trim() ||
-      (newAccType === 'LOAN_RECEIVABLE' && newAccSubName.trim() ? `${newAccSubName.trim()} Loan` : '');
-    if (!resolvedName) return;
+      const resolvedName =
+        newAccName.trim() ||
+        (newAccType === 'LOAN_RECEIVABLE' && newAccSubName.trim()
+          ? `${newAccSubName.trim()} Loan`
+          : newAccType === 'INVESTMENT' && newAccCompanyName.trim()
+          ? `${newAccCompanyName.trim()} (Company Shares)`
+          : '');
+      if (!resolvedName) return;
 
-    setIsSaving(true);
-    try {
-      const bal = parseFloat(newAccBalance) || 0;
-      const created = await createNewAccount({
-        name: resolvedName,
-        type: newAccType,
-        currency: newAccCurrency,
-        initialBalance: bal,
-        country: newAccCountry,
-        isCustodial: newAccType === 'CUSTODIAL',
-        isKhumsExempt: newAccKhumsExempt || newAccType === 'CUSTODIAL',
-        subAccountName: newAccSubName.trim() || undefined,
-        counterpartyType: newAccType === 'LOAN_RECEIVABLE' ? newAccCounterpartyType : undefined,
-        customCategoryLabel: newAccType === 'OTHER' ? newAccCustomLabel.trim() || 'Others' : undefined,
-        dueDate: newAccType === 'LOAN_RECEIVABLE' ? newAccDueDate || undefined : undefined,
-        cardLast4: newAccCardLast4.trim() || undefined,
-        notes: newAccNotes.trim() || undefined
-      });
+      setIsSaving(true);
+      try {
+        const bal = parseFloat(newAccBalance) || 0;
+        const parsedQty = parseFloat(newAccShareQuantity);
+        const created = await createNewAccount({
+          name: resolvedName,
+          type: newAccType,
+          currency: newAccCurrency,
+          initialBalance: bal,
+          country: newAccCountry,
+          isCustodial: newAccType === 'CUSTODIAL',
+          isKhumsExempt: newAccKhumsExempt || newAccType === 'CUSTODIAL',
+          subAccountName: newAccSubName.trim() || undefined,
+          counterpartyType: newAccType === 'LOAN_RECEIVABLE' ? newAccCounterpartyType : undefined,
+          customCategoryLabel: newAccType === 'OTHER' ? newAccCustomLabel.trim() || 'Others' : undefined,
+          dueDate: newAccType === 'LOAN_RECEIVABLE' ? newAccDueDate || undefined : undefined,
+          cardLast4: newAccCardLast4.trim() || undefined,
+          companyName: newAccType === 'INVESTMENT' ? newAccCompanyName.trim() || undefined : undefined,
+          shareQuantity:
+            newAccType === 'INVESTMENT' && !Number.isNaN(parsedQty) && parsedQty > 0 ? parsedQty : undefined,
+          shareTicker: newAccType === 'INVESTMENT' ? newAccShareTicker.trim() || undefined : undefined,
+          notes: newAccNotes.trim() || undefined
+        });
       onSuccess(
         `Created account "${created.name}" (${formatCurrency(created.currentBalance, created.currency)})`
       );
@@ -831,6 +843,53 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
                 <option value="OTHER">Others (Custom Category)</option>
               </select>
             </div>
+
+            {newAccType === 'INVESTMENT' && (
+              <div className="p-3 rounded-xl bg-emerald-950/30 border border-emerald-800/50 space-y-2.5">
+                <div className="text-[11px] font-bold text-emerald-300 uppercase tracking-wider">
+                  Company Shares / Investment Details
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="sm:col-span-2">
+                    <label className="text-[11px] text-slate-300">Company Name</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Alec Holdings"
+                      value={newAccCompanyName}
+                      onChange={e => {
+                        setNewAccCompanyName(e.target.value);
+                        if (!newAccName || newAccName.endsWith(' (Company Shares)')) {
+                          setNewAccName(e.target.value ? `${e.target.value} (Company Shares)` : '');
+                        }
+                      }}
+                      className="w-full mt-1 px-3 py-2 bg-slate-950 border border-emerald-700/60 rounded-xl text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] text-slate-300">No. of Shares</label>
+                    <input
+                      type="number"
+                      step="any"
+                      min="0"
+                      placeholder="e.g. 2017"
+                      value={newAccShareQuantity}
+                      onChange={e => setNewAccShareQuantity(e.target.value)}
+                      className="w-full mt-1 px-3 py-2 bg-slate-950 border border-emerald-700/60 rounded-xl text-xs text-white font-mono"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-[11px] text-slate-300">Ticker / Symbol (Optional)</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. ALEC"
+                    value={newAccShareTicker}
+                    onChange={e => setNewAccShareTicker(e.target.value.toUpperCase())}
+                    className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white font-mono"
+                  />
+                </div>
+              </div>
+            )}
 
             {newAccType === 'LOAN_RECEIVABLE' && (
               <div className="p-3 rounded-xl bg-indigo-950/30 border border-indigo-800/50 space-y-2.5">

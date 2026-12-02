@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { db, recalculateAllAccountBalances, adjustAccountBalance } from '../../db/db';
+import { db, recalculateAllAccountBalances, adjustAccountBalance, createNewAccount } from '../../db/db';
 import {
   countAccountReferences,
   countCategoryReferences,
@@ -717,8 +717,8 @@ Product number
     expect(Math.abs(currencyNetWorthSum - breakdown.totalNetWorthPKR)).toBeLessThan(0.05);
 
     // 4. Exact expected totals for DEFAULT_ACCOUNTS
-    expect(breakdown.totalNetWorthPKR).toBeCloseTo(22470371.85, 1);
-    expect(breakdown.spendableCashPKR).toBeCloseTo(19970893.66, 1);
+    expect(breakdown.totalNetWorthPKR).toBeCloseTo(22431093.61, 1);
+    expect(breakdown.spendableCashPKR).toBeCloseTo(19931615.42, 1);
     expect(breakdown.ccCreditFavorPKR).toBeCloseTo(616055.2, 1);
     expect(breakdown.totalLiabilitiesPKR).toBe(0);
     expect(breakdown.pointsTotalPKR).toBeCloseTo(647803.17, 1);
@@ -734,5 +734,22 @@ Product number
         Math.max(0, getKhumsPayablePKR(snap2026) - (snap2026.khumsPaidPKR || 0))
       );
     }
+  });
+
+  it('persists companyName, shareQuantity, and shareTicker when creating Company Shares', async () => {
+    const created = await createNewAccount({
+      name: 'Alec Holdings (Company Shares)',
+      type: 'INVESTMENT',
+      currency: 'AED',
+      initialBalance: 755.08,
+      companyName: 'Alec Holdings',
+      shareQuantity: 2017,
+      shareTicker: 'ALEC'
+    });
+    const fetched = await db.accounts.get(created.id);
+    expect(fetched?.companyName).toBe('Alec Holdings');
+    expect(fetched?.shareQuantity).toBe(2017);
+    expect(fetched?.shareTicker).toBe('ALEC');
+    expect(fetched?.currentBalance).toBe(755.08);
   });
 });

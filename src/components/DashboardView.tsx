@@ -113,6 +113,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   >('ALL');
   const [holdingCategoryFilter, setHoldingCategoryFilter] = useState<string>('ALL');
   const [auditAccountId, setAuditAccountId] = useState<string | null>(null);
+  const [shareDraft, setShareDraft] = useState<{ companyName: string; shareQuantity: string; shareTicker: string }>({
+    companyName: '',
+    shareQuantity: '',
+    shareTicker: ''
+  });
+  useEffect(() => {
+    if (!auditAccountId) return;
+    const acc = accounts.find(a => a.id === auditAccountId);
+    if (acc) {
+      setShareDraft({
+        companyName: acc.companyName || '',
+        shareQuantity: acc.shareQuantity !== undefined ? String(acc.shareQuantity) : '',
+        shareTicker: acc.shareTicker || ''
+      });
+    }
+  }, [auditAccountId, accounts]);
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
     LIQUID_CASH: false,
     CREDIT_CARDS: false,
@@ -2098,6 +2114,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       </span>
                     )}
                   </div>
+                  {(account.companyName || account.shareQuantity) && (
+                    <div className="mt-1.5 text-[10px] text-emerald-400 font-medium truncate">
+                      {account.companyName || 'Company Shares'}
+                      {account.shareQuantity ? ` • ${Number(account.shareQuantity).toLocaleString()} shares` : ''}
+                      {account.shareTicker ? ` (${account.shareTicker})` : ''}
+                    </div>
+                  )}
                 </div>
 
                 <div className="mt-3 pt-2 border-t border-slate-200 dark:border-slate-800/70 flex items-center justify-between gap-2 min-w-0">
@@ -2282,6 +2305,57 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   ))}
                 </select>
               </div>
+
+              {(auditAcc.type === 'INVESTMENT' || auditAcc.companyName || auditAcc.shareQuantity) && (
+                <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 space-y-2 text-xs">
+                  <div className="font-bold text-emerald-800 dark:text-emerald-300 uppercase tracking-wider text-[10px]">
+                    Company Shares / Investment Details
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input
+                      type="text"
+                      placeholder="Company Name (e.g. Alec Holdings)"
+                      value={shareDraft.companyName}
+                      onChange={e => setShareDraft(prev => ({ ...prev, companyName: e.target.value }))}
+                      className="sm:col-span-2 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+                    />
+                    <input
+                      type="number"
+                      step="any"
+                      min="0"
+                      placeholder="Shares (e.g. 2017)"
+                      value={shareDraft.shareQuantity}
+                      onChange={e => setShareDraft(prev => ({ ...prev, shareQuantity: e.target.value }))}
+                      className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white font-mono"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      placeholder="Ticker (Optional)"
+                      value={shareDraft.shareTicker}
+                      onChange={e => setShareDraft(prev => ({ ...prev, shareTicker: e.target.value.toUpperCase() }))}
+                      className="flex-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const qty = parseFloat(shareDraft.shareQuantity);
+                        await db.accounts.update(auditAcc.id, {
+                          companyName: shareDraft.companyName.trim() || undefined,
+                          shareQuantity: !Number.isNaN(qty) && qty > 0 ? qty : undefined,
+                          shareTicker: shareDraft.shareTicker.trim() || undefined,
+                          updatedAt: new Date().toISOString()
+                        });
+                        onRefreshData?.();
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs"
+                    >
+                      Save Share Info
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
                 {relatedTxs.length === 0 ? (
