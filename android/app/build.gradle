@@ -31,6 +31,9 @@ android {
         }
     }
     buildTypes {
+        debug {
+            applicationIdSuffix ".test"
+        }
         release {
             if (hasUploadKey) {
                 signingConfig signingConfigs.release
