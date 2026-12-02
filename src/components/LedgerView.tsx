@@ -6,7 +6,13 @@ import {
   TransactionType,
   TransactionStatus
 } from '../types';
-import { formatCurrency, formatDatePretty, formatCurrencyMasked } from '../utils/formatters';
+import {
+  formatCurrency,
+  formatDatePretty,
+  formatCurrencyMasked,
+  compareTransactionsDateTimeDesc,
+  compareTransactionsDateTimeAsc
+} from '../utils/formatters';
 import {
   Search,
   CheckCircle2,
@@ -64,6 +70,9 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   const [dateTo, setDateTo] = useState<string>('');
   const [onlyWithReceipt, setOnlyWithReceipt] = useState<boolean>(false);
   const [minAmountPKR, setMinAmountPKR] = useState<number>(0);
+  const [sortBy, setSortBy] = useState<
+    'DATE_DESC' | 'DATE_ASC' | 'AMOUNT_DESC' | 'AMOUNT_ASC' | 'CATEGORY_ASC' | 'MERCHANT_ASC'
+  >('DATE_DESC');
 
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [previewTx, setPreviewTx] = useState<Transaction | null>(null);
@@ -181,7 +190,23 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
 
         return true;
       })
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      .sort((a, b) => {
+        switch (sortBy) {
+          case 'DATE_ASC':
+            return compareTransactionsDateTimeAsc(a, b);
+          case 'AMOUNT_DESC':
+            return (b.convertedAmountPKR || b.amount || 0) - (a.convertedAmountPKR || a.amount || 0) || compareTransactionsDateTimeDesc(a, b);
+          case 'AMOUNT_ASC':
+            return (a.convertedAmountPKR || a.amount || 0) - (b.convertedAmountPKR || b.amount || 0) || compareTransactionsDateTimeDesc(a, b);
+          case 'CATEGORY_ASC':
+            return (a.category || '').localeCompare(b.category || '') || compareTransactionsDateTimeDesc(a, b);
+          case 'MERCHANT_ASC':
+            return (a.merchantOrRecipient || a.category || '').localeCompare(b.merchantOrRecipient || b.category || '') || compareTransactionsDateTimeDesc(a, b);
+          case 'DATE_DESC':
+          default:
+            return compareTransactionsDateTimeDesc(a, b);
+        }
+      });
   }, [
     transactions,
     searchTerm,
@@ -193,7 +218,8 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     dateFrom,
     dateTo,
     onlyWithReceipt,
-    minAmountPKR
+    minAmountPKR,
+    sortBy
   ]);
 
   const summaryPKR = useMemo(() => {
@@ -664,6 +690,19 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             >
               &gt; 5,000 PKR
             </button>
+            <select
+              value={sortBy}
+              onChange={e => setSortBy(e.target.value as any)}
+              aria-label="Sort transactions"
+              className="px-2.5 py-1 bg-slate-950 border border-slate-800 rounded-lg text-[11px] text-slate-200 font-semibold"
+            >
+              <option value="DATE_DESC">Sort: Date &amp; Time (Newest)</option>
+              <option value="DATE_ASC">Sort: Date &amp; Time (Oldest)</option>
+              <option value="AMOUNT_DESC">Sort: Amount (High → Low)</option>
+              <option value="AMOUNT_ASC">Sort: Amount (Low → High)</option>
+              <option value="CATEGORY_ASC">Sort: Category (A → Z)</option>
+              <option value="MERCHANT_ASC">Sort: Merchant (A → Z)</option>
+            </select>
           </div>
 
           <div className="flex flex-wrap items-center gap-4 font-mono">
@@ -718,7 +757,8 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                           {tx.merchantOrRecipient || tx.category}
                         </div>
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                          {formatDatePretty(tx.date)} &bull; {tx.category}
+                          {formatDatePretty(tx.date)}
+                          {tx.transactionTime ? ` • ${tx.transactionTime}` : ''} &bull; {tx.category}
                         </div>
                         <div className="flex flex-wrap items-center gap-1 mt-1">
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium truncate max-w-[140px]">
@@ -840,7 +880,10 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                       }`}
                     >
                       <td className="py-3 px-4 font-mono text-slate-300 whitespace-nowrap">
-                        {formatDatePretty(tx.date)}
+                        <div>{formatDatePretty(tx.date)}</div>
+                        {tx.transactionTime && (
+                          <div className="text-[10px] text-slate-500">{tx.transactionTime}</div>
+                        )}
                       </td>
 
                       <td className="py-3 px-4 whitespace-nowrap">{getTypeBadge(tx.type)}</td>

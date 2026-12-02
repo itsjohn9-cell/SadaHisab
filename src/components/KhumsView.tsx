@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { KhumsSnapshot, Account, Transaction, FXRate, DisplayCurrency, Currency } from '../types';
-import { formatCurrency, formatCurrencyMasked, formatDatePretty } from '../utils/formatters';
+import { formatCurrency, formatCurrencyMasked, formatDatePretty, compareTransactionsDateTimeDesc } from '../utils/formatters';
 import {
   computeKhums,
   computeLockedPriorCapitalForYear,
@@ -244,7 +244,7 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
         if (t.khumsCycleYear) return t.khumsCycleYear === selectedYear;
         return t.billingMonth?.startsWith(String(selectedYear)) || t.date?.startsWith(String(selectedYear));
       })
-      .sort((a, b) => b.date.localeCompare(a.date));
+      .sort(compareTransactionsDateTimeDesc);
   }, [transactions, selectedYear]);
 
   const handleLockSnapshot = async (lockState: boolean) => {

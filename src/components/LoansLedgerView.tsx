@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { db } from '../db/db';
+import { KematiTrackerCard } from './KematiTrackerCard';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { LoanRecord, Account, Currency, Transaction } from '../types';
 import {
@@ -1195,6 +1196,8 @@ export const LoansLedgerView: React.FC = () => {
           </div>
         </div>
       )}
+      {/* Kemati / Committee Locked Savings Tracker */}
+      <KematiTrackerCard />
     </div>
   );
 };

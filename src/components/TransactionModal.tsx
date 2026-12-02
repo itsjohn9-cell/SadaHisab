@@ -55,6 +55,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [amount, setAmount] = useState<number>(0);
   const [currency, setCurrency] = useState<Currency>('PKR');
   const [date, setDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [transactionTime, setTransactionTime] = useState<string>(() => {
+    const now = new Date();
+    return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  });
   const [category, setCategory] = useState<string>('Grocery');
   const [subCategory, setSubCategory] = useState<string>('');
   const [customCategory, setCustomCategory] = useState<string>('');
@@ -130,6 +134,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setCurrency(editingTransaction.currency);
       const txDate = editingTransaction.date || new Date().toISOString().split('T')[0];
       setDate(txDate);
+      setTransactionTime(editingTransaction.transactionTime || '');
       setCategory(editingTransaction.category || (editingTransaction.type === 'INCOME' ? 'Salary / Paycheck' : 'Grocery'));
       setSubCategory(editingTransaction.subCategory || '');
       setCustomCategory('');
@@ -172,11 +177,14 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         setKhumsCycleYear(Number(editingTransaction.billingMonth));
       }
     } else {
-      const today = new Date().toISOString().split('T')[0];
+      const now = new Date();
+      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const nowTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
       setType('EXPENSE');
       setAmount(0);
       setCurrency('PKR');
       setDate(today);
+      setTransactionTime(nowTime);
       setCategory('Grocery');
       setSubCategory('');
       setCustomCategory('');
@@ -428,6 +436,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       id: editingTransaction?.id || `tx-${Date.now()}`,
       date,
       billingMonth: isKhumsPayment ? String(khumsCycleYear) : billingMonth || date.slice(0, 7),
+      transactionTime: transactionTime.trim() || undefined,
       monthsCovered: monthsCovered > 1 ? monthsCovered : undefined,
       type,
       amount: finalAmount,
@@ -807,17 +816,28 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="text-xs text-slate-400">Date</label>
-              <input
-                type="date"
-                required
-                value={date}
-                onChange={e => {
-                  setDate(e.target.value);
-                  if (!editingTransaction) setBillingMonth(e.target.value.slice(0, 7));
-                }}
-                className="w-full mt-1 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
-              />
+              <label className="text-xs text-slate-400">Date &amp; Time</label>
+              <div className="flex gap-1.5 mt-1">
+                <input
+                  type="date"
+                  required
+                  value={date}
+                  onChange={e => {
+                    setDate(e.target.value);
+                    if (!editingTransaction && e.target.value) {
+                      setBillingMonth(e.target.value.slice(0, 7));
+                    }
+                  }}
+                  className="flex-1 min-w-0 px-2 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
+                />
+                <input
+                  type="time"
+                  value={transactionTime}
+                  onChange={e => setTransactionTime(e.target.value)}
+                  title="Time transaction occurred"
+                  className="w-24 shrink-0 px-2 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
+                />
+              </div>
             </div>
             <div>
               <div className="flex items-center justify-between">

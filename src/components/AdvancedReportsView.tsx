@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { db } from '../db/db';
 import { Transaction, Account, FXRate } from '../types';
 import { getSyncFXRate } from '../services/fxService';
+import { compareTransactionsDateTimeDesc } from '../utils/formatters';
 import { getActiveKhumsYear } from '../services/khumsEngine';
 import { DonationAnalyticsCard } from './DonationAnalyticsCard';
 import * as XLSX from 'xlsx';
@@ -177,7 +178,7 @@ export const AdvancedReportsView: React.FC = () => {
       return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
     const rows = [...periodTxs]
-      .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
+      .sort(compareTransactionsDateTimeDesc)
       .map(t => [
         t.date,
         t.type,

@@ -86,7 +86,7 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
         });
         if (webAppUrlInput.trim()) {
           await pushAllToGoogleSheet().catch(() => {});
-          await pullFromGoogleSheet('Transactions').catch(() => {});
+          await pullFromGoogleSheet('Expense').catch(() => {});
         }
       } else {
         // Clear any hardcoded personal sheet defaults for brand-new public users who skip

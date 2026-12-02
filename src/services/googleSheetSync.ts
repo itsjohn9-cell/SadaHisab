@@ -943,7 +943,7 @@ function doPost(e) {
 /**
  * Pull latest transactions from Google Sheet using published CSV or GViz endpoint or Apps Script Web App
  */
-export async function pullFromGoogleSheet(sheetName: string = 'Transactions'): Promise<{
+export async function pullFromGoogleSheet(sheetName: string = 'Expense'): Promise<{
   success: boolean;
   importedCount: number;
   updatedCount?: number;
@@ -1658,7 +1658,7 @@ export async function autoSyncGoogleSheetInBackground(force = false): Promise<{
   lastAutoPullAt = now;
   try {
     await flushSheetOutbox();
-    const res = await pullFromGoogleSheet('Transactions');
+    const res = await pullFromGoogleSheet('Expense');
     const changed = (res.importedCount || 0) > 0 || (res.updatedCount || 0) > 0 || (res.deletedCount || 0) > 0;
     return {
       changed,

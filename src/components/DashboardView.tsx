@@ -25,13 +25,14 @@ import { ManagementCenterModal } from './ManagementCenterModal';
 import { MerchantAvatar } from './MerchantAvatar';
 import { TransferModal } from './TransferModal';
 import { flushSheetOutbox, getGoogleSheetConfig, getSheetOutboxCount } from '../services/googleSheetSync';
-import { formatCurrency, formatCurrencyMasked } from '../utils/formatters';
+import { formatCurrency, formatCurrencyMasked, compareTransactionsDateTimeDesc } from '../utils/formatters';
+import { LedgerView } from './LedgerView';
 import {
   convertCurrencySync,
   getSupportedEntryCurrencies,
   getSyncFXRate
 } from '../services/fxService';
-import { getKhumsPayablePKR, getKhumsRemainingPKR } from '../services/khumsEngine';
+import { getKhumsPayablePKR, getKhumsRemainingPKR, getLocalISODate } from '../services/khumsEngine';
 import {
   HOLDING_CATEGORIES,
   getHoldingCategory,
@@ -197,7 +198,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       transitTotalPKR
     } = computePortfolioBalanceBreakdown(accounts, fxRates, liquidConfig);
 
-    const currentYearMonth = new Date().toISOString().slice(0, 7);
+    const currentYearMonth = getLocalISODate().slice(0, 7);
     let monthlySpentPKR = 0;
     let monthlyIncomePKR = 0;
     transactions.forEach(t => {
@@ -314,7 +315,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const currencyTotals = useMemo(() => computeCurrencyTotals(accounts, fxRates), [accounts, fxRates]);
 
   const incomeAndExpenseTables = useMemo(() => {
-    const currentYM = new Date().toISOString().slice(0, 7);
+    const currentYM = getLocalISODate().slice(0, 7);
     const incMap = new Map<string, { category: string; count: number; totalPKR: number }>();
     const expMap = new Map<string, { category: string; count: number; totalPKR: number }>();
     let totalIncomePKR = 0;
@@ -349,7 +350,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   }, [transactions, sourcesPeriod]);
 
   const budgetAlerts = useMemo(() => {
-    const currentYM = new Date().toISOString().slice(0, 7);
+    const currentYM = getLocalISODate().slice(0, 7);
     const spentByCat = new Map<string, number>();
     for (const tx of transactions) {
       if (!tx.date?.startsWith(currentYM)) continue;
@@ -496,10 +497,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => {
-              if (onViewAllTransactions) onViewAllTransactions();
-              else setOverviewTab('SOURCES');
-            }}
+            onClick={() => setOverviewTab('SOURCES')}
             className={`px-3 py-2 rounded-xl transition text-center ${
               overviewTab === 'SOURCES'
                 ? 'bg-emerald-600 text-white shadow-sm font-bold'
@@ -979,7 +977,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
           <div className="divide-y divide-slate-100 dark:divide-slate-800/70">
             {[...transactions]
-              .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
+              .sort(compareTransactionsDateTimeDesc)
               .slice(0, 6)
               .map(tx => {
                 const todayStr = new Date().toISOString().split('T')[0];
@@ -1567,9 +1565,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </>
       )}
 
-      {/* INCOME & EXPENSE TABLES TAB */}
+      {/* LEDGER & INCOME/EXPENSE TABLES TAB */}
       {overviewTab === 'SOURCES' && (
-        <div className="space-y-4">
+        <div className="space-y-6">
+          <LedgerView
+            transactions={transactions}
+            accounts={accounts}
+            onOpenAddModal={() => onOpenPlusMenu?.()}
+            onRefreshData={() => onRefreshData?.()}
+            isPrivacyMasked={isPrivacyMasked}
+          />
           <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/90 border border-slate-800 rounded-2xl p-4">
             <div>
               <h4 className="text-sm font-bold text-white">Income &amp; Expense Sources Breakdown</h4>
@@ -1626,7 +1631,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
                   {(() => {
-                    const currentYM = new Date().toISOString().slice(0, 7);
+                    const currentYM = getLocalISODate().slice(0, 7);
                     const accById = new Map(accounts.map(a => [a.id, a]));
                     const periodTxs = transactions.filter(
                       t => sourcesPeriod === 'ALL' || (t.date && t.date.startsWith(currentYM))
@@ -2108,7 +2113,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         const utilizationPct = totalLimit > 0 ? Math.min(100, Math.round((pendingDue / totalLimit) * 100)) : 0;
         const relatedTxs = transactions
           .filter(t => t.sourceAccountId === auditAcc.id || t.destinationAccountId === auditAcc.id)
-          .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+          .sort(compareTransactionsDateTimeDesc);
 
         const handleDownloadAccountCsv = () => {
           const headers = ['Date', 'Type', 'Merchant / Recipient', 'Category', 'Amount', 'Currency', 'PKR Equivalent', 'Notes'];

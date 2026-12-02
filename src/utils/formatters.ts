@@ -69,3 +69,33 @@ export function formatDatePretty(isoDate: string): string {
   }
 }
 
+/**
+ * Returns a deterministic sortable string `YYYY-MM-DDTHH:mm:ss` based on the
+ * transaction's actual date and transactionTime (never `createdAt`, which is when logged).
+ */
+export function getTransactionDateTimeKey(tx: { date?: string; transactionTime?: string }): string {
+  const datePart = (tx.date || '0000-00-00').trim().slice(0, 10);
+  const rawTime = (tx.transactionTime || '').trim();
+  const timeMatch = rawTime.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  const timePart = timeMatch
+    ? `${timeMatch[1].padStart(2, '0')}:${timeMatch[2]}:${timeMatch[3] || '00'}`
+    : '00:00:00';
+  return `${datePart}T${timePart}`;
+}
+
+export function compareTransactionsDateTimeDesc(
+  a: { date?: string; transactionTime?: string; id?: string },
+  b: { date?: string; transactionTime?: string; id?: string }
+): number {
+  const cmp = getTransactionDateTimeKey(b).localeCompare(getTransactionDateTimeKey(a));
+  if (cmp !== 0) return cmp;
+  return (b.id || '').localeCompare(a.id || '');
+}
+
+export function compareTransactionsDateTimeAsc(
+  a: { date?: string; transactionTime?: string; id?: string },
+  b: { date?: string; transactionTime?: string; id?: string }
+): number {
+  return -compareTransactionsDateTimeDesc(a, b);
+}
+

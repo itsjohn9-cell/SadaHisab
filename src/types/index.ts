@@ -63,6 +63,7 @@ export interface Account {
 export interface Transaction {
   id: string;
   date: string; // ISO YYYY-MM-DD
+  transactionTime?: string; // 24h HH:mm (when transaction occurred, not createdAt)
   type: TransactionType;
   amount: number;
   currency: Currency;
