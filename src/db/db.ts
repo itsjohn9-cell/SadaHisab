@@ -45,6 +45,7 @@ export const REMOVE_ADCB_365_SAMPLE_KEY = 'remove_adcb_365_87_sample_2026_12_02_
 export const CARREFOUR_POINTS_PATCH_KEY = 'carrefour_points_type_patch_2026_12_02_v1';
 export const CC_RENAME_AND_SHARE_AUDIT_KEY = 'cc_rename_share_audit_2026_12_02_v1';
 export const SHARES_ALEC_HOLDINGS_PATCH_KEY = 'shares_alec_holdings_2026_12_02_v1';
+export const E_ISLAMIC_CASHBACK_366_PATCH_KEY = 'e_islamic_cashback_366_2026_12_02_v1';
 export const PUBLIC_ONBOARDING_COMPLETED_KEY = 'v2_onboarding_completed';
 
 export interface AppSetting {
@@ -878,6 +879,23 @@ export async function initializeDatabase(): Promise<{ needsOnboarding: boolean }
       await recalculateAllAccountBalances();
     }
     await db.app_settings.put({ key: SHARES_ALEC_HOLDINGS_PATCH_KEY, value: nowIso });
+  }
+
+  const cashback366Patched = await db.app_settings.get(E_ISLAMIC_CASHBACK_366_PATCH_KEY);
+  if (!cashback366Patched) {
+    const nowIso = new Date().toISOString();
+    const cbAcc = await db.accounts.get('e-islamic-cashback-aed');
+    if (cbAcc) {
+      const allTxs = await db.transactions.toArray();
+      const txDelta = computeAccountTransactionDelta(cbAcc, allTxs);
+      await db.accounts.update('e-islamic-cashback-aed', {
+        type: 'POINTS',
+        initialBalance: Math.round((366.0 - txDelta) * 100) / 100,
+        updatedAt: nowIso
+      });
+      await recalculateAllAccountBalances();
+    }
+    await db.app_settings.put({ key: E_ISLAMIC_CASHBACK_366_PATCH_KEY, value: nowIso });
   }
 
   // Initialize blocked OTP counter & settings

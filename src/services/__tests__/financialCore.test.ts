@@ -721,7 +721,7 @@ Product number
     expect(breakdown.spendableCashPKR).toBeCloseTo(19931615.42, 1);
     expect(breakdown.ccCreditFavorPKR).toBeCloseTo(616055.2, 1);
     expect(breakdown.totalLiabilitiesPKR).toBe(0);
-    expect(breakdown.pointsTotalPKR).toBeCloseTo(647803.17, 1);
+    expect(breakdown.pointsTotalPKR).toBeCloseTo(674893.17, 1);
     expect(breakdown.storeWalletsTotalPKR).toBeCloseTo(42553.87, 1);
     expect(breakdown.transitTotalPKR).toBeCloseTo(27161.49, 1);
 
