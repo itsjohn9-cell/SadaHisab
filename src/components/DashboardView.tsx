@@ -496,8 +496,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               onClick={() => setOverviewTab(tab.id)}
               className={`px-3.5 py-2 rounded-xl transition ${
                 overviewTab === tab.id
-                  ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-950 shadow-sm font-bold'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-slate-800/70'
+                  ? 'bg-emerald-600 text-white shadow-sm font-bold'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-slate-800/70'
               }`}
             >
               {tab.label}

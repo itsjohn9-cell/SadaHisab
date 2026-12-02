@@ -195,7 +195,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   onClick={() => setPrimaryCurrency(cur)}
                   className={`px-2 sm:px-2.5 py-1 rounded-full transition ${
                     primaryCurrency === cur
-                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-950 shadow-sm'
+                      ? 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-400 shadow-sm border border-slate-200/80 dark:border-slate-700'
                       : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
                   title={`Show all totals in ${cur}`}

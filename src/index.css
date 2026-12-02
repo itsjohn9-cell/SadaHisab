@@ -161,15 +161,24 @@ html.light select,
 html.light textarea {
   color: #0F172A;
 }
+html.light .keep-dark {
+  color: #F8FAFC;
+}
 html.light .keep-dark,
 html.light .keep-dark * {
   box-shadow: none;
 }
-html.light .keep-dark .text-slate-100,
-html.light .keep-dark .text-slate-200,
-html.light .keep-dark .text-slate-300,
+html.light .keep-dark .text-slate-100 {
+  color: #F1F5F9 !important;
+}
+html.light .keep-dark .text-slate-200 {
+  color: #E2E8F0 !important;
+}
+html.light .keep-dark .text-slate-300 {
+  color: #CBD5E1 !important;
+}
 html.light .keep-dark .text-slate-400 {
-  color: inherit !important;
+  color: #94A3B8 !important;
 }
 
 /* Custom Scrollbars */
