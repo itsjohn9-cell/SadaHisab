@@ -791,7 +791,7 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
                         onSuccess(`Linked card *${saved} to ${selectedAccount.name}`);
                       }
                     }}
-                    className="px-3 py-1.5 bg-cyan-700 hover:bg-cyan-600 disabled:bg-slate-800 disabled:text-slate-500 text-white rounded-lg text-xs font-semibold"
+                    className="px-3 py-1.5 bg-cyan-700 hover:bg-cyan-600 disabled:opacity-45 disabled:cursor-not-allowed text-white rounded-lg text-xs font-semibold"
                   >
                     Save Digits
                   </button>

@@ -325,7 +325,7 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
           <button
             onClick={handleCommitBatch}
             disabled={isCommitting || totals.selectedCount === 0}
-            className="flex items-center space-x-2 px-5 py-2.5 bg-cyan-600 hover:bg-cyan-500 disabled:bg-slate-800 text-white rounded-xl text-xs sm:text-sm font-bold shadow-lg shadow-cyan-950/50 transition"
+            className="flex items-center space-x-2 px-5 py-2.5 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-45 disabled:cursor-not-allowed text-white rounded-xl text-xs sm:text-sm font-bold shadow-lg shadow-cyan-950/50 transition"
           >
             <Send className="h-4 w-4" />
             <span>Commit Selected ({totals.selectedCount})</span>

@@ -1262,7 +1262,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
               type="button"
               onClick={handleCommit}
               disabled={!parsed || parsed.isOTPBlocked || (parsed.amount <= 0 && parsed.availableLimit === undefined)}
-              className="flex items-center space-x-1 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white rounded-xl text-xs font-semibold transition"
+              className="flex items-center space-x-1 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 disabled:cursor-not-allowed text-white rounded-xl text-xs font-semibold transition"
             >
               <Check className="h-3.5 w-3.5" />
               <span>

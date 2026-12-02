@@ -695,7 +695,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {type !== 'INCOME' && (
-              <div className={type !== 'TRANSFER' && type !== 'CREDIT_CARD_PAYMENT' ? 'sm:col-span-2' : ''}>
+              <div className={`${type !== 'TRANSFER' && type !== 'CREDIT_CARD_PAYMENT' ? 'sm:col-span-2' : ''} ${type === 'TRANSFER' && category === 'Loan Repayment' ? 'order-2' : 'order-1'}`}>
                 <label className="text-xs text-slate-400">
                   {type === 'TRANSFER' && category === 'Loan Repayment'
                     ? 'From Loan Account (Settled → 0)'
@@ -725,7 +725,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             )}
 
             {(type === 'TRANSFER' || type === 'INCOME' || type === 'CREDIT_CARD_PAYMENT') && (
-              <div className={type === 'INCOME' ? 'sm:col-span-2' : ''}>
+              <div className={`${type === 'INCOME' ? 'sm:col-span-2' : ''} ${type === 'TRANSFER' && category === 'Loan Repayment' ? 'order-1' : 'order-2'}`}>
                 <label className="text-xs text-slate-400">
                   {type === 'INCOME'
                     ? 'Deposited Into Account'

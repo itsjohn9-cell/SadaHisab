@@ -838,7 +838,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                 void handleParseText(raw, 'MANUAL_PASTE');
               }}
               disabled={isParsing}
-              className="flex items-center space-x-1.5 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white rounded-xl font-semibold transition"
+              className="flex items-center space-x-1.5 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 disabled:cursor-not-allowed text-white rounded-xl font-semibold transition"
             >
               <Sparkles className="h-3.5 w-3.5" />
               <span>{isParsing ? 'Parsing...' : 'Parse Text'}</span>
@@ -1160,7 +1160,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                           return (
                             <div className="space-y-2">
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                <div>
+                                <div className={isLoanRepay ? 'order-2' : 'order-1'}>
                                   <label className="text-[10px] text-slate-400 block mb-1">
                                     {isCCPay
                                       ? 'Paid From (Source Bank/Wallet)'
@@ -1186,7 +1186,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                                     ))}
                                   </select>
                                 </div>
-                                <div>
+                                <div className={isLoanRepay ? 'order-1' : 'order-2'}>
                                   <label className="text-[10px] text-slate-400 block mb-1">
                                     {isCCPay
                                       ? 'To Credit Card (Destination)'
@@ -1791,7 +1791,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                         type="button"
                         onClick={() => void handleCommitSingle(item)}
                         disabled={item.amount <= 0 && item.availableLimit === undefined}
-                        className="flex items-center space-x-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white rounded-xl text-xs font-semibold shadow-sm transition"
+                        className="flex items-center space-x-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 disabled:cursor-not-allowed text-white rounded-xl text-xs font-semibold shadow-sm transition"
                       >
                         <Check className="h-3.5 w-3.5" />
                         <span>

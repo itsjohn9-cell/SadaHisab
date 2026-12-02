@@ -126,6 +126,12 @@ export function extractIdentifierLast4(text: string): {
     if (m && m[1]) return { last4: m[1], kind: 'CARD' };
   }
 
+  const isCreditTransfer = /(?:has\s+been\s+credited|credited\s+(?:to|with))/i.test(text);
+  if (isCreditTransfer) {
+    const toAccMatch = text.match(/Transferred\s+To\s+Account\s*:\s*[*x0-9\-]*?(\d{4})\b/i);
+    if (toAccMatch && toAccMatch[1]) return { last4: toAccMatch[1], kind: 'BANK' };
+  }
+
   const bankPatterns = [
     /\b(?:account|acct|a\/c|iban)\b\s*(?:no\.?|number|ending(?:\s+(?:with|in))?|[:#*\-])*\s*(?:[0-9*x\-]{0,24})(\d{4})\b/i,
     /\biban\b\s*[:#]?\s*[A-Z]{2}\d{2}[A-Z0-9*x\-]{4,24}(\d{4})\b/i

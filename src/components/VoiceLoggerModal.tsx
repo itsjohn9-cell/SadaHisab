@@ -335,7 +335,7 @@ export const VoiceLoggerModal: React.FC<VoiceLoggerModalProps> = ({
           <button
             onClick={handleCommitVoiceTransaction}
             disabled={!parsedResult || parsedResult.amount <= 0}
-            className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 text-white rounded-xl text-xs font-semibold transition flex items-center space-x-1"
+            className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 disabled:cursor-not-allowed text-white rounded-xl text-xs font-semibold transition flex items-center space-x-1"
           >
             <Check className="h-4 w-4" />
             <span>Save to Ledger</span>
