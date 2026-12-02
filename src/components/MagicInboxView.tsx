@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   parseBulkSMSMessages
 } from '../services/smsParser';
+import { validateTransactionSafeguard, pushAppNotification } from '../services/syncGuard';
 import {
   StagedInboxItem,
   STAGED_QUEUE_EVENT,
@@ -498,6 +499,27 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
       isKhumsPayment: countsAsKhums || undefined
     };
 
+    const existingTxs = await db.transactions.toArray();
+    const guard = validateTransactionSafeguard(newTx, existingTxs, accounts, { enforceBaselineCutoff: true });
+    if (!guard.allow) {
+      pushAppNotification({
+        kind: 'SAFEGUARD_FLAG',
+        title: 'Magic Inbox Blocked Item',
+        detail: guard.blockReason || 'Blocked sample or pre-baseline item',
+        severity: 'warning'
+      });
+      notifyStatus(guard.blockReason || 'Blocked by Safeguard', 'warning');
+      return;
+    }
+    if (guard.warnings.length > 0) {
+      pushAppNotification({
+        kind: 'SAFEGUARD_FLAG',
+        title: `Magic Inbox Flagged: ${newTx.merchantOrRecipient || newTx.category}`,
+        detail: guard.warnings.join(' • '),
+        severity: 'warning'
+      });
+    }
+
     await db.transactions.add(newTx);
     await recalculateAllAccountBalances();
     pushTransactionToGoogleSheet(newTx, 'ADD').catch(() => {});
@@ -549,7 +571,28 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
         sourceChannel: 'SMS',
         isKhumsPayment: countsAsKhums || undefined
       };
-      await db.transactions.add(newTx);
+      const existingTxs = await db.transactions.toArray();
+    const guard = validateTransactionSafeguard(newTx, existingTxs, accounts, { enforceBaselineCutoff: true });
+    if (!guard.allow) {
+      pushAppNotification({
+        kind: 'SAFEGUARD_FLAG',
+        title: 'Magic Inbox Blocked Item',
+        detail: guard.blockReason || 'Blocked sample or pre-baseline item',
+        severity: 'warning'
+      });
+      notifyStatus(guard.blockReason || 'Blocked by Safeguard', 'warning');
+      return;
+    }
+    if (guard.warnings.length > 0) {
+      pushAppNotification({
+        kind: 'SAFEGUARD_FLAG',
+        title: `Magic Inbox Flagged: ${newTx.merchantOrRecipient || newTx.category}`,
+        detail: guard.warnings.join(' • '),
+        severity: 'warning'
+      });
+    }
+
+    await db.transactions.add(newTx);
       pushTransactionToGoogleSheet(newTx, 'ADD').catch(() => {});
       if (
         item.cardLast4 &&

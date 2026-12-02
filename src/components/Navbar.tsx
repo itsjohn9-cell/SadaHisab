@@ -27,6 +27,11 @@ import {
   loadAppNotifications,
   markAllNotificationsRead
 } from '../services/syncGuard';
+import {
+  IntegrityReport,
+  runInAppIntegrityCheck,
+  runIntegrityAutoRepair
+} from '../services/integrityMonitor';
 
 export type NavTabType =
   | 'dashboard'
@@ -82,6 +87,9 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const [themeMode, setThemeMode] = React.useState<AppThemeMode>(() => getAppTheme());
   const [notifOpen, setNotifOpen] = useState(false);
+  const [notifTab, setNotifTab] = useState<'ALERTS' | 'MONITOR'>('ALERTS');
+  const [integrityReport, setIntegrityReport] = useState<IntegrityReport | null>(null);
+  const [isCheckingIntegrity, setIsCheckingIntegrity] = useState(false);
   const [notifications, setNotifications] = useState<AppNotification[]>(() => loadAppNotifications());
   const [unreadCount, setUnreadCount] = useState<number>(() => getUnreadNotificationCount());
 
@@ -382,11 +390,11 @@ export const Navbar: React.FC<NavbarProps> = ({
             <div className="flex items-center gap-2">
               <Bell className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                Activity &amp; Safeguard Alerts
+                Safeguard Monitor &amp; Alerts
               </h3>
             </div>
             <div className="flex items-center gap-2">
-              {notifications.length > 0 && (
+              {notifTab === 'ALERTS' && notifications.length > 0 && (
                 <button
                   type="button"
                   onClick={() => clearAppNotifications()}
@@ -405,6 +413,104 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
           </div>
 
+          <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-950 p-1 rounded-xl text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setNotifTab('ALERTS')}
+              className={`flex-1 py-1.5 rounded-lg transition ${
+                notifTab === 'ALERTS'
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              Activity &amp; Alerts ({notifications.length})
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                setNotifTab('MONITOR');
+                setIsCheckingIntegrity(true);
+                try {
+                  setIntegrityReport(await runInAppIntegrityCheck());
+                } finally {
+                  setIsCheckingIntegrity(false);
+                }
+              }}
+              className={`flex-1 py-1.5 rounded-lg transition ${
+                notifTab === 'MONITOR'
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              Live Health Check
+            </button>
+          </div>
+
+          {notifTab === 'MONITOR' ? (
+            <div className="space-y-3 text-xs">
+              <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                <div>
+                  <div className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">
+                    System Integrity Score
+                  </div>
+                  <div className="text-lg font-extrabold font-mono text-slate-900 dark:text-white">
+                    {isCheckingIntegrity ? 'Checking...' : integrityReport ? `${integrityReport.scorePct}%` : '—'}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isCheckingIntegrity}
+                    onClick={async () => {
+                      setIsCheckingIntegrity(true);
+                      try {
+                        setIntegrityReport(await runInAppIntegrityCheck());
+                      } finally {
+                        setIsCheckingIntegrity(false);
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-semibold"
+                  >
+                    Re-Check
+                  </button>
+                  {integrityReport && integrityReport.checks.some(c => c.repairable) && (
+                    <button
+                      type="button"
+                      disabled={isCheckingIntegrity}
+                      onClick={async () => {
+                        setIsCheckingIntegrity(true);
+                        try {
+                          const res = await runIntegrityAutoRepair();
+                          setIntegrityReport(res.report);
+                        } finally {
+                          setIsCheckingIntegrity(false);
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
+                    >
+                      Auto-Repair
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="max-h-64 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                {integrityReport?.checks.map(chk => (
+                  <div key={chk.id} className="py-2 flex items-start gap-2.5">
+                    {chk.status === 'PASS' ? (
+                      <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
+                    ) : (
+                      <AlertTriangle className={`h-4 w-4 shrink-0 mt-0.5 ${chk.status === 'FAIL' ? 'text-rose-500' : 'text-amber-500'}`} />
+                    )}
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 dark:text-white">{chk.label}</div>
+                      <div className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">{chk.detail}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
           <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 text-xs">
             {notifications.length === 0 ? (
               <div className="py-8 text-center text-slate-500 dark:text-slate-400">
@@ -433,6 +539,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               ))
             )}
           </div>
+          )}
         </div>
       </div>
     )}

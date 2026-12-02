@@ -23,6 +23,7 @@ import {
   getHoldingCategory
 } from '../portfolioMath';
 import { validateTransactionSafeguard } from '../syncGuard';
+import { runInAppIntegrityCheck, runIntegrityAutoRepair } from '../integrityMonitor';
 
 describe('SadaHisab Financial Core', () => {
   beforeEach(async () => {
@@ -815,5 +816,34 @@ Product number
     expect(varianceAndPointsCheck.allow).toBe(true);
     expect(varianceAndPointsCheck.warnings.some(w => w.includes('POINTS'))).toBe(true);
     expect(varianceAndPointsCheck.warnings.some(w => w.includes('Slip 102 vs Paid 110'))).toBe(true);
+  });
+
+  it('detects sample contamination in runInAppIntegrityCheck and repairs it via runIntegrityAutoRepair', async () => {
+    await db.accounts.bulkAdd(DEFAULT_ACCOUNTS);
+    await db.fx_rates.bulkPut(DEFAULT_FX_RATES);
+    await db.khums_snapshots.bulkPut(HISTORICAL_KHUMS_SNAPSHOTS);
+    await db.transactions.add({
+      id: 'bad-sample-tx',
+      date: '2026-12-02',
+      type: 'EXPENSE',
+      amount: 4850,
+      currency: 'PKR',
+      convertedAmountPKR: 4850,
+      fxRateUsed: 1,
+      category: 'Grocery',
+      merchantOrRecipient: 'Imtiaz Super Market',
+      description: 'Invoice Ref: INV-882194',
+      sourceAccountId: 'al-habib-pkr',
+      status: 'CONFIRMED'
+    });
+
+    const initialReport = await runInAppIntegrityCheck();
+    const contam = initialReport.checks.find(c => c.id === 'contamination_scan');
+    expect(contam?.status).toBe('FAIL');
+
+    const repaired = await runIntegrityAutoRepair();
+    expect(repaired.fixedCount).toBeGreaterThanOrEqual(1);
+    const contamAfter = repaired.report.checks.find(c => c.id === 'contamination_scan');
+    expect(contamAfter?.status).toBe('PASS');
   });
 });

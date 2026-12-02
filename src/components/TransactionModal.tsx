@@ -23,6 +23,7 @@ import {
   applyKhumsPaymentToSnapshot,
   getDefaultKhumsPaymentYear
 } from '../services/khumsEngine';
+import { validateTransactionSafeguard, pushAppNotification } from '../services/syncGuard';
 import {
   DEFAULT_CATEGORY_SETTINGS,
   CategorySettings,
@@ -69,6 +70,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [description, setDescription] = useState<string>('');
   const [itemizedList, setItemizedList] = useState<string>('');
   const [receiptAmountStr, setReceiptAmountStr] = useState<string>('');
+  const [safeguardWarnings, setSafeguardWarnings] = useState<string[]>([]);
+  const [safeguardConfirmed, setSafeguardConfirmed] = useState<boolean>(false);
   const [attachments, setAttachments] = useState<TransactionAttachment[]>([]);
   const [isUploadingFile, setIsUploadingFile] = useState<boolean>(false);
   const [convertedPKR, setConvertedPKR] = useState<number>(0);
@@ -461,6 +464,27 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       khumsCycleYear: isKhumsPayment ? khumsCycleYear : undefined,
       createdAt: editingTransaction?.createdAt || new Date().toISOString()
     };
+
+    const existingTxs = await db.transactions.toArray();
+    const guard = validateTransactionSafeguard(newTx, existingTxs, accounts, {
+      enforceBaselineCutoff: true
+    });
+    const combinedWarnings = [
+      ...(guard.blockReason ? [guard.blockReason] : []),
+      ...guard.warnings
+    ];
+    if (combinedWarnings.length > 0 && !safeguardConfirmed) {
+      setSafeguardWarnings(combinedWarnings);
+      return;
+    }
+    if (combinedWarnings.length > 0) {
+      pushAppNotification({
+        kind: 'SAFEGUARD_FLAG',
+        title: `Manual Entry Flagged: ${newTx.merchantOrRecipient || newTx.category}`,
+        detail: combinedWarnings.join(' • '),
+        severity: 'warning'
+      });
+    }
 
     if (isSplitMode && !editingTransaction && (type === 'EXPENSE' || type === 'CREDIT_CARD_SWIPE' || type === 'INCOME')) {
       const validRows = splitRows.filter(r => Number(r.amount) > 0);
@@ -1286,6 +1310,26 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               </p>
             )}
           </div>
+
+          {safeguardWarnings.length > 0 && (
+            <div className="p-3 rounded-xl bg-amber-950/60 border border-amber-600/60 text-xs text-amber-200 space-y-2">
+              <div className="font-bold text-amber-300">Safeguard Check Flagged:</div>
+              <ul className="list-disc pl-4 space-y-0.5 text-[11px]">
+                {safeguardWarnings.map((w, i) => (
+                  <li key={i}>{w}</li>
+                ))}
+              </ul>
+              <label className="flex items-center gap-2 text-[11px] font-semibold text-white cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={safeguardConfirmed}
+                  onChange={e => setSafeguardConfirmed(e.target.checked)}
+                  className="rounded accent-amber-500"
+                />
+                <span>I verified this entry — allow save</span>
+              </label>
+            </div>
+          )}
 
           <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-800">
             {editingTransaction ? (
