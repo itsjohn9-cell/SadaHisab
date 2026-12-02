@@ -69,6 +69,21 @@ export function formatDatePretty(isoDate: string): string {
   }
 }
 
+export function getLocalISODate(now = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getLocalYearMonth(now = new Date()): string {
+  return getLocalISODate(now).slice(0, 7);
+}
+
+export function getLocalTimeHHMM(now = new Date()): string {
+  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+}
+
 /**
  * Returns a deterministic sortable string `YYYY-MM-DDTHH:mm:ss` based on the
  * transaction's actual date and transactionTime (never `createdAt`, which is when logged).

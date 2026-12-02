@@ -419,6 +419,7 @@ export interface ParsedSMSResult {
   isOTPBlocked: boolean;
   blockedReason?: string;
   date: string;
+  transactionTime?: string;
   amount: number;
   currency: Currency;
   direction: TransactionType;

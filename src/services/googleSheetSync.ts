@@ -1078,6 +1078,7 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
   let headerRowIdx = -1;
   const colMap = {
     date: -1,
+    time: -1,
     type: -1,
     billingMonth: -1,
     category: -1,
@@ -1085,6 +1086,7 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
     subBeneficiary: -1,
     merchant: -1,
     amount: -1,
+    receiptAmount: -1,
     currency: -1,
     pkrAmount: -1,
     account: -1,
@@ -1108,6 +1110,7 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
     if (dateIdx !== -1 && (amtIdx !== -1 || catIdx !== -1)) {
       headerRowIdx = r;
       colMap.date = dateIdx;
+      colMap.time = row.findIndex(c => c === 'time' || c === 'tx time' || c === 'transaction time');
       colMap.type = row.findIndex(c => c === 'type');
       colMap.billingMonth = row.findIndex(c => c === 'billing month' || c === 'month');
       colMap.category = catIdx;
@@ -1115,6 +1118,7 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
       colMap.subBeneficiary = row.findIndex(c => c.includes('beneficiary') || c.includes('student'));
       colMap.merchant = row.findIndex(c => c === 'paid to / source' || c.includes('spent at') || c.includes('merchant') || c === 'desc.' || c.includes('description'));
       colMap.amount = amtIdx !== -1 ? amtIdx : 6;
+      colMap.receiptAmount = row.findIndex(c => c === 'slip amount' || c === 'receipt amount' || c === 'slip');
       colMap.currency = row.findIndex(c => c === 'currency');
       colMap.pkrAmount = row.findIndex(c => c.includes('pkr') || c.includes('conv'));
       const srcIdx = row.findIndex(c => c === 'source account');
@@ -1219,6 +1223,18 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
       : NaN;
     const destinationAmount = !isNaN(rawDestAmt) && rawDestAmt > 0 ? rawDestAmt : undefined;
     const khumsFlag = colMap.khums !== -1 && String(row[colMap.khums] || '').trim().toLowerCase() === 'yes';
+    const rawTimeStr = colMap.time !== -1 && row[colMap.time] !== undefined ? String(row[colMap.time]).trim() : '';
+    const txTimeMatch = rawTimeStr.match(/^(\d{1,2}):(\d{2})/);
+    const transactionTime = txTimeMatch
+      ? `${txTimeMatch[1].padStart(2, '0')}:${txTimeMatch[2]}`
+      : undefined;
+    const rawSlipAmt =
+      colMap.receiptAmount !== -1 && row[colMap.receiptAmount] !== '' && row[colMap.receiptAmount] !== undefined
+        ? parseFloat(String(row[colMap.receiptAmount]).replace(/[^0-9.-]/g, ''))
+        : NaN;
+    const receiptAmount = !isNaN(rawSlipAmt) && rawSlipAmt > 0 ? Math.round(rawSlipAmt * 100) / 100 : undefined;
+    const tipOrExtraAmount =
+      receiptAmount !== undefined ? Math.round((amount - receiptAmount) * 100) / 100 : undefined;
     const rowTxId = colMap.txId !== -1 && row[colMap.txId] ? String(row[colMap.txId]).trim() : '';
     const rawStatus = colMap.status !== -1 && row[colMap.status] !== undefined ? String(row[colMap.status]).trim().toLowerCase() : '';
     const isMarkedDeleted =
@@ -1262,12 +1278,15 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
         (existing.billingMonth || '') !== billingMonth ||
         (existing.description || '') !== notes ||
         Boolean(existing.isKhumsPayment) !== khumsFlag ||
+        (transactionTime !== undefined && (existing.transactionTime || '') !== transactionTime) ||
+        (receiptAmount !== undefined && Math.abs((existing.receiptAmount ?? 0) - receiptAmount) > 0.005) ||
         (destinationAmount !== undefined && Math.abs((existing.destinationAmount ?? existing.amount) - destinationAmount) > 0.005);
 
       if (hasDiff) {
         const converted = await convertToPKR(amount, currency);
         await db.transactions.update(existing.id, {
           date,
+          transactionTime: transactionTime ?? existing.transactionTime,
           type: txType,
           amount,
           currency,
@@ -1283,6 +1302,8 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
           sourceAccountId: txType === 'INCOME' ? undefined : accountId,
           destinationAccountId: txType === 'INCOME' ? accountId : destAccountId,
           destinationAmount,
+          receiptAmount: receiptAmount ?? existing.receiptAmount,
+          tipOrExtraAmount: tipOrExtraAmount ?? existing.tipOrExtraAmount,
           isKhumsPayment: khumsFlag || undefined
         });
         updatedCount++;
@@ -1310,6 +1331,7 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
     const tx: Transaction = {
       id: rowTxId || `gsheet-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 6)}`,
       date,
+      transactionTime,
       billingMonth,
       type: txType,
       amount,
@@ -1327,6 +1349,8 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
       paymentChannel,
       beneficiaryPhone: phone,
       description: notes || `Synced from Google Sheet (${merchant})`,
+      receiptAmount,
+      tipOrExtraAmount,
       isKhumsPayment: khumsFlag || undefined,
       status: 'CONFIRMED'
     };
@@ -1543,7 +1567,9 @@ export const ORGANIZED_SHEET_HEADERS = [
   'Billing Month',
   'Khums',
   'Notes',
-  'Tx ID'
+  'Tx ID',
+  'Time',
+  'Slip Amount'
 ];
 
 export function buildSheetRowForTransaction(
@@ -1569,7 +1595,9 @@ export function buildSheetRowForTransaction(
     tx.billingMonth || (tx.date ? tx.date.slice(0, 7) : ''),
     tx.isKhumsPayment || (tx.category || '').toLowerCase() === 'khums' ? 'Yes' : 'No',
     tx.description || tx.itemizedList || '',
-    tx.id
+    tx.id,
+    tx.transactionTime || '',
+    tx.receiptAmount !== undefined ? Number(tx.receiptAmount) : ''
   ];
 }
 

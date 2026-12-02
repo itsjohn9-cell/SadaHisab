@@ -980,8 +980,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               .sort(compareTransactionsDateTimeDesc)
               .slice(0, 6)
               .map(tx => {
-                const todayStr = new Date().toISOString().split('T')[0];
-                const yest = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+                const todayStr = getLocalISODate();
+                const yest = getLocalISODate(new Date(Date.now() - 86400000));
                 const dayLabel = tx.date === todayStr ? 'Today' : tx.date === yest ? 'Yesterday' : tx.date;
                 const isIn = tx.type === 'INCOME';
                 const isTransfer = tx.type === 'TRANSFER' || tx.type === 'CREDIT_CARD_PAYMENT';

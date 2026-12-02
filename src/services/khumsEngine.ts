@@ -2,6 +2,7 @@ import { db, recalculateAllAccountBalances } from '../db/db';
 import { Currency, KhumsSnapshot, Transaction } from '../types';
 import { convertBetweenCurrencies, convertToPKR, getFXRateFor } from './fxService';
 import { pushTransactionToGoogleSheet } from './googleSheetSync';
+import { getLocalTimeHHMM } from '../utils/formatters';
 
 export function getLocalISODate(now = new Date()): string {
   const y = now.getFullYear();
@@ -350,7 +351,7 @@ export async function recordKhumsPayment(params: {
     convertBetweenCurrencies(amount, inputCurrency, account.currency)
   ]);
 
-  const txDate = date || new Date().toISOString().split('T')[0];
+  const txDate = date || getLocalISODate();
   const existingTxs = await db.transactions.toArray();
   const isDuplicate = existingTxs.some(
     t =>
@@ -368,6 +369,7 @@ export async function recordKhumsPayment(params: {
   const tx: Transaction = {
     id: `khums-pay-${Date.now()}`,
     date: txDate,
+    transactionTime: getLocalTimeHHMM(),
     billingMonth: String(year),
     type: 'EXPENSE',
     amount: accountAmount,

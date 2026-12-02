@@ -11,7 +11,9 @@ import {
   formatDatePretty,
   formatCurrencyMasked,
   compareTransactionsDateTimeDesc,
-  compareTransactionsDateTimeAsc
+  compareTransactionsDateTimeAsc,
+  getLocalISODate,
+  getLocalYearMonth
 } from '../utils/formatters';
 import {
   Search,
@@ -397,10 +399,10 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Header and Quick Actions */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm dark:shadow-none">
         <div>
-          <h3 className="text-xl font-bold text-white tracking-tight">All Transactions &amp; Invoices</h3>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <h3 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">All Transactions &amp; Invoices</h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Search, filter, edit, attach invoices or grocery lists, and export to CSV or Excel.
           </p>
         </div>
@@ -447,7 +449,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-3">
+      <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3 shadow-sm dark:shadow-none">
         {/* Top Filter Tabs */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
           <div className="flex flex-wrap items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-medium">
@@ -660,7 +662,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             <button
               type="button"
               onClick={() => {
-                const ym = new Date().toISOString().slice(0, 7);
+                const ym = getLocalYearMonth();
                 setDateFrom(`${ym}-01`);
                 setDateTo(`${ym}-31`);
               }}

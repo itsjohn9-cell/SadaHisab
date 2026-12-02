@@ -39,18 +39,34 @@ import {
 import { runAutoBackupIfDue } from './services/excelHealer';
 import { parseSsoHashOnBoot, getActivePassportSession } from './services/sada-bridge';
 import { DashboardView } from './components/DashboardView';
-import { QuickActionHubModal, PlusMenuMode } from './components/QuickActionHubModal';
-import { TransactionModal } from './components/TransactionModal';
-import { QuickPasteModal } from './components/QuickPasteModal';
+import type { PlusMenuMode } from './components/QuickActionHubModal';
 import { AppLockScreen } from './components/AppLockScreen';
-import { OnboardingWizardModal } from './components/OnboardingWizardModal';
 import { SmartCaptureModal } from './components/SmartCaptureModal';
 import { PrivacyRevealModal } from './components/PrivacyRevealModal';
 import { SecuritySettingsModal } from './components/SecuritySettingsModal';
 import { BackupReminderBanner } from './components/BackupReminderBanner';
-import { BillScannerModal } from './components/BillScannerModal';
-import { VoiceLoggerModal } from './components/VoiceLoggerModal';
-import { GoogleSheetSyncModal } from './components/GoogleSheetSyncModal';
+
+const QuickActionHubModal = React.lazy(() =>
+  import('./components/QuickActionHubModal').then(m => ({ default: m.QuickActionHubModal }))
+);
+const TransactionModal = React.lazy(() =>
+  import('./components/TransactionModal').then(m => ({ default: m.TransactionModal }))
+);
+const QuickPasteModal = React.lazy(() =>
+  import('./components/QuickPasteModal').then(m => ({ default: m.QuickPasteModal }))
+);
+const OnboardingWizardModal = React.lazy(() =>
+  import('./components/OnboardingWizardModal').then(m => ({ default: m.OnboardingWizardModal }))
+);
+const BillScannerModal = React.lazy(() =>
+  import('./components/BillScannerModal').then(m => ({ default: m.BillScannerModal }))
+);
+const VoiceLoggerModal = React.lazy(() =>
+  import('./components/VoiceLoggerModal').then(m => ({ default: m.VoiceLoggerModal }))
+);
+const GoogleSheetSyncModal = React.lazy(() =>
+  import('./components/GoogleSheetSyncModal').then(m => ({ default: m.GoogleSheetSyncModal }))
+);
 
 const BillsAndLedgerView = React.lazy(() =>
   import('./components/BillsAndLedgerView').then(m => ({ default: m.BillsAndLedgerView }))
@@ -706,6 +722,7 @@ export const App: React.FC = () => {
         <p>Sada Hisab &bull; Local-First Accounts, Bills &amp; Khums</p>
       </footer>
 
+      <React.Suspense fallback={null}>
       <QuickActionHubModal
         isOpen={isPlusHubOpen}
         initialMode={plusHubMode}
@@ -795,6 +812,7 @@ export const App: React.FC = () => {
         onRefreshData={refreshAllData}
         showToast={showToast}
       />
+      </React.Suspense>
     </div>
   );
 };

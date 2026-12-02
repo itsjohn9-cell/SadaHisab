@@ -3,7 +3,7 @@ import { ArrowLeftRight, CreditCard, X, ArrowRight, CheckCircle2 } from 'lucide-
 import { Account, FXRate, Transaction } from '../types';
 import { db, recalculateAllAccountBalances } from '../db/db';
 import { convertCurrencySync } from '../services/fxService';
-import { formatCurrencyMasked } from '../utils/formatters';
+import { formatCurrencyMasked, getLocalISODate, getLocalTimeHHMM } from '../utils/formatters';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 
 interface TransferModalProps {
@@ -34,7 +34,8 @@ export const TransferModal: React.FC<TransferModalProps> = ({
   const [toId, setToId] = useState<string>(initialToAccountId || '');
   const [amount, setAmount] = useState<string>('');
   const [destAmountOverride, setDestAmountOverride] = useState<string>('');
-  const [date, setDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState<string>(() => getLocalISODate());
+  const [transactionTime, setTransactionTime] = useState<string>(() => getLocalTimeHHMM());
   const [note, setNote] = useState<string>('');
   const [isSaving, setIsSaving] = useState(false);
 
@@ -108,6 +109,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
       const tx: Transaction = {
         id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         date,
+        transactionTime: transactionTime || undefined,
         type: mode === 'LOAN_REPAYMENT' ? 'TRANSFER' : mode,
         amount: numAmount,
         currency: fromAcc.currency,

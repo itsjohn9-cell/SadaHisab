@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { db } from '../db/db';
 import { KematiTrackerCard } from './KematiTrackerCard';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
-import { LoanRecord, Account, Currency, Transaction } from '../types';
+import { LoanRecord, Account, Currency, Transaction, FXRate } from '../types';
+import { TransferModal } from './TransferModal';
 import {
   HandCoins,
   ShieldCheck,
@@ -43,6 +44,8 @@ export const LoansLedgerView: React.FC = () => {
   const [loans, setLoans] = useState<LoanRecord[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [fxRates, setFxRates] = useState<FXRate[]>([]);
+  const [repayLoanAccId, setRepayLoanAccId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'RECEIVABLES' | 'LIABILITIES' | 'CONSUMABLES' | 'SETTINGS'>('RECEIVABLES');
 
   // Khums Cutoff Date Configuration
@@ -127,14 +130,16 @@ export const LoansLedgerView: React.FC = () => {
   const [repaymentNotes, setRepaymentNotes] = useState<string>('');
 
   const loadData = async () => {
-    const [allLoans, allAccounts, allTxs] = await Promise.all([
+    const [allLoans, allAccounts, allTxs, allFx] = await Promise.all([
       db.loans.toArray(),
       db.accounts.toArray(),
       db.transactions.toArray(),
+      db.fx_rates.toArray(),
     ]);
     setLoans(allLoans);
     setAccounts(allAccounts);
     setTransactions(allTxs);
+    setFxRates(allFx);
     if (allAccounts.length > 0 && !repaymentAccountId) {
       setRepaymentAccountId(allAccounts[0].id);
     }
@@ -522,6 +527,16 @@ export const LoansLedgerView: React.FC = () => {
                           <div className="font-bold text-indigo-700">{pendingAmt.toLocaleString()} {acc.currency}</div>
                         </div>
                       </div>
+                      {!isSettled && (
+                        <button
+                          type="button"
+                          onClick={() => setRepayLoanAccId(acc.id)}
+                          className="w-full mt-1 py-1.5 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-[11px] transition flex items-center justify-center gap-1"
+                        >
+                          <ArrowDownLeft className="h-3.5 w-3.5" />
+                          <span>Record Repayment</span>
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1198,6 +1213,20 @@ export const LoansLedgerView: React.FC = () => {
       )}
       {/* Kemati / Committee Locked Savings Tracker */}
       <KematiTrackerCard />
+
+      <TransferModal
+        isOpen={Boolean(repayLoanAccId)}
+        onClose={() => setRepayLoanAccId(null)}
+        accounts={accounts}
+        fxRates={fxRates}
+        isPrivacyMasked={false}
+        initialMode="LOAN_REPAYMENT"
+        initialFromAccountId={repayLoanAccId || undefined}
+        onCompleted={() => {
+          setRepayLoanAccId(null);
+          loadData();
+        }}
+      />
     </div>
   );
 };

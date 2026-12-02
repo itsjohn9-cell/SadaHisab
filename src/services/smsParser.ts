@@ -1,6 +1,7 @@
 import { db, incrementBlockedOTPCounter } from '../db/db';
 import { Account, Currency, TransactionType, ParsedSMSResult, MerchantRule } from '../types';
 import { extractPakistaniPhone, extractPaymentChannel } from './excelHealer';
+import { getLocalISODate } from '../utils/formatters';
 
 // Strict OTP & credential patterns (always blocked)
 const STRICT_OTP_REGEX =
@@ -33,7 +34,7 @@ const MONTH_MAP: Record<string, string> = {
 
 // Parse UAE/PK SMS dates reliably (prefers DD/MM/YYYY and DD-MMM-YY over US MM/DD)
 export function parseSMSDate(text: string): string {
-  const fallback = new Date().toISOString().split('T')[0];
+  const fallback = getLocalISODate();
 
   const isoMatch = text.match(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/);
   if (isoMatch) {
@@ -74,6 +75,24 @@ export function parseSMSDate(text: string): string {
   }
 
   return fallback;
+}
+
+// Parse 12h/24h time from UAE/PK bank SMS (e.g. "14:32", "02:15:10 PM", "9:05 AM")
+export function parseSMSTime(text: string): string | undefined {
+  const m = text.match(/\b(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?\b/i);
+  if (!m) return undefined;
+  let hh = parseInt(m[1], 10);
+  const mm = parseInt(m[2], 10);
+  const ampm = m[3]?.toUpperCase();
+  if (Number.isNaN(hh) || Number.isNaN(mm) || mm > 59) return undefined;
+  if (ampm) {
+    if (hh < 1 || hh > 12) return undefined;
+    if (ampm === 'PM' && hh < 12) hh += 12;
+    if (ampm === 'AM' && hh === 12) hh = 0;
+  } else if (hh > 23) {
+    return undefined;
+  }
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 }
 
 function mapCurrencyToken(tokenLower: string): Currency {
@@ -182,7 +201,7 @@ export async function parseSMSMessage(
       rawText: '[SCRUBBED BY OTP FIREWALL]',
       isOTPBlocked: true,
       blockedReason: 'OTP / Security verification code intercepted. Wiped from memory to prevent leakage.',
-      date: new Date().toISOString().split('T')[0],
+      date: getLocalISODate(),
       amount: 0,
       currency: 'PKR',
       direction: 'EXPENSE',
@@ -584,6 +603,7 @@ export async function parseSMSMessage(
     date: txDate,
     amount,
     currency,
+    transactionTime: parseSMSTime(trimmed),
     direction,
     inferredAccountId,
     cardLast4,
