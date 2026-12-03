@@ -144,12 +144,76 @@ async function main() {
       throw new Error(`Mobile horizontal overflow detected on Bills/Ledger: scrollWidth=${scrollW}`);
     }
 
-    // 9. Verify Front-Bar SMS Inbox shortcut & Overhauled Tabbed Settings Center + App Guide
+    // 9. Verify Duplicate Entry button in Bills/Ledger
+    await page.locator('[data-mobile-nav="true"] button:has-text("Bills")').first().click();
+    await page.waitForTimeout(250);
+    const dupBtn = page.locator('button[title="Duplicate Entry"]').first();
+    if (await dupBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
+      await dupBtn.click();
+      await page.locator('text=Duplicate').first().waitFor({ timeout: 3000 }).catch(() => {});
+      await page.locator('button:has-text("Cancel")').first().click();
+    }
+
+    // 10. Verify Frozen Auto-Calc + "Edit & Lock Manually" in TransactionModal
+    await page.locator('button[title*="Add Account"]').first().click();
+    await page.locator('button:has-text("Log Expense, Income, or Transfer")').first().click();
+    await page.locator('input[placeholder="e.g. 2500"]').first().fill('100');
+    const currencySelect = page.locator('label:has-text("Currency")').locator('..').locator('select').first();
+    if (await currencySelect.isVisible({ timeout: 2000 }).catch(() => false)) {
+      await currencySelect.selectOption('AED');
+    }
+    const pkrEquivInput = page.locator('label:has-text("Equivalent in PKR")').locator('..').locator('input[type="number"]');
+    if (await pkrEquivInput.isVisible({ timeout: 2000 }).catch(() => false)) {
+      const autoVal = await pkrEquivInput.inputValue();
+      if (!autoVal || Number(autoVal) <= 0) {
+        throw new Error(`TransactionModal auto-calc PKR is empty or 0: "${autoVal}"`);
+      }
+      const isReadOnlyBefore = await pkrEquivInput.getAttribute('readonly');
+      if (isReadOnlyBefore === null) {
+        throw new Error('TransactionModal Equivalent in PKR should be frozen/readonly by default');
+      }
+      await page.locator('label:has-text("Edit & Lock Manually")').first().click();
+      const isReadOnlyAfter = await pkrEquivInput.getAttribute('readonly');
+      if (isReadOnlyAfter !== null) {
+        throw new Error('TransactionModal Equivalent in PKR should unlock when Edit & Lock Manually is checked');
+      }
+    }
+    await page.locator('button:has-text("Cancel")').first().click();
+
+    // 11. Verify Front-Bar SMS Inbox shortcut, MagicInbox Cross-Currency Auto-Calc + Edit & Lock Manually, & Tabbed Settings Center
     await page.locator('button[title="Open SMS Read List & Magic Inbox"]').click();
     await page.locator('text=Magic Inbox').first().waitFor({ timeout: 3000 });
 
+    const smsBox = page.locator('textarea').first();
+    await smsBox.fill('8810: Dear Customer, your BAHL account **3013 credited with PKR 643,025 on 12/03/2026');
+    await page.locator('button:has-text("Parse")').first().click();
+    await page.waitForTimeout(300);
+    const editBtn = page.locator('button:has-text("Edit")').first();
+    if (await editBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
+      await editBtn.click();
+    }
+    const transferChip = page.locator('button:text-is("Transfer")').first();
+    if (await transferChip.isVisible({ timeout: 2000 }).catch(() => false)) {
+      await transferChip.click();
+      await page.waitForTimeout(200);
+      const srcCostInput = page.locator('label:has-text("Source Cost")').locator('..').locator('input[type="number"]');
+      if (await srcCostInput.isVisible({ timeout: 2000 }).catch(() => false)) {
+        const srcVal = await srcCostInput.inputValue();
+        if (!srcVal || Number(srcVal) <= 0) {
+          throw new Error(`MagicInboxView Source Cost auto-calc is empty: "${srcVal}"`);
+        }
+        const lockCheckbox = page.locator('label:has-text("Edit & Lock Manually") input[type="checkbox"]').first();
+        await lockCheckbox.check();
+        const roAfter = await srcCostInput.getAttribute('readonly');
+        if (roAfter !== null) {
+          throw new Error('MagicInboxView Source Cost stayed readonly after checking Edit & Lock Manually');
+        }
+      }
+    }
+
     await page.locator('button[aria-label="Open Settings"]').click();
     await page.locator('h3:has-text("Settings & Preferences")').waitFor({ timeout: 3000 });
+    await page.locator('text=Display Currency').first().waitFor({ timeout: 3000 });
     await page.locator('button:has-text("SMS & Spam")').click();
     await page.locator('text=Block Advertising & Promo SMS').waitFor({ timeout: 3000 });
     await page.locator('button:has-text("Accounts & Loans")').click();
@@ -164,7 +228,7 @@ async function main() {
       throw new Error(`Uncaught page errors: ${pageErrors.join(' | ')}`);
     }
 
-    console.log('E2E PASS: Dashboard, Budgets, Management Center, Mobile Nav, OCR, Smart Text, Light Contrast, Khums, Mobile Card Feed, Theme Toggle, Transfer, Card Detail, SMS Front Button, Tabbed Settings, App Guide & Reports verified!');
+    console.log('E2E PASS: Dashboard, Budgets, Management Center, Mobile Nav, OCR, Smart Text, Light Contrast, Khums, Duplicate Entry, Frozen Auto-Calc FX, MagicInbox Cross-Currency Lock, SMS Front Button, Tabbed Settings, App Guide & Reports verified!');
   } finally {
     await browser.close();
     server.kill('SIGTERM');

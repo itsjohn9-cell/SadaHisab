@@ -1365,4 +1365,169 @@ Product number
     // Unlocked entry dynamically updates to current live GBP->PKR rate (100 * 380 = 38,000 PKR)
     expect(getEffectiveTransactionPKR(unlockedTx, updatedRates)).toBe(38000);
   });
+
+  it('computes effective display currency values across PKR, AED, and USD for locked, unlocked, and PKR-native entries', async () => {
+    const { getEffectiveTransactionPKR, getEffectiveTransactionInDisplayCurrency } = await import('../fxService');
+    const customRates = DEFAULT_FX_RATES.map(r =>
+      r.currency === 'USD'
+        ? { ...r, liveRate: 280, effectiveRate: 280, snapshotRate: 280 }
+        : r.currency === 'AED'
+        ? { ...r, liveRate: 76, effectiveRate: 76, snapshotRate: 76 }
+        : r
+    );
+
+    // PKR-native entry: PKR stays exact, AED/USD convert live
+    const pkrTx = { amount: 7600, currency: 'PKR' as const, convertedAmountPKR: 7600, fxLocked: false };
+    expect(getEffectiveTransactionPKR(pkrTx, customRates)).toBe(7600);
+    expect(getEffectiveTransactionInDisplayCurrency(pkrTx, 'AED', customRates)).toBe(100);
+
+    // Manually locked USD entry (100 USD locked at 27500 PKR instead of live 28000): PKR stays 27500, AED uses 27500 / 76
+    const lockedUsdTx = { amount: 100, currency: 'USD' as const, convertedAmountPKR: 27500, fxLocked: true };
+    expect(getEffectiveTransactionPKR(lockedUsdTx, customRates)).toBe(27500);
+    expect(getEffectiveTransactionInDisplayCurrency(lockedUsdTx, 'USD', customRates)).toBe(100);
+    expect(getEffectiveTransactionInDisplayCurrency(lockedUsdTx, 'AED', customRates)).toBeCloseTo(27500 / 76, 2);
+
+    // Unlocked USD entry dynamically uses live rate 280 -> 28000 PKR
+    const unlockedUsdTx = { amount: 100, currency: 'USD' as const, convertedAmountPKR: 27500, fxLocked: false };
+    expect(getEffectiveTransactionPKR(unlockedUsdTx, customRates)).toBe(28000);
+  });
+
+  it('respects SMS Inbox preferences (blockPromoSpam, mergeDuplicates) and clears learned dismissed patterns', async () => {
+    const store = new Map<string, string>();
+    const prevLS = (globalThis as any).localStorage;
+    (globalThis as any).localStorage = {
+      getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+      setItem: (k: string, v: string) => store.set(k, String(v)),
+      removeItem: (k: string) => store.delete(k),
+      clear: () => store.clear()
+    };
+    try {
+      const {
+        getSMSInboxPreferences,
+        saveSMSInboxPreferences,
+        stageParsedResults,
+        removeStagedInboxItem,
+        getDismissedPatternCount,
+        clearDismissedPatterns,
+        clearStagedInbox
+      } = await import('../magicQueue');
+
+      clearStagedInbox();
+      expect(getSMSInboxPreferences()).toEqual({ blockPromoSpam: true, mergeDuplicates: true });
+
+      // Disabling mergeDuplicates keeps duplicate alerts as separate staged entries
+      saveSMSInboxPreferences({ blockPromoSpam: false, mergeDuplicates: false });
+      const first = await parseSMSMessage('Your Card was debited for AED 150.00 on 2026-12-03', []);
+      const second = await parseSMSMessage('ADCB Purchase on Card *4412 for AED 150.00 at Carrefour on 2026-12-03 10:15', []);
+      const staged = stageParsedResults([first, second], 'AUTO_NOTIFICATION');
+      expect(staged.allStaged.length).toBe(2);
+
+      // Dismissing same pattern twice increments dismissed pattern count; clearing resets it
+      clearStagedInbox();
+      saveSMSInboxPreferences({ blockPromoSpam: true, mergeDuplicates: true });
+      const p1 = await parseSMSMessage('Alert: Promo voucher AED 15.00 credited to loyalty portal', []);
+      const r1 = stageParsedResults([p1], 'AUTO_NOTIFICATION');
+      if (r1.allStaged[0]) removeStagedInboxItem(r1.allStaged[0].id);
+      const p2 = await parseSMSMessage('Alert: Promo voucher AED 25.00 credited to loyalty portal', []);
+      const r2 = stageParsedResults([p2], 'AUTO_NOTIFICATION');
+      if (r2.allStaged[0]) removeStagedInboxItem(r2.allStaged[0].id);
+
+      expect(getDismissedPatternCount()).toBeGreaterThanOrEqual(1);
+      clearDismissedPatterns();
+      expect(getDismissedPatternCount()).toBe(0);
+
+      const p3 = await parseSMSMessage('Alert: Promo voucher AED 35.00 credited to loyalty portal', []);
+      const r3 = stageParsedResults([p3], 'AUTO_NOTIFICATION');
+      expect(r3.added.length).toBe(1);
+      clearStagedInbox();
+    } finally {
+      (globalThis as any).localStorage = prevLS;
+    }
+  });
+
+  it('creates new DIGITAL_WALLET / CREDIT_CARD accounts and formats [CC] & A-Z sorting consistently', async () => {
+    const { formatAccountDisplayName, sortAccountsAlphabetically } = await import('../accountDisplay');
+
+    const wallet = await createNewAccount({
+      name: 'Etisalat Money Test',
+      type: 'DIGITAL_WALLET',
+      currency: 'AED',
+      initialBalance: 500,
+      country: 'AE'
+    });
+    const cc = await createNewAccount({
+      name: 'ADCB Lulu',
+      type: 'CREDIT_CARD',
+      currency: 'AED',
+      initialBalance: 0,
+      country: 'AE',
+      cardLast4: '9988'
+    });
+    const bank = await createNewAccount({
+      name: 'ADCB Current Account',
+      type: 'BANK',
+      currency: 'AED',
+      initialBalance: 1000,
+      country: 'AE'
+    });
+
+    const sorted = sortAccountsAlphabetically([wallet, cc, bank]);
+    expect(sorted.map(a => a.name)).toEqual([
+      'ADCB Current Account',
+      'ADCB Lulu',
+      'Etisalat Money Test'
+    ]);
+    expect(formatAccountDisplayName(cc)).toBe('ADCB Lulu [CC]');
+    expect(formatAccountDisplayName(wallet)).toBe('Etisalat Money Test');
+  });
+
+  it('handles cross-currency Transfer with manual Source Cost & Destination Credit without overwriting custom FX', async () => {
+    await db.accounts.bulkAdd([
+      {
+        id: 'adcb-src',
+        name: 'ADCB',
+        type: 'BANK',
+        currency: 'AED',
+        initialBalance: 20000,
+        currentBalance: 20000,
+        isCustodial: false,
+        isKhumsExempt: false,
+        country: 'AE'
+      },
+      {
+        id: 'ezzat-loan-dst',
+        name: 'Ezzat Loan',
+        type: 'LOAN_RECEIVABLE',
+        currency: 'PKR',
+        initialBalance: 0,
+        currentBalance: 0,
+        isCustodial: false,
+        isKhumsExempt: false,
+        country: 'PK'
+      }
+    ]);
+
+    await db.transactions.add({
+      id: 'tx-manual-cross-transfer',
+      date: '2026-12-03',
+      type: 'TRANSFER',
+      amount: 8545.18,
+      currency: 'AED',
+      convertedAmountPKR: 643025,
+      fxRateUsed: 643025 / 8545.18,
+      fxLocked: true,
+      category: 'Transfer',
+      sourceAccountId: 'adcb-src',
+      destinationAccountId: 'ezzat-loan-dst',
+      destinationAmount: 643025,
+      status: 'CONFIRMED'
+    });
+
+    await recalculateAllAccountBalances();
+
+    const src = await db.accounts.get('adcb-src');
+    const dst = await db.accounts.get('ezzat-loan-dst');
+    expect(src?.currentBalance).toBeCloseTo(20000 - 8545.18, 2);
+    expect(dst?.currentBalance).toBe(643025);
+  });
 });
