@@ -216,6 +216,7 @@ async function main() {
     await page.locator('text=Display Currency').first().waitFor({ timeout: 3000 });
     await page.locator('button:has-text("SMS & Spam")').click();
     await page.locator('text=Block Advertising & Promo SMS').waitFor({ timeout: 3000 });
+    await page.locator('text=Smart Dismiss Feedback (Ad / Duplicate / Other)').waitFor({ timeout: 3000 });
     await page.locator('button:has-text("Accounts & Loans")').click();
     await page.locator('text=Etisalat Wallet').waitFor({ timeout: 3000 });
     await page.locator('button:has-text("Guide & Backup")').click();

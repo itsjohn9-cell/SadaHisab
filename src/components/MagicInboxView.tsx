@@ -6,13 +6,15 @@ import { formatAccountDisplayName, sortAccountsAlphabetically } from '../service
 import { validateTransactionSafeguard, pushAppNotification } from '../services/syncGuard';
 import {
   StagedInboxItem,
+  DismissReason,
   STAGED_QUEUE_EVENT,
   loadStagedInbox,
   stageParsedResults,
   updateStagedInboxItem,
   removeStagedInboxItem,
   clearStagedInbox,
-  drainNativeNotificationsToQueue
+  drainNativeNotificationsToQueue,
+  getSMSInboxPreferences
 } from '../services/magicQueue';
 import {
   ParsedSMSResult,
@@ -108,6 +110,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
   const [statusBanner, setStatusBanner] = useState<{ type: 'success' | 'warning'; text: string } | null>(null);
   const [coordinatorGroups, setCoordinatorGroups] = useState<CoordinatorGroup[]>([]);
   const [fxRates, setFxRates] = useState<FXRate[]>(DEFAULT_FX_RATES);
+  const [dismissPromptId, setDismissPromptId] = useState<string | null>(null);
   const stagedSectionRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -695,9 +698,22 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
     onRefreshData();
   };
 
-  const handleDiscardItem = (id: string) => {
-    setStagedItems(removeStagedInboxItem(id));
-    notifyStatus('Removed item from Review Queue.', 'warning');
+  const handleDiscardItem = (id: string, reason?: DismissReason) => {
+    const prefs = getSMSInboxPreferences();
+    if (!reason && prefs.smartDismissFeedback) {
+      setDismissPromptId(prev => (prev === id ? null : id));
+      return;
+    }
+    const chosenReason: DismissReason = reason || 'OTHER';
+    setStagedItems(removeStagedInboxItem(id, chosenReason));
+    setDismissPromptId(null);
+    if (chosenReason === 'AD_SPAM') {
+      notifyStatus('Marked as Ad / Spam — future matches will be auto-blocked.', 'warning');
+    } else if (chosenReason === 'DUPLICATE') {
+      notifyStatus('Marked as Duplicate — repeat alerts for this entry will be skipped.', 'warning');
+    } else {
+      notifyStatus('Removed item from Review Queue.', 'warning');
+    }
   };
 
   const handleUpdateField = (id: string, patch: Partial<StagedInboxItem>) => {
@@ -2019,6 +2035,40 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
+
+                      {dismissPromptId === item.id && (
+                        <div className="flex flex-wrap items-center gap-1 bg-slate-900 border border-rose-500/40 rounded-lg px-2 py-1">
+                          <span className="text-[10px] text-slate-300 font-semibold mr-0.5">Why?</span>
+                          <button
+                            type="button"
+                            onClick={() => handleDiscardItem(item.id, 'AD_SPAM')}
+                            className="px-2 py-0.5 rounded bg-rose-600/20 hover:bg-rose-600/40 text-rose-300 text-[10px] font-bold transition"
+                          >
+                            Ad / Spam
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDiscardItem(item.id, 'DUPLICATE')}
+                            className="px-2 py-0.5 rounded bg-amber-600/20 hover:bg-amber-600/40 text-amber-300 text-[10px] font-bold transition"
+                          >
+                            Duplicate
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDiscardItem(item.id, 'OTHER')}
+                            className="px-2 py-0.5 rounded bg-slate-700 hover:bg-slate-600 text-slate-200 text-[10px] font-bold transition"
+                          >
+                            Other
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDismissPromptId(null)}
+                            className="px-1.5 py-0.5 text-[10px] text-slate-400 hover:text-white"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      )}
 
                       <button
                         type="button"

@@ -432,6 +432,32 @@ export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
               <div className="flex items-center justify-between gap-3 border-t border-slate-800 pt-3">
                 <div>
                   <div className="text-xs font-bold text-white">
+                    Smart Dismiss Feedback (Ad / Duplicate / Other)
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    Ask why you are deleting an SMS to auto-block ads &amp; duplicates faster. Turn off for instant 1-tap delete.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={smsPrefs.smartDismissFeedback}
+                  onChange={e => {
+                    const next = { ...smsPrefs, smartDismissFeedback: e.target.checked };
+                    setSmsPrefs(next);
+                    saveSMSInboxPreferences(next);
+                    setSuccessMsg(
+                      e.target.checked
+                        ? 'Smart Dismiss Feedback enabled.'
+                        : 'Switched to normal 1-tap SMS delete.'
+                    );
+                  }}
+                  className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-emerald-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-3 border-t border-slate-800 pt-3">
+                <div>
+                  <div className="text-xs font-bold text-white">
                     Learned Dismissed Templates ({learnedPatternsCount})
                   </div>
                   <div className="text-[11px] text-slate-400">

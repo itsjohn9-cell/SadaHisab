@@ -1413,24 +1413,56 @@ Product number
       } = await import('../magicQueue');
 
       clearStagedInbox();
-      expect(getSMSInboxPreferences()).toEqual({ blockPromoSpam: true, mergeDuplicates: true });
+      expect(getSMSInboxPreferences()).toEqual({
+        blockPromoSpam: true,
+        mergeDuplicates: true,
+        smartDismissFeedback: true
+      });
 
-      // Disabling mergeDuplicates keeps duplicate alerts as separate staged entries
-      saveSMSInboxPreferences({ blockPromoSpam: false, mergeDuplicates: false });
+      // Disabling mergeDuplicates & smartDismissFeedback persists cleanly
+      saveSMSInboxPreferences({
+        blockPromoSpam: false,
+        mergeDuplicates: false,
+        smartDismissFeedback: false
+      });
+      expect(getSMSInboxPreferences().smartDismissFeedback).toBe(false);
       const first = await parseSMSMessage('Your Card was debited for AED 150.00 on 2026-12-03', []);
       const second = await parseSMSMessage('ADCB Purchase on Card *4412 for AED 150.00 at Carrefour on 2026-12-03 10:15', []);
       const staged = stageParsedResults([first, second], 'AUTO_NOTIFICATION');
       expect(staged.allStaged.length).toBe(2);
 
-      // Dismissing same pattern twice increments dismissed pattern count; clearing resets it
+      // Marking 1 item as AD_SPAM immediately auto-blocks future matches of that template
       clearStagedInbox();
-      saveSMSInboxPreferences({ blockPromoSpam: true, mergeDuplicates: true });
+      saveSMSInboxPreferences({
+        blockPromoSpam: true,
+        mergeDuplicates: true,
+        smartDismissFeedback: true
+      });
+      const ad1 = await parseSMSMessage('Alert: Special cashback AED 50.00 waiting in rewards portal', []);
+      const adRes1 = stageParsedResults([ad1], 'AUTO_NOTIFICATION');
+      expect(adRes1.added.length).toBe(1);
+      removeStagedInboxItem(adRes1.added[0].id, 'AD_SPAM');
+      const ad2 = await parseSMSMessage('Alert: Special cashback AED 75.00 waiting in rewards portal', []);
+      const adRes2 = stageParsedResults([ad2], 'AUTO_NOTIFICATION');
+      expect(adRes2.added.length).toBe(0);
+
+      // Marking an item as DUPLICATE suppresses repeat alerts with the same date+currency+amount
+      const dup1 = await parseSMSMessage('Your Card *4412 debited AED 320.00 at Spinneys on 2026-12-03', []);
+      const dupRes1 = stageParsedResults([dup1], 'AUTO_NOTIFICATION');
+      expect(dupRes1.added.length).toBe(1);
+      removeStagedInboxItem(dupRes1.added[0].id, 'DUPLICATE');
+      const dup2 = await parseSMSMessage('Purchase on Card *4412 for AED 320.00 on 2026-12-03', []);
+      const dupRes2 = stageParsedResults([dup2], 'AUTO_NOTIFICATION');
+      expect(dupRes2.added.length).toBe(0);
+
+      // Dismissing same pattern twice as OTHER increments dismissed pattern count; clearing resets it
+      clearStagedInbox();
       const p1 = await parseSMSMessage('Alert: Promo voucher AED 15.00 credited to loyalty portal', []);
       const r1 = stageParsedResults([p1], 'AUTO_NOTIFICATION');
-      if (r1.allStaged[0]) removeStagedInboxItem(r1.allStaged[0].id);
+      if (r1.allStaged[0]) removeStagedInboxItem(r1.allStaged[0].id, 'OTHER');
       const p2 = await parseSMSMessage('Alert: Promo voucher AED 25.00 credited to loyalty portal', []);
       const r2 = stageParsedResults([p2], 'AUTO_NOTIFICATION');
-      if (r2.allStaged[0]) removeStagedInboxItem(r2.allStaged[0].id);
+      if (r2.allStaged[0]) removeStagedInboxItem(r2.allStaged[0].id, 'OTHER');
 
       expect(getDismissedPatternCount()).toBeGreaterThanOrEqual(1);
       clearDismissedPatterns();

@@ -16,26 +16,33 @@ export interface StagedInboxItem extends ParsedSMSResult {
 const STAGED_INBOX_STORAGE_KEY = 'SADA_HISAB_STAGED_INBOX_V1';
 const DISMISSED_FINGERPRINTS_KEY = 'SADA_HISAB_DISMISSED_SMS_FP_V1';
 const DISMISSED_PATTERNS_KEY = 'SADA_HISAB_DISMISSED_SMS_PATTERNS_V1';
+const DISMISSED_DUP_SIGS_KEY = 'SADA_HISAB_DISMISSED_DUP_SIGS_V1';
 const SMS_PREFS_KEY = 'SADA_HISAB_SMS_PREFS_V1';
 export const STAGED_QUEUE_EVENT = 'sadacash-staged-queue-changed';
+
+export type DismissReason = 'AD_SPAM' | 'DUPLICATE' | 'OTHER';
 
 export interface SMSInboxPreferences {
   blockPromoSpam: boolean;
   mergeDuplicates: boolean;
+  smartDismissFeedback: boolean;
 }
 
 export function getSMSInboxPreferences(): SMSInboxPreferences {
   try {
-    if (typeof localStorage === 'undefined') return { blockPromoSpam: true, mergeDuplicates: true };
+    if (typeof localStorage === 'undefined') {
+      return { blockPromoSpam: true, mergeDuplicates: true, smartDismissFeedback: true };
+    }
     const raw = localStorage.getItem(SMS_PREFS_KEY);
-    if (!raw) return { blockPromoSpam: true, mergeDuplicates: true };
+    if (!raw) return { blockPromoSpam: true, mergeDuplicates: true, smartDismissFeedback: true };
     const parsed = JSON.parse(raw);
     return {
       blockPromoSpam: parsed?.blockPromoSpam !== false,
-      mergeDuplicates: parsed?.mergeDuplicates !== false
+      mergeDuplicates: parsed?.mergeDuplicates !== false,
+      smartDismissFeedback: parsed?.smartDismissFeedback !== false
     };
   } catch {
-    return { blockPromoSpam: true, mergeDuplicates: true };
+    return { blockPromoSpam: true, mergeDuplicates: true, smartDismissFeedback: true };
   }
 }
 
@@ -56,6 +63,7 @@ export function clearDismissedPatterns(): void {
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem(DISMISSED_PATTERNS_KEY);
       localStorage.removeItem(DISMISSED_FINGERPRINTS_KEY);
+      localStorage.removeItem(DISMISSED_DUP_SIGS_KEY);
     }
   } catch {}
 }
@@ -139,7 +147,7 @@ function loadDismissedPatternCounts(): Record<string, number> {
   }
 }
 
-function rememberDismissedPatterns(rawTexts: string[]): void {
+function rememberDismissedPatterns(rawTexts: string[], weight = 1): void {
   if (rawTexts.length === 0) return;
   try {
     if (typeof localStorage === 'undefined') return;
@@ -147,11 +155,36 @@ function rememberDismissedPatterns(rawTexts: string[]): void {
     for (const raw of rawTexts) {
       const sig = makeTemplateSignature(raw);
       if (sig.length >= 12) {
-        counts[sig] = (counts[sig] || 0) + 1;
+        counts[sig] = (counts[sig] || 0) + weight;
       }
     }
     const entries = Object.entries(counts).slice(-200);
     localStorage.setItem(DISMISSED_PATTERNS_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {}
+}
+
+function makeDuplicateSignature(item: Pick<ParsedSMSResult, 'date' | 'currency' | 'amount'>): string {
+  return `${item.date}|${item.currency}|${Number(item.amount || 0).toFixed(2)}`;
+}
+
+function loadDismissedDupSigs(): Set<string> {
+  try {
+    if (typeof localStorage === 'undefined') return new Set();
+    const raw = localStorage.getItem(DISMISSED_DUP_SIGS_KEY);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? new Set(arr.filter(x => typeof x === 'string')) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function rememberDismissedDupSig(sig: string): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const set = loadDismissedDupSigs();
+    set.add(sig);
+    localStorage.setItem(DISMISSED_DUP_SIGS_KEY, JSON.stringify(Array.from(set).slice(-300)));
   } catch {}
 }
 
@@ -169,6 +202,7 @@ export function stageParsedResults(
   const seen = new Set(working.map(makeFingerprint));
   const dismissed = loadDismissedFingerprints();
   const dismissedPatterns = loadDismissedPatternCounts();
+  const dismissedDupSigs = loadDismissedDupSigs();
   const smsPrefs = getSMSInboxPreferences();
   const added: StagedInboxItem[] = [];
   const blocked: ParsedSMSResult[] = [];
@@ -186,10 +220,16 @@ export function stageParsedResults(
     const fp = makeFingerprint(res);
     if (seen.has(fp) || dismissed.has(fp)) continue;
 
-    // Learn from historical deletions: if user dismissed this SMS template 2+ times, skip it
+    // Learn from historical deletions: if user dismissed this SMS template 2+ times (or marked Ad/Spam), skip it
     const sig = makeTemplateSignature(res.rawText);
     if (sig && (dismissedPatterns[sig] || 0) >= 2) {
       blocked.push({ ...res, isOTPBlocked: true, ruleApplied: 'LEARNED_DISMISSED_PATTERN' });
+      continue;
+    }
+
+    // Skip if user previously marked this date+currency+amount alert as Duplicate
+    if (smsPrefs.mergeDuplicates && res.amount > 0 && dismissedDupSigs.has(makeDuplicateSignature(res))) {
+      blocked.push({ ...res, isOTPBlocked: true, ruleApplied: 'DISMISSED_DUPLICATE_SKIPPED' });
       continue;
     }
 
@@ -254,12 +294,21 @@ export function updateStagedInboxItem(
   return saveStagedInbox(updated);
 }
 
-export function removeStagedInboxItem(id: string): StagedInboxItem[] {
+export function removeStagedInboxItem(id: string, reason: DismissReason = 'OTHER'): StagedInboxItem[] {
   const current = loadStagedInbox();
   const target = current.find(item => item.id === id);
   if (target) {
     rememberDismissedFingerprints([makeFingerprint(target)]);
-    rememberDismissedPatterns([target.rawText]);
+    if (reason === 'AD_SPAM') {
+      // Marking as Ad/Spam immediately reaches threshold (>= 2) to auto-block future matches
+      rememberDismissedPatterns([target.rawText], 2);
+    } else if (reason === 'DUPLICATE') {
+      if (target.amount > 0) {
+        rememberDismissedDupSig(makeDuplicateSignature(target));
+      }
+    } else {
+      rememberDismissedPatterns([target.rawText], 1);
+    }
   }
   const updated = current.filter(item => item.id !== id);
   return saveStagedInbox(updated);
