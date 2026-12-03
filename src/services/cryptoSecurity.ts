@@ -24,12 +24,12 @@ export function bytesToBase64(bytes: Uint8Array): string {
   for (let i = 0; i < len; i++) {
     binary += String.fromCharCode(bytes[i]);
   }
-  return window.btoa(binary);
+  return globalThis.btoa(binary);
 }
 
 // Convert Base64 to Uint8Array
 export function base64ToBytes(base64: string): Uint8Array {
-  const binary = window.atob(base64);
+  const binary = globalThis.atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i);
@@ -251,11 +251,12 @@ export interface KhumsVaultContainer {
 
 export async function encryptBackupVault(payloadJson: string, passphrase: string): Promise<string> {
   const enc = new TextEncoder();
-  const salt = window.crypto.getRandomValues(new Uint8Array(16));
-  const iv = window.crypto.getRandomValues(new Uint8Array(12));
+  const cryptoObj = globalThis.crypto;
+  const salt = cryptoObj.getRandomValues(new Uint8Array(16));
+  const iv = cryptoObj.getRandomValues(new Uint8Array(12));
 
   // Derive AES-256-GCM key from passphrase
-  const keyMaterial = await window.crypto.subtle.importKey(
+  const keyMaterial = await cryptoObj.subtle.importKey(
     'raw',
     enc.encode(passphrase),
     { name: 'PBKDF2' },
@@ -263,7 +264,7 @@ export async function encryptBackupVault(payloadJson: string, passphrase: string
     ['deriveKey']
   );
 
-  const aesKey = await window.crypto.subtle.deriveKey(
+  const aesKey = await cryptoObj.subtle.deriveKey(
     {
       name: 'PBKDF2',
       salt: salt as unknown as BufferSource,
@@ -271,14 +272,14 @@ export async function encryptBackupVault(payloadJson: string, passphrase: string
       hash: 'SHA-256'
     },
     keyMaterial,
-    { name: 'AES-256-GCM', length: 256 },
-    false,
-    ['encrypt', 'decrypt']
-  );
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt']
+    );
 
-  const encrypted = await window.crypto.subtle.encrypt(
+  const encrypted = await cryptoObj.subtle.encrypt(
     {
-      name: 'AES-256-GCM',
+      name: 'AES-GCM',
       iv: iv as unknown as BufferSource
     },
     aesKey,
@@ -313,11 +314,12 @@ export async function decryptBackupVault(vaultJsonString: string, passphrase: st
 
   const enc = new TextEncoder();
   const dec = new TextDecoder();
+  const cryptoObj = globalThis.crypto;
   const salt = base64ToBytes(vault.kdf.salt);
   const iv = base64ToBytes(vault.cipher.iv);
   const ciphertextBytes = base64ToBytes(vault.ciphertext);
 
-  const keyMaterial = await window.crypto.subtle.importKey(
+  const keyMaterial = await cryptoObj.subtle.importKey(
     'raw',
     enc.encode(passphrase),
     { name: 'PBKDF2' },
@@ -325,7 +327,7 @@ export async function decryptBackupVault(vaultJsonString: string, passphrase: st
     ['deriveKey']
   );
 
-  const aesKey = await window.crypto.subtle.deriveKey(
+  const aesKey = await cryptoObj.subtle.deriveKey(
     {
       name: 'PBKDF2',
       salt: salt as unknown as BufferSource,
@@ -333,14 +335,14 @@ export async function decryptBackupVault(vaultJsonString: string, passphrase: st
       hash: 'SHA-256'
     },
     keyMaterial,
-    { name: 'AES-256-GCM', length: 256 },
+    { name: 'AES-GCM', length: 256 },
     false,
     ['encrypt', 'decrypt']
   );
 
-  const decrypted = await window.crypto.subtle.decrypt(
+  const decrypted = await cryptoObj.subtle.decrypt(
     {
-      name: 'AES-256-GCM',
+      name: 'AES-GCM',
       iv: iv as unknown as BufferSource
     },
     aesKey,

@@ -1562,4 +1562,95 @@ Product number
     expect(src?.currentBalance).toBeCloseTo(20000 - 8545.18, 2);
     expect(dst?.currentBalance).toBe(643025);
   });
+
+  it('round-trips encrypted .khumsvault, JSON with learned SMS rules, FX Locked Sheet sync, and rejects wrong passphrases / corrupt files', async () => {
+    const store = new Map<string, string>();
+    const prevLS = (globalThis as any).localStorage;
+    (globalThis as any).localStorage = {
+      getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+      setItem: (k: string, v: string) => store.set(k, String(v)),
+      removeItem: (k: string) => store.delete(k),
+      clear: () => store.clear()
+    };
+    try {
+      const { encryptBackupVault, decryptBackupVault } = await import('../cryptoSecurity');
+      const { exportToExcelWorkbook } = await import('../excelHealer');
+
+      await db.accounts.bulkAdd([
+        {
+          id: 'adcb-vault-aed',
+          name: 'ADCB',
+          type: 'BANK',
+          currency: 'AED',
+          initialBalance: 10000,
+          currentBalance: 10000,
+          isCustodial: false,
+          isKhumsExempt: false,
+          country: 'AE'
+        }
+      ]);
+      await db.transactions.add({
+        id: 'tx-vault-fx-locked',
+        date: '2026-12-03',
+        type: 'EXPENSE',
+        amount: 100,
+        currency: 'GBP',
+        convertedAmountPKR: 37500,
+        fxRateUsed: 375,
+        fxLocked: true,
+        category: 'Khums',
+        merchantOrRecipient: 'Al Qaim',
+        sourceAccountId: 'adcb-vault-aed',
+        status: 'CONFIRMED'
+      });
+
+      store.set('SADA_HISAB_SMS_PREFS_V1', JSON.stringify({ blockPromoSpam: true, mergeDuplicates: true, smartDismissFeedback: false }));
+      store.set('SADA_HISAB_DISMISSED_SMS_PATTERNS_V1', JSON.stringify({ 'exclusive offer # off': 2 }));
+
+      // 1. JSON export & encrypted .khumsvault round-trip
+      const json = await exportJSONBackup();
+      const parsedJson = JSON.parse(json);
+      expect(parsedJson.smsPreferences?.smartDismissFeedback).toBe(false);
+      expect(parsedJson.learnedSmsPatterns?.['exclusive offer # off']).toBe(2);
+
+      const encrypted = await encryptBackupVault(json, 'StrongPass!123');
+      await expect(decryptBackupVault(encrypted, 'WrongPass')).rejects.toThrow();
+      const decrypted = await decryptBackupVault(encrypted, 'StrongPass!123');
+
+      // 2. Simulate fresh app install wipe + restore
+      await db.accounts.clear();
+      await db.transactions.clear();
+      store.clear();
+
+      // Corrupt restore fails safely without throwing
+      const badRestore = await restoreJSONBackup('{"invalid": true}');
+      expect(badRestore.success).toBe(false);
+
+      const goodRestore = await restoreJSONBackup(decrypted);
+      expect(goodRestore.success).toBe(true);
+
+      const restoredTx = await db.transactions.get('tx-vault-fx-locked');
+      expect(restoredTx?.fxLocked).toBe(true);
+      expect(restoredTx?.convertedAmountPKR).toBe(37500);
+      expect(JSON.parse(store.get('SADA_HISAB_SMS_PREFS_V1') || '{}').smartDismissFeedback).toBe(false);
+      expect(JSON.parse(store.get('SADA_HISAB_DISMISSED_SMS_PATTERNS_V1') || '{}')['exclusive offer # off']).toBe(2);
+
+      // 3. Google Sheet FX Locked column round-trip
+      const accMap = new Map([['adcb-vault-aed', 'ADCB']]);
+      const sheetRow = buildSheetRowForTransaction(restoredTx!, accMap);
+      expect(sheetRow[ORGANIZED_SHEET_HEADERS.indexOf('FX Locked')]).toBe('Yes');
+
+      await db.transactions.clear();
+      await processGoogleSheetRows([ORGANIZED_SHEET_HEADERS, sheetRow]);
+      const pulledTx = await db.transactions.get('tx-vault-fx-locked');
+      expect(pulledTx?.fxLocked).toBe(true);
+      expect(pulledTx?.convertedAmountPKR).toBe(37500);
+
+      // 4. Clean Excel (.xlsx) workbook export produces non-empty Blob
+      const xlsxBlob = await exportToExcelWorkbook();
+      expect(xlsxBlob.size).toBeGreaterThan(1000);
+    } finally {
+      (globalThis as any).localStorage = prevLS;
+    }
+  });
 });

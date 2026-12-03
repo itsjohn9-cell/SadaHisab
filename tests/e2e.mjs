@@ -73,9 +73,14 @@ async function main() {
     await page.locator('.sada-modal-card button').first().click();
     await page.locator('[data-mobile-nav="true"] button:has-text("Home")').first().click().catch(() => {});
 
-    // 4. Mobile 5-tab Navigation (Home, Bills, Khums, Backup, More)
+    // 4. Mobile 5-tab Navigation (Home, Bills, Khums, Backup, More) + Backup Cards verification
     for (const label of ['Bills', 'Khums', 'Backup', 'More', 'Home']) {
       await page.locator(`[data-mobile-nav="true"] button:has-text("${label}")`).first().click();
+      if (label === 'Backup') {
+        await page.locator('text=Google Sheet Live 2-Way Sync').waitFor({ timeout: 3000 });
+        await page.locator('text=Google Drive Cloud Vault').waitFor({ timeout: 3000 });
+        await page.locator('text=Encrypted (.khumsvault)').first().waitFor({ timeout: 3000 });
+      }
       await page.waitForTimeout(250);
     }
 
