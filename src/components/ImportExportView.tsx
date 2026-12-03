@@ -43,7 +43,13 @@ import {
   uploadBackupToGDrive
 } from '../services/googleDriveSync';
 import { db, resetToSheetBaseline } from '../db/db';
-import { importTotalsCsvText } from '../services/googleSheetSync';
+import {
+  getGoogleSheetConfig,
+  getSheetOutboxCount,
+  flushSheetOutbox,
+  pullFromGoogleSheet,
+  importTotalsCsvText
+} from '../services/googleSheetSync';
 import { Transaction } from '../types';
 import { TimeMachineCard } from './TimeMachineCard';
 import { generateExecutiveHtmlDossier } from '../services/exportExecutiveReport';
@@ -79,11 +85,38 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
   const [gdriveAutoBackup, setGdriveAutoBackup] = useState<boolean>(() => getGDriveAutoBackupEnabled());
   const [gdriveFiles, setGdriveFiles] = useState<GDriveBackupFile[]>([]);
   const [isGdriveBusy, setIsGdriveBusy] = useState<boolean>(false);
+  const [showGdriveHelp, setShowGdriveHelp] = useState<boolean>(false);
+  const [isSheetSyncing, setIsSheetSyncing] = useState<boolean>(false);
+  const sheetConfig = getGoogleSheetConfig();
+  const sheetOutboxCount = getSheetOutboxCount();
+
+  const handleQuickSheetSync = async () => {
+    if (sheetConfig.isExplicitlyUnlinked) {
+      onOpenGoogleSheetModal?.();
+      return;
+    }
+    setIsSheetSyncing(true);
+    try {
+      await flushSheetOutbox();
+      const res = await pullFromGoogleSheet('Expense');
+      if (res.success) {
+        showAppToast(res.message || 'Google Sheet 2-way sync completed.', 'success');
+        onRefreshData();
+      } else {
+        showAppToast(res.message || 'Google Sheet sync finished with warnings.', 'info');
+      }
+    } catch (err: any) {
+      showAppToast(`Sheet sync failed: ${err?.message || 'Unknown error'}`, 'error');
+    } finally {
+      setIsSheetSyncing(false);
+    }
+  };
 
   const handleConnectGDrive = async () => {
     const cid = gdriveClientId.trim();
     if (!cid) {
-      showAppToast('Please paste your Google OAuth 2.0 Client ID first.', 'warning');
+      setShowGdriveHelp(true);
+      showAppToast('Paste your Google OAuth 2.0 Client ID first (see quick setup steps below).', 'warning');
       return;
     }
     saveGoogleOAuthClientId(cid);
@@ -102,28 +135,21 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
   };
 
   const handleBackupToGDrive = async () => {
+    if (!gdriveToken) {
+      showAppToast('Click "Connect Google Drive" first to authorize your Drive folder.', 'warning');
+      return;
+    }
     setIsGdriveBusy(true);
     try {
       const json = await exportJSONBackup();
-      if (gdriveToken) {
-        const res = await uploadBackupToGDrive(tokenOrFallback(gdriveToken), json);
-        if (res.success) {
-          markBackupCompleted();
-          const files = await listGDriveBackups(gdriveToken);
-          setGdriveFiles(files);
-          showAppToast(`Cloud backup uploaded to Google Drive: ${res.fileName}`, 'success');
-        } else {
-          showAppToast(res.error || 'Google Drive upload failed.', 'error');
-        }
+      const res = await uploadBackupToGDrive(tokenOrFallback(gdriveToken), json);
+      if (res.success) {
+        markBackupCompleted();
+        const files = await listGDriveBackups(gdriveToken);
+        setGdriveFiles(files);
+        showAppToast(`Cloud backup uploaded to Google Drive: ${res.fileName}`, 'success');
       } else {
-        const { backupVaultViaAppsScript } = await import('../services/googleSheetSync');
-        const res = await backupVaultViaAppsScript(json);
-        if (res.success) {
-          markBackupCompleted();
-          showAppToast('Full JSON vault (including learned SMS rules) backed up via Linked Sheet / Apps Script!', 'success');
-        } else {
-          showAppToast(res.error || 'Google Drive backup failed.', 'error');
-        }
+        showAppToast(res.error || 'Google Drive upload failed.', 'error');
       }
     } catch (err: any) {
       showAppToast(`Upload failed: ${err?.message || 'Unknown error'}`, 'error');
@@ -719,7 +745,59 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
         </div>
       </div>
 
-      {/* Google Drive Cloud Auto-Backup & Multi-Device Restore */}
+      {/* 1. Google Sheet Live 2-Way Sync (Separate from Google Drive Vault) */}
+      <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-emerald-900/50 rounded-2xl p-5 sm:p-6 shadow-sm dark:shadow-xl space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start space-x-3">
+            <div className="h-10 w-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-500 shrink-0">
+              <FileSpreadsheet className="h-5 w-5" />
+            </div>
+            <div>
+              <h4 className="text-base font-bold text-slate-900 dark:text-white">
+                Google Sheet Live 2-Way Sync (Spreadsheet)
+              </h4>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                {sheetConfig.isExplicitlyUnlinked
+                  ? 'No Google Sheet linked yet. Click "Link / Configure Sheet" to connect your own Sheet.'
+                  : `Linked to Sheet ID: ${sheetConfig.sheetId.slice(0, 14)}... • Syncs rows, FX Locked flags, Khums & Loans.`}{' '}
+                {sheetOutboxCount > 0 ? `(${sheetOutboxCount} pending push)` : ''}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleQuickSheetSync}
+              disabled={isSheetSyncing}
+              className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-xl text-xs font-semibold transition flex items-center gap-1.5"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isSheetSyncing ? 'animate-spin' : ''}`} />
+              <span>{sheetConfig.isExplicitlyUnlinked ? 'Link Sheet' : 'Sync Now (2-Way)'}</span>
+            </button>
+            {onOpenGoogleSheetModal && (
+              <button
+                type="button"
+                onClick={onOpenGoogleSheetModal}
+                className="px-3.5 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold transition"
+              >
+                Configure / Link Sheet
+              </button>
+            )}
+            {!sheetConfig.isExplicitlyUnlinked && sheetConfig.sheetUrl && (
+              <a
+                href={sheetConfig.sheetUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-2 bg-slate-100 dark:bg-slate-950 hover:bg-slate-200 dark:hover:bg-slate-800 text-emerald-700 dark:text-emerald-400 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold transition"
+              >
+                Open Sheet ↗
+              </a>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* 2. Google Drive Cloud Vault (Full JSON Backup & Multi-Device Restore) */}
       <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-sm dark:shadow-xl space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start space-x-3">
@@ -728,10 +806,10 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
             </div>
             <div>
               <h4 className="text-base font-bold text-slate-900 dark:text-white">
-                Google Drive Cloud Vault (Auto-Backup &amp; New Phone Restore)
+                Google Drive Cloud Vault (Full JSON Backup &amp; New Phone Restore)
               </h4>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Backs up your full JSON vault (all 60 accounts, transactions, time/slip metadata, receipt photos/PDFs, cards, and settings) to <code className="text-cyan-600 dark:text-cyan-400">SadaCash_Backups/</code>.
+                Saves full JSON snapshots (accounts, transactions, learned SMS rules, cards, and settings) to your Google Drive <code className="text-cyan-600 dark:text-cyan-400">SadaCash_Backups/</code> folder.
               </p>
             </div>
           </div>
@@ -756,20 +834,11 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
         </div>
 
         <div className="flex flex-col sm:flex-row gap-2">
-          <button
-            type="button"
-            onClick={handleBackupToGDrive}
-            disabled={isGdriveBusy}
-            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5 shrink-0"
-          >
-            <UploadCloud className="h-3.5 w-3.5" />
-            <span>{gdriveToken ? 'Backup Now to Drive' : 'Backup Now (Linked Drive / Sheet)'}</span>
-          </button>
           <input
             type="text"
             value={gdriveClientId}
             onChange={e => setGdriveClientId(e.target.value)}
-            placeholder="Optional: Google OAuth 2.0 Client ID for direct Drive list"
+            placeholder="Google OAuth 2.0 Client ID (xxxxx.apps.googleusercontent.com)"
             className="flex-1 px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white font-mono"
           />
           <button
@@ -779,9 +848,41 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
             className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-45 text-white rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5 shrink-0"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isGdriveBusy ? 'animate-spin' : ''}`} />
-            <span>{gdriveToken ? 'Refresh Drive' : 'Connect OAuth Drive'}</span>
+            <span>{gdriveToken ? 'Refresh Drive' : 'Connect Google Drive'}</span>
           </button>
+          {gdriveToken && (
+            <button
+              type="button"
+              onClick={handleBackupToGDrive}
+              disabled={isGdriveBusy}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5 shrink-0"
+            >
+              <UploadCloud className="h-3.5 w-3.5" />
+              <span>Backup Now to Drive</span>
+            </button>
+          )}
         </div>
+
+        <div className="flex items-center justify-between text-[11px]">
+          <button
+            type="button"
+            onClick={() => setShowGdriveHelp(v => !v)}
+            className="text-cyan-600 dark:text-cyan-400 font-semibold hover:underline"
+          >
+            {showGdriveHelp ? 'Hide Client ID Setup Guide ▲' : 'How to get a free Google OAuth Client ID (30 sec) ▼'}
+          </button>
+          <span className="text-slate-500">
+            On-device 24h Auto-Backup + Time Machine always runs locally even without Drive OAuth.
+          </span>
+        </div>
+
+        {showGdriveHelp && (
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-700 dark:text-slate-300 space-y-1">
+            <div><strong>1.</strong> Open <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer" className="text-cyan-600 dark:text-cyan-400 underline">Google Cloud Credentials</a> &amp; enable <strong>Google Drive API</strong>.</div>
+            <div><strong>2.</strong> Create Credentials → <strong>OAuth client ID</strong> → Application type: <strong>Web application</strong>.</div>
+            <div><strong>3.</strong> Add your app origin (e.g. <code>https://itsjohn9-cell.github.io</code>) under Authorized JavaScript origins, paste the Client ID above, and tap <strong>Connect Google Drive</strong>.</div>
+          </div>
+        )}
 
         {gdriveFiles.length > 0 && (
           <div className="space-y-1.5 pt-2 border-t border-slate-200 dark:border-slate-800">

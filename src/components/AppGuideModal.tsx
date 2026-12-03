@@ -40,8 +40,8 @@ export const AppGuideModal: React.FC<AppGuideModalProps> = ({
       id: 'SMS',
       icon: MessageSquareText,
       color: 'text-indigo-400',
-      title: '4. SMS Inbox, Anti-Spam & Duplicate Merge',
-      body: 'Tap the SMS button in the top bar anytime. Promotional/advertising SMS and OTPs are auto-blocked; duplicate alerts for the same date, currency, and amount merge into one entry; dismissing an SMS teaches the inbox to ignore that template in the future.'
+      title: '4. SMS Inbox, Smart Dismiss & Duplicate Merge',
+      body: 'Tap the SMS button in the top bar anytime. Promotional/advertising SMS and OTPs are auto-blocked; duplicate alerts for the same date, currency, and amount merge into one entry. With Smart Dismiss Feedback ON, deleting lets you tag Ad/Spam, Duplicate, or Other to auto-block repeats.'
     },
     {
       id: 'ACCOUNTS',
@@ -56,6 +56,13 @@ export const AppGuideModal: React.FC<AppGuideModalProps> = ({
       color: 'text-pink-400',
       title: '6. Khums Multi-Currency & Live vs Manual FX',
       body: 'When logging Khums in another currency (e.g., GBP), you can edit the converted PKR amount directly. Any manually edited conversion is marked "Manual Lock" (fxLocked) so future Live FX updates never overwrite it; unlocked entries follow live FX rates.'
+    },
+    {
+      id: 'BACKUP',
+      icon: RefreshCw,
+      color: 'text-emerald-400',
+      title: '7. Google Sheet 2-Way Sync vs Google Drive Cloud Vault',
+      body: 'Google Sheet Sync keeps a live spreadsheet updated (including FX Locked flags, Khums, and Loans) and can be linked in Backup → Configure / Link Sheet. Google Drive Cloud Vault saves full .json snapshots (including learned SMS rules) for 1-Tap Restore using a Google OAuth Client ID. Local .khumsvault and .json exports work offline anytime.'
     }
   ];
 
