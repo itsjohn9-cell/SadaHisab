@@ -102,21 +102,28 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
   };
 
   const handleBackupToGDrive = async () => {
-    if (!gdriveToken) {
-      showAppToast('Connect Google Drive first to upload a cloud backup.', 'warning');
-      return;
-    }
     setIsGdriveBusy(true);
     try {
       const json = await exportJSONBackup();
-      const res = await uploadBackupToGDrive(tokenOrFallback(gdriveToken), json);
-      if (res.success) {
-        markBackupCompleted();
-        const files = await listGDriveBackups(gdriveToken);
-        setGdriveFiles(files);
-        showAppToast(`Cloud backup uploaded: ${res.fileName}`, 'success');
+      if (gdriveToken) {
+        const res = await uploadBackupToGDrive(tokenOrFallback(gdriveToken), json);
+        if (res.success) {
+          markBackupCompleted();
+          const files = await listGDriveBackups(gdriveToken);
+          setGdriveFiles(files);
+          showAppToast(`Cloud backup uploaded to Google Drive: ${res.fileName}`, 'success');
+        } else {
+          showAppToast(res.error || 'Google Drive upload failed.', 'error');
+        }
       } else {
-        showAppToast(res.error || 'Google Drive upload failed.', 'error');
+        const { backupVaultViaAppsScript } = await import('../services/googleSheetSync');
+        const res = await backupVaultViaAppsScript(json);
+        if (res.success) {
+          markBackupCompleted();
+          showAppToast('Full JSON vault (including learned SMS rules) backed up via Linked Sheet / Apps Script!', 'success');
+        } else {
+          showAppToast(res.error || 'Google Drive backup failed.', 'error');
+        }
       }
     } catch (err: any) {
       showAppToast(`Upload failed: ${err?.message || 'Unknown error'}`, 'error');
@@ -749,11 +756,20 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
         </div>
 
         <div className="flex flex-col sm:flex-row gap-2">
+          <button
+            type="button"
+            onClick={handleBackupToGDrive}
+            disabled={isGdriveBusy}
+            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5 shrink-0"
+          >
+            <UploadCloud className="h-3.5 w-3.5" />
+            <span>{gdriveToken ? 'Backup Now to Drive' : 'Backup Now (Linked Drive / Sheet)'}</span>
+          </button>
           <input
             type="text"
             value={gdriveClientId}
             onChange={e => setGdriveClientId(e.target.value)}
-            placeholder="Google OAuth 2.0 Client ID (xxxxx.apps.googleusercontent.com)"
+            placeholder="Optional: Google OAuth 2.0 Client ID for direct Drive list"
             className="flex-1 px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white font-mono"
           />
           <button
@@ -763,19 +779,8 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
             className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-45 text-white rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5 shrink-0"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isGdriveBusy ? 'animate-spin' : ''}`} />
-            <span>{gdriveToken ? 'Refresh Drive' : 'Connect Google Drive'}</span>
+            <span>{gdriveToken ? 'Refresh Drive' : 'Connect OAuth Drive'}</span>
           </button>
-          {gdriveToken && (
-            <button
-              type="button"
-              onClick={handleBackupToGDrive}
-              disabled={isGdriveBusy}
-              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5 shrink-0"
-            >
-              <UploadCloud className="h-3.5 w-3.5" />
-              <span>Backup Now to Drive</span>
-            </button>
-          )}
         </div>
 
         {gdriveFiles.length > 0 && (

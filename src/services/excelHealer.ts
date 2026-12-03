@@ -859,6 +859,19 @@ export async function exportJSONBackup(): Promise<string> {
     db.receipt_blobs.toArray()
   ]);
 
+  let smsPrefsRaw: string | null = null;
+  let smsPatternsRaw: string | null = null;
+  let smsFpRaw: string | null = null;
+  let smsDupSigsRaw: string | null = null;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      smsPrefsRaw = localStorage.getItem('SADA_HISAB_SMS_PREFS_V1');
+      smsPatternsRaw = localStorage.getItem('SADA_HISAB_DISMISSED_SMS_PATTERNS_V1');
+      smsFpRaw = localStorage.getItem('SADA_HISAB_DISMISSED_SMS_FP_V1');
+      smsDupSigsRaw = localStorage.getItem('SADA_HISAB_DISMISSED_DUP_SIGS_V1');
+    }
+  } catch {}
+
   const backupObj = {
     metadata: {
       appName: 'Sada Hisab',
@@ -879,7 +892,11 @@ export async function exportJSONBackup(): Promise<string> {
     appSettings,
     customParserRules,
     customAssets,
-    receiptBlobs
+    receiptBlobs,
+    smsPreferences: smsPrefsRaw ? JSON.parse(smsPrefsRaw) : undefined,
+    learnedSmsPatterns: smsPatternsRaw ? JSON.parse(smsPatternsRaw) : undefined,
+    dismissedSmsFingerprints: smsFpRaw ? JSON.parse(smsFpRaw) : undefined,
+    dismissedDupSigs: smsDupSigsRaw ? JSON.parse(smsDupSigsRaw) : undefined
   };
 
   return JSON.stringify(backupObj, null, 2);
@@ -909,8 +926,13 @@ export async function runAutoBackupIfDue(): Promise<{ ran: boolean; timestamp?: 
         uploadBackupToGDrive
       } = await import('./googleDriveSync');
       const token = getCachedGDriveAccessToken();
-      if (getGDriveAutoBackupEnabled() && token) {
-        await uploadBackupToGDrive(token, json, `SadaHisab_AutoBackup_${nowIso.slice(0, 10)}.json`);
+      if (getGDriveAutoBackupEnabled()) {
+        if (token) {
+          await uploadBackupToGDrive(token, json, `SadaHisab_AutoBackup_${nowIso.slice(0, 10)}.json`);
+        } else {
+          const { backupVaultViaAppsScript } = await import('./googleSheetSync');
+          await backupVaultViaAppsScript(json, `SadaHisab_AutoBackup_${nowIso.slice(0, 10)}.json`);
+        }
       }
     } catch {}
     return { ran: true, timestamp: nowIso };
@@ -1020,6 +1042,24 @@ export async function restoreJSONBackup(jsonString: string): Promise<{ success: 
     });
 
     await recalculateAllAccountBalances();
+
+    try {
+      if (typeof localStorage !== 'undefined') {
+        if (data.smsPreferences) {
+          localStorage.setItem('SADA_HISAB_SMS_PREFS_V1', JSON.stringify(data.smsPreferences));
+        }
+        if (data.learnedSmsPatterns) {
+          localStorage.setItem('SADA_HISAB_DISMISSED_SMS_PATTERNS_V1', JSON.stringify(data.learnedSmsPatterns));
+        }
+        if (data.dismissedSmsFingerprints) {
+          localStorage.setItem('SADA_HISAB_DISMISSED_SMS_FP_V1', JSON.stringify(data.dismissedSmsFingerprints));
+        }
+        if (data.dismissedDupSigs) {
+          localStorage.setItem('SADA_HISAB_DISMISSED_DUP_SIGS_V1', JSON.stringify(data.dismissedDupSigs));
+        }
+      }
+    } catch {}
+
     return { success: true, message: 'Vault restore completed successfully!' };
   } catch (err: any) {
     return { success: false, message: `Restore failed: ${err.message}` };

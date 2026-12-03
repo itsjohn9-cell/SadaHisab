@@ -130,7 +130,11 @@ async function main() {
     await page.locator('button:has-text("Reports & Charts")').click();
     await page.locator('button:has-text("Statement (.csv)")').waitFor({ timeout: 4000 });
 
-    // 8. Verify Khums header card contrast in Light mode & zero horizontal scroll on mobile Ledger
+    // 8. Verify Khums header card contrast in Light mode, zero horizontal scroll on mobile Ledger, & mobile Header + button fits inside 390px
+    const plusBox = await page.locator('button[title*="Add Account"]').first().boundingBox();
+    if (!plusBox || plusBox.x + plusBox.width > 390) {
+      throw new Error(`Mobile header overflow: + button right edge is ${plusBox ? plusBox.x + plusBox.width : 'null'} (>390)`);
+    }
     await page.locator('[data-mobile-nav="true"] button:has-text("Khums")').first().click();
     await page.waitForTimeout(300);
     const khumsTitleColor = await page.locator('h3:has-text("Payment Tracker")').evaluate(el => getComputedStyle(el).color);

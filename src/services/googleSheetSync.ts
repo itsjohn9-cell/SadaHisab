@@ -1099,7 +1099,8 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
     notes: -1,
     khums: -1,
     txId: -1,
-    status: -1
+    status: -1,
+    fxLocked: -1
   };
 
   for (let r = 0; r < Math.min(cleanRows.length, 6); r++) {
@@ -1133,6 +1134,7 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
       colMap.khums = row.findIndex(c => c === 'khums');
       colMap.txId = row.findIndex(c => c === 'tx id' || c === 'txid');
       colMap.status = row.findIndex(c => c === 'status' || c === 'deleted');
+      colMap.fxLocked = row.findIndex(c => c === 'fx locked' || c === 'fxlocked');
       break;
     }
   }
@@ -1296,15 +1298,24 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
         (destinationAmount !== undefined && Math.abs((existing.destinationAmount ?? existing.amount) - destinationAmount) > 0.005);
 
       if (hasDiff) {
+        const fxLockedCell = colMap.fxLocked !== -1 ? String(row[colMap.fxLocked] || '').trim().toLowerCase() : '';
+        const rowFxLocked = fxLockedCell === 'yes' || fxLockedCell === 'true' || fxLockedCell === 'locked';
+        const rowPKR =
+          colMap.pkrAmount !== -1 && row[colMap.pkrAmount] !== '' && row[colMap.pkrAmount] !== undefined
+            ? parseFloat(String(row[colMap.pkrAmount]).replace(/[^0-9.-]/g, ''))
+            : NaN;
         const converted = await convertToPKR(amount, currency);
+        const finalPKR = rowFxLocked && !isNaN(rowPKR) && rowPKR > 0 ? rowPKR : converted.amountPKR;
+        const finalFxRate = rowFxLocked && !isNaN(rowPKR) && rowPKR > 0 && amount > 0 ? rowPKR / amount : converted.fxRate;
         await db.transactions.update(existing.id, {
           date,
           transactionTime: transactionTime ?? existing.transactionTime,
           type: txType,
           amount,
           currency,
-          convertedAmountPKR: converted.amountPKR,
-          fxRateUsed: converted.fxRate,
+          convertedAmountPKR: finalPKR,
+          fxRateUsed: finalFxRate,
+          fxLocked: rowFxLocked || existing.fxLocked || undefined,
           category,
           subCategory: subCategory || undefined,
           subBeneficiary: subBeneficiary || undefined,
@@ -1339,7 +1350,15 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
       continue;
     }
 
+    const fxLockedCell = colMap.fxLocked !== -1 ? String(row[colMap.fxLocked] || '').trim().toLowerCase() : '';
+    const rowFxLocked = fxLockedCell === 'yes' || fxLockedCell === 'true' || fxLockedCell === 'locked';
+    const rowPKR =
+      colMap.pkrAmount !== -1 && row[colMap.pkrAmount] !== '' && row[colMap.pkrAmount] !== undefined
+        ? parseFloat(String(row[colMap.pkrAmount]).replace(/[^0-9.-]/g, ''))
+        : NaN;
     const converted = await convertToPKR(amount, currency);
+    const finalPKR = rowFxLocked && !isNaN(rowPKR) && rowPKR > 0 ? rowPKR : converted.amountPKR;
+    const finalFxRate = rowFxLocked && !isNaN(rowPKR) && rowPKR > 0 && amount > 0 ? rowPKR / amount : converted.fxRate;
 
     const tx: Transaction = {
       id: rowTxId || `gsheet-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 6)}`,
@@ -1349,8 +1368,9 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
       type: txType,
       amount,
       currency,
-      convertedAmountPKR: converted.amountPKR,
-      fxRateUsed: converted.fxRate,
+      convertedAmountPKR: finalPKR,
+      fxRateUsed: finalFxRate,
+      fxLocked: rowFxLocked || undefined,
       category,
       subCategory: subCategory || subBeneficiary || undefined,
       subBeneficiary: subBeneficiary || undefined,
@@ -1582,7 +1602,8 @@ export const ORGANIZED_SHEET_HEADERS = [
   'Notes',
   'Tx ID',
   'Time',
-  'Slip Amount'
+  'Slip Amount',
+  'FX Locked'
 ];
 
 export function buildSheetRowForTransaction(
@@ -1610,8 +1631,38 @@ export function buildSheetRowForTransaction(
     tx.description || tx.itemizedList || '',
     tx.id,
     tx.transactionTime || '',
-    tx.receiptAmount !== undefined ? Number(tx.receiptAmount) : ''
+    tx.receiptAmount !== undefined ? Number(tx.receiptAmount) : '',
+    tx.fxLocked ? 'Yes' : 'No'
   ];
+}
+
+export async function backupVaultViaAppsScript(
+  jsonPayload: string,
+  fileName = `SadaHisab_Vault_${new Date().toISOString().slice(0, 10)}.json`
+): Promise<{ success: boolean; error?: string }> {
+  const config = getGoogleSheetConfig();
+  if (config.isExplicitlyUnlinked) {
+    return { success: false, error: 'Google Sheet is unlinked.' };
+  }
+  const url = config.appsScriptWebAppUrl || DEFAULT_APPS_SCRIPT_URL;
+  if (!url) {
+    return { success: false, error: 'No Apps Script URL configured.' };
+  }
+  try {
+    await fetch(url, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'backupVault',
+        fileName,
+        payload: jsonPayload
+      })
+    });
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Apps Script Drive backup failed.' };
+  }
 }
 
 function enqueueSheetOutbox(payload: Record<string, unknown>) {

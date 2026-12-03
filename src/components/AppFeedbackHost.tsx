@@ -59,12 +59,12 @@ export const AppFeedbackHost: React.FC = () => {
           {toasts.map(t => {
             const toneStyles =
               t.tone === 'success'
-                ? 'bg-emerald-950/95 border-emerald-500/60 text-emerald-100'
+                ? '!bg-emerald-950 !border-emerald-400 !text-emerald-50'
                 : t.tone === 'warning'
-                ? 'bg-amber-950/95 border-amber-500/60 text-amber-100'
+                ? '!bg-slate-900 !border-amber-400 !text-amber-200'
                 : t.tone === 'error'
-                ? 'bg-rose-950/95 border-rose-500/60 text-rose-100'
-                : 'bg-slate-900/95 border-slate-700 text-slate-100';
+                ? '!bg-rose-950 !border-rose-400 !text-rose-50'
+                : '!bg-slate-900 !border-slate-600 !text-slate-100';
             const Icon =
               t.tone === 'success'
                 ? CheckCircle2
