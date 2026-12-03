@@ -569,20 +569,24 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
 
     for (let i = 0; i < readyItems.length; i++) {
       const item = readyItems[i];
-      const converted = await convertToPKR(item.amount, item.currency);
+      const resolved = await resolveTransactionAccounts(item);
+      const effectiveAmt =
+        'sourceAmount' in resolved && resolved.sourceAmount !== undefined ? resolved.sourceAmount : item.amount;
+      const effectiveCur =
+        'sourceCurrency' in resolved && resolved.sourceCurrency !== undefined ? resolved.sourceCurrency : item.currency;
+      const converted = await convertToPKR(effectiveAmt, effectiveCur);
       const countsAsKhums =
         item.direction !== 'CREDIT_CARD_PAYMENT' &&
         item.direction !== 'TRANSFER' &&
         item.direction !== 'INCOME' &&
         (Boolean(item.isKhumsPayment) || item.category.toLowerCase() === 'khums');
-      const resolved = await resolveTransactionAccounts(item);
       const newTx: Transaction = {
         id: `sms-bulk-${Date.now()}-${i}`,
         date: item.date,
         transactionTime: item.transactionTime || getLocalTimeHHMM(),
         type: item.direction,
-        amount: item.amount,
-        currency: item.currency,
+        amount: effectiveAmt,
+        currency: effectiveCur,
         convertedAmountPKR: converted.amountPKR,
         fxRateUsed: converted.fxRate,
         category: countsAsKhums ? 'Khums' : resolved.category,

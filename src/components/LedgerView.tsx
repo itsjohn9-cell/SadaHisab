@@ -6,6 +6,7 @@ import {
   TransactionType,
   TransactionStatus
 } from '../types';
+import { formatAccountDisplayName, sortAccountsAlphabetically } from '../services/accountDisplay';
 import {
   formatCurrency,
   formatDatePretty,
@@ -624,9 +625,9 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
               className="w-full py-1.5 px-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
             >
               <option value="ALL">All Accounts &amp; Cards</option>
-              {accounts.map(acc => (
+              {sortAccountsAlphabetically(accounts).map(acc => (
                 <option key={acc.id} value={acc.id}>
-                  {acc.name} ({acc.currency})
+                  {formatAccountDisplayName(acc)} ({acc.currency})
                 </option>
               ))}
             </select>

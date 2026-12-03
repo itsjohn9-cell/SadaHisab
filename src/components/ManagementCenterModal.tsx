@@ -144,7 +144,7 @@ export const ManagementCenterModal: React.FC<ManagementCenterModalProps> = ({
         const sc = tx.subCategory.trim();
         subCatCount.set(sc, (subCatCount.get(sc) || 0) + 1);
       }
-      if (tx.merchantOrRecipient?.trim()) {
+      if (tx.merchantOrRecipient?.trim() && tx.type !== 'TRANSFER' && tx.type !== 'CREDIT_CARD_PAYMENT') {
         const m = tx.merchantOrRecipient.trim();
         benCount.set(m, (benCount.get(m) || 0) + 1);
       }

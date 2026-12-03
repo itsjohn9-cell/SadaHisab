@@ -5,6 +5,7 @@ import { db, recalculateAllAccountBalances } from '../db/db';
 import { convertCurrencySync } from '../services/fxService';
 import { formatCurrencyMasked, getLocalISODate, getLocalTimeHHMM } from '../utils/formatters';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
+import { formatAccountDisplayName, sortAccountsAlphabetically } from '../services/accountDisplay';
 
 const GENERAL_LOAN_OPTION_ID = '__GENERAL_LOAN__';
 
@@ -344,9 +345,9 @@ export const TransferModal: React.FC<TransferModalProps> = ({
               >
                 {mode === 'LOAN_REPAYMENT' ? (
                   <>
-                    {loanReceivables.map(a => (
+                    {sortAccountsAlphabetically(loanReceivables).map(a => (
                       <option key={a.id} value={a.id}>
-                        {a.name} ({formatCurrencyMasked(a.currentBalance || 0, a.currency, isPrivacyMasked)})
+                        {formatAccountDisplayName(a)} ({formatCurrencyMasked(a.currentBalance || 0, a.currency, isPrivacyMasked)})
                       </option>
                     ))}
                     {!loanReceivables.some(a => a.id === `general-loan-${effectiveCurrency.toLowerCase()}`) && (
@@ -354,9 +355,9 @@ export const TransferModal: React.FC<TransferModalProps> = ({
                     )}
                   </>
                 ) : (
-                  (mode === 'GIVE_LOAN' && bankDestinations.length > 0 ? bankDestinations : accounts).map(a => (
+                  sortAccountsAlphabetically(mode === 'GIVE_LOAN' && bankDestinations.length > 0 ? bankDestinations : accounts).map(a => (
                     <option key={a.id} value={a.id}>
-                      {a.name} ({formatCurrencyMasked(a.currentBalance || 0, a.currency, isPrivacyMasked)})
+                      {formatAccountDisplayName(a)} ({formatCurrencyMasked(a.currentBalance || 0, a.currency, isPrivacyMasked)})
                     </option>
                   ))
                 )}
@@ -381,9 +382,9 @@ export const TransferModal: React.FC<TransferModalProps> = ({
               >
                 {mode === 'GIVE_LOAN' ? (
                   <>
-                    {loanReceivables.map(a => (
+                    {sortAccountsAlphabetically(loanReceivables).map(a => (
                       <option key={a.id} value={a.id}>
-                        {a.name} ({formatCurrencyMasked(a.currentBalance || 0, a.currency, isPrivacyMasked)})
+                        {formatAccountDisplayName(a)} ({formatCurrencyMasked(a.currentBalance || 0, a.currency, isPrivacyMasked)})
                       </option>
                     ))}
                     {!loanReceivables.some(a => a.id === `general-loan-${effectiveCurrency.toLowerCase()}`) && (
@@ -391,18 +392,18 @@ export const TransferModal: React.FC<TransferModalProps> = ({
                     )}
                   </>
                 ) : (
-                  (mode === 'CREDIT_CARD_PAYMENT' && creditCards.length > 0
-                    ? creditCards
-                    : mode === 'LOAN_REPAYMENT' && bankDestinations.length > 0
-                    ? bankDestinations
-                    : accounts
-                  )
-                    .filter(a => a.id !== fromId)
-                    .map(a => (
-                      <option key={a.id} value={a.id}>
-                        {a.name} ({formatCurrencyMasked(a.currentBalance || 0, a.currency, isPrivacyMasked)})
-                      </option>
-                    ))
+                  sortAccountsAlphabetically(
+                    (mode === 'CREDIT_CARD_PAYMENT' && creditCards.length > 0
+                      ? creditCards
+                      : mode === 'LOAN_REPAYMENT' && bankDestinations.length > 0
+                      ? bankDestinations
+                      : accounts
+                    ).filter(a => a.id !== fromId)
+                  ).map(a => (
+                    <option key={a.id} value={a.id}>
+                      {formatAccountDisplayName(a)} ({formatCurrencyMasked(a.currentBalance || 0, a.currency, isPrivacyMasked)})
+                    </option>
+                  ))
                 )}
               </select>
             </div>

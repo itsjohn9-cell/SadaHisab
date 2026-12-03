@@ -473,6 +473,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           ? destinationAccountId || undefined
           : undefined,
       destinationAmount,
+      fxLocked: isDestAmountManuallyEdited || undefined,
       beneficiaryPhone: beneficiaryPhone.trim() || undefined,
       paymentChannel: paymentChannel.trim() || undefined,
       description: `${description.trim()}${noteSuffix}`.trim() || undefined,
