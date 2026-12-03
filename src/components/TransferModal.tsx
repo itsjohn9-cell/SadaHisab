@@ -426,7 +426,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">
-                Amount ({effectiveCurrency})
+                {isCrossCurrency ? `Source Cost (${effectiveCurrency})` : `Amount (${effectiveCurrency})`}
               </label>
               <input
                 type="number"
@@ -470,7 +470,15 @@ export const TransferModal: React.FC<TransferModalProps> = ({
                 type="number"
                 step="0.01"
                 value={destAmountOverride}
-                onChange={e => setDestAmountOverride(e.target.value)}
+                onChange={e => {
+                  const valStr = e.target.value;
+                  setDestAmountOverride(valStr);
+                  const valNum = parseFloat(valStr);
+                  if ((!amount || parseFloat(amount) <= 0) && fromAcc && toAcc && !isNaN(valNum) && valNum > 0) {
+                    const estSrc = convertCurrencySync(valNum, toAcc.currency, fromAcc.currency, fxRates);
+                    if (estSrc > 0) setAmount(estSrc.toFixed(2));
+                  }
+                }}
                 placeholder={`Exact ${toAcc.currency} received (optional override)`}
                 className="w-full px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-cyan-300 dark:border-cyan-800 text-xs font-mono text-slate-900 dark:text-white"
               />

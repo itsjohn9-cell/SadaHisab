@@ -17,10 +17,12 @@ import {
   X, 
   Check, 
   AlertCircle, 
-  KeyRound, 
+  KeyRound,
+  BookOpen,
   Clock,
   ShieldAlert
 } from 'lucide-react';
+import { AppGuideModal } from './AppGuideModal';
 
 interface SecuritySettingsModalProps {
   isOpen: boolean;
@@ -48,6 +50,7 @@ export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [isRegisteringBio, setIsRegisteringBio] = useState<boolean>(false);
+  const [isGuideOpen, setIsGuideOpen] = useState<boolean>(false);
 
   // Check biometric sensor support on open
   useEffect(() => {
@@ -430,6 +433,26 @@ export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
             </label>
           </div>
 
+          {/* App Guide & Documentation Pointer */}
+          <div className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 flex items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <BookOpen className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+              <div>
+                <div className="text-xs font-bold text-white">App Guide &amp; How Things Work</div>
+                <div className="text-[11px] text-slate-400">
+                  Loans, Cross-Currency Transfers, SMS Anti-Spam, [CC] Cards &amp; Manual FX Lock
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsGuideOpen(true)}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shrink-0"
+            >
+              Open Guide
+            </button>
+          </div>
+
           {/* Footer */}
           <div className="pt-3 border-t border-slate-800 flex justify-end space-x-2">
             <button
@@ -449,6 +472,7 @@ export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
 
         </form>
       </div>
+      <AppGuideModal isOpen={isGuideOpen} onClose={() => setIsGuideOpen(false)} />
     </div>
   );
 };

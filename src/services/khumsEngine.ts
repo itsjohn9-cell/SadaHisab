@@ -339,17 +339,28 @@ export async function recordKhumsPayment(params: {
   recipient: string;
   date: string;
   notes?: string;
+  overrideAmountPKR?: number;
+  overrideAccountAmount?: number;
 }): Promise<{ amountPKR: number; accountAmount: number; accountCurrency: Currency; remainingPKR: number }> {
-  const { year, amount, inputCurrency, accountId, recipient, date, notes } = params;
+  const { year, amount, inputCurrency, accountId, recipient, date, notes, overrideAmountPKR, overrideAccountAmount } = params;
   const account = await db.accounts.get(accountId);
   if (!account) {
     throw new Error('Selected payment account not found.');
   }
 
-  const [{ amountPKR }, { convertedAmount: accountAmount, rate: crossRate }] = await Promise.all([
+  const [{ amountPKR: autoPKR }, { convertedAmount: autoAccountAmt, rate: crossRate }] = await Promise.all([
     convertToPKR(amount, inputCurrency),
     convertBetweenCurrencies(amount, inputCurrency, account.currency)
   ]);
+
+  const isManualFx = Boolean(
+    (overrideAmountPKR !== undefined && overrideAmountPKR > 0) ||
+      (overrideAccountAmount !== undefined && overrideAccountAmount > 0)
+  );
+  const amountPKR =
+    overrideAmountPKR !== undefined && overrideAmountPKR > 0 ? overrideAmountPKR : autoPKR;
+  const accountAmount =
+    overrideAccountAmount !== undefined && overrideAccountAmount > 0 ? overrideAccountAmount : autoAccountAmt;
 
   const txDate = date || getLocalISODate();
   const existingTxs = await db.transactions.toArray();
@@ -376,6 +387,7 @@ export async function recordKhumsPayment(params: {
     currency: account.currency,
     convertedAmountPKR: amountPKR,
     fxRateUsed: crossRate,
+    fxLocked: isManualFx || undefined,
     category: 'Khums',
     subCategory: recipient || 'Khums Payment',
     merchantOrRecipient: recipient || 'Khums Distribution',

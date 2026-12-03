@@ -17,6 +17,7 @@ import {
   convertCurrencySync,
   getSupportedEntryCurrencies
 } from '../services/fxService';
+import { formatAccountDisplayName, sortAccountsAlphabetically } from '../services/accountDisplay';
 import {
   Scale,
   Lock,
@@ -88,6 +89,8 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
   const [payDate, setPayDate] = useState<string>(getLocalISODate());
   const [payNotes, setPayNotes] = useState<string>('');
   const [payAccountPreview, setPayAccountPreview] = useState<number>(0);
+  const [payManualPKR, setPayManualPKR] = useState<string>('');
+  const [isPayManualPKRLocked, setIsPayManualPKRLocked] = useState<boolean>(false);
   const [isPaying, setIsPaying] = useState<boolean>(false);
 
   const supportedCurrencies = useMemo(() => getSupportedEntryCurrencies(), []);
@@ -108,7 +111,18 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
     let cancelled = false;
     async function calc() {
       const val = parseFloat(payAmount);
-      if (!selectedPayAccount || isNaN(val) || val <= 0) {
+      if (isNaN(val) || val <= 0) {
+        if (!cancelled) {
+          setPayAccountPreview(0);
+          if (!isPayManualPKRLocked) setPayManualPKR('');
+        }
+        return;
+      }
+      if (!isPayManualPKRLocked) {
+        const autoPKR = convertCurrencySync(val, payCurrency, 'PKR', fxRates);
+        if (!cancelled) setPayManualPKR(autoPKR > 0 ? String(Math.round(autoPKR)) : '');
+      }
+      if (!selectedPayAccount) {
         if (!cancelled) setPayAccountPreview(0);
         return;
       }
@@ -119,7 +133,7 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [payAmount, payCurrency, selectedPayAccount]);
+  }, [payAmount, payCurrency, selectedPayAccount, fxRates, isPayManualPKRLocked]);
 
   const toDisplay = (amountPKR: number) =>
     convertCurrencySync(amountPKR, 'PKR', primaryCurrency, fxRates);
@@ -272,6 +286,7 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
     try {
       // Save current draft inputs first so payable matches what user sees
       await saveKhumsSnapshot(currentCalculation);
+      const parsedManualPKR = parseFloat(payManualPKR);
       const res = await recordKhumsPayment({
         year: selectedYear,
         amount: amt,
@@ -279,9 +294,15 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
         accountId: payAccountId,
         recipient: payRecipient.trim() || 'Khums',
         date: payDate,
-        notes: payNotes
+        notes: payNotes,
+        overrideAmountPKR:
+          isPayManualPKRLocked && !isNaN(parsedManualPKR) && parsedManualPKR > 0
+            ? parsedManualPKR
+            : undefined
       });
       setPayAmount('');
+      setPayManualPKR('');
+      setIsPayManualPKRLocked(false);
       setPayNotes('');
       setSaveSuccessMessage(
         `Paid ${formatCurrency(res.accountAmount, res.accountCurrency)} (${formatCurrency(
@@ -497,7 +518,10 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
               <label className="text-xs text-slate-400">Currency</label>
               <select
                 value={payCurrency}
-                onChange={e => setPayCurrency(e.target.value)}
+                onChange={e => {
+                  setPayCurrency(e.target.value as Currency);
+                  setIsPayManualPKRLocked(false);
+                }}
                 className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm font-semibold text-white"
               >
                 {supportedCurrencies.map(c => (
@@ -509,6 +533,36 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
             </div>
           </div>
 
+          {payCurrency !== 'PKR' && (
+            <div className="bg-purple-950/30 border border-purple-700/40 rounded-xl p-3 space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-purple-200">
+                  Base Currency Value (PKR) {isPayManualPKRLocked ? '• Manual Lock' : '• Live FX'}
+                </span>
+                {isPayManualPKRLocked && (
+                  <button
+                    type="button"
+                    onClick={() => setIsPayManualPKRLocked(false)}
+                    className="text-[11px] font-bold text-cyan-300 hover:text-white underline"
+                  >
+                    Reset to Live FX
+                  </button>
+                )}
+              </div>
+              <input
+                type="number"
+                step="any"
+                value={payManualPKR}
+                onChange={e => {
+                  setPayManualPKR(e.target.value);
+                  setIsPayManualPKRLocked(true);
+                }}
+                placeholder="Converted PKR amount (editable)"
+                className="w-full px-3 py-1.5 bg-slate-950 border border-purple-700/60 rounded-xl text-sm font-mono font-bold text-white"
+              />
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="text-xs text-slate-400">Subtract From Account</label>
@@ -517,9 +571,9 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
                 onChange={e => setPayAccountId(e.target.value)}
                 className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
               >
-                {accounts.map(a => (
+                {sortAccountsAlphabetically(accounts).map(a => (
                   <option key={a.id} value={a.id}>
-                    {a.name} ({a.currency})
+                    {formatAccountDisplayName(a)} ({a.currency})
                   </option>
                 ))}
               </select>

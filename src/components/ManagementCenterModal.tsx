@@ -6,7 +6,8 @@ import {
   Currency,
   Transaction
 } from '../types';
-import { db, recalculateAllAccountBalances } from '../db/db';
+import { createNewAccount, db, recalculateAllAccountBalances } from '../db/db';
+import { formatAccountDisplayName, sortAccountsAlphabetically } from '../services/accountDisplay';
 import {
   CategorySettings,
   DEFAULT_CATEGORY_SETTINGS,
@@ -97,6 +98,13 @@ export const ManagementCenterModal: React.FC<ManagementCenterModalProps> = ({
   const [isBusy, setIsBusy] = useState(false);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [isCardRegistryOpen, setIsCardRegistryOpen] = useState(false);
+  const [accountTypeFilter, setAccountTypeFilter] = useState<'ALL' | AccountType>('ALL');
+  const [showNewAccForm, setShowNewAccForm] = useState(false);
+  const [newAccName, setNewAccName] = useState('');
+  const [newAccType, setNewAccType] = useState<AccountType>('BANK');
+  const [newAccCurrency, setNewAccCurrency] = useState<Currency>('AED');
+  const [newAccBal, setNewAccBal] = useState('0');
+  const [newAccLast4, setNewAccLast4] = useState('');
 
   useEffect(() => {
     if (!isOpen) return;
@@ -734,24 +742,193 @@ export const ManagementCenterModal: React.FC<ManagementCenterModalProps> = ({
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2">
               <span className="text-xs text-slate-300">
-                Manage accounts below (rename or safely reassign before deleting), or edit SMS Last-4 Card &amp; Bank rules:
+                Your money accounts, debit/credit cards (`[CC]`), wallets &amp; loans (sorted A–Z).
               </span>
-              <button
-                type="button"
-                onClick={() => setIsCardRegistryOpen(true)}
-                className="px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-bold transition"
-              >
-                Open Last-4 Card &amp; Bank Registry ({cardMappings.length})
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowNewAccForm(v => !v)}
+                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition inline-flex items-center gap-1"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Add Bank / Card / Wallet</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsCardRegistryOpen(true)}
+                  className="px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-bold transition"
+                >
+                  Last-4 SMS Registry ({cardMappings.length})
+                </button>
+              </div>
             </div>
+
+            {showNewAccForm && (
+              <div className="bg-emerald-950/25 border border-emerald-700/50 rounded-xl p-3 space-y-2.5">
+                <div className="text-xs font-bold text-emerald-300">
+                  + Add New Bank, Debit Card, Credit Card [CC], or Wallet
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={newAccName}
+                    onChange={e => setNewAccName(e.target.value)}
+                    placeholder="e.g. ADCB Current Debit Card / ADCB CC Lulu / Etisalat Wallet"
+                    className="px-3 py-1.5 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      value={newAccType}
+                      onChange={e => setNewAccType(e.target.value as AccountType)}
+                      className="px-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white"
+                    >
+                      <option value="BANK">Bank / Debit Card</option>
+                      <option value="CREDIT_CARD">Credit Card [CC]</option>
+                      <option value="DIGITAL_WALLET">Digital Wallet</option>
+                      <option value="CASH">Cash</option>
+                      <option value="LOAN_RECEIVABLE">Loan Receivable</option>
+                      <option value="INVESTMENT">Investment</option>
+                    </select>
+                    <select
+                      value={newAccCurrency}
+                      onChange={e => setNewAccCurrency(e.target.value as Currency)}
+                      className="px-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white"
+                    >
+                      <option value="AED">AED</option>
+                      <option value="PKR">PKR</option>
+                      <option value="USD">USD</option>
+                      <option value="GBP">GBP</option>
+                      <option value="SAR">SAR</option>
+                      <option value="EUR">EUR</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center">
+                  <input
+                    type="number"
+                    step="any"
+                    value={newAccBal}
+                    onChange={e => setNewAccBal(e.target.value)}
+                    placeholder="Opening Balance (0)"
+                    className="px-3 py-1.5 bg-slate-950 border border-slate-700 rounded-xl text-xs font-mono text-white"
+                  />
+                  <input
+                    type="text"
+                    maxLength={4}
+                    value={newAccLast4}
+                    onChange={e => setNewAccLast4(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    placeholder="Card Last-4 Digits (optional)"
+                    className="px-3 py-1.5 bg-slate-950 border border-slate-700 rounded-xl text-xs font-mono text-white"
+                  />
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const clean = newAccName.trim();
+                        if (!clean) return;
+                        setIsBusy(true);
+                        try {
+                          const created = await createNewAccount({
+                            name: clean,
+                            type: newAccType,
+                            currency: newAccCurrency,
+                            initialBalance: parseFloat(newAccBal) || 0,
+                            isCustodial: false,
+                            isKhumsExempt: newAccType === 'CREDIT_CARD',
+                            country: newAccCurrency === 'AED' ? 'AE' : newAccCurrency === 'PKR' ? 'PK' : undefined
+                          });
+                          if (newAccLast4.length === 4) {
+                            await db.card_mappings.put({
+                              id: `map-${newAccLast4}-${Date.now()}`,
+                              last4: newAccLast4,
+                              cardName: clean,
+                              cardKind: newAccType === 'CREDIT_CARD' ? 'CREDIT' : 'DEBIT',
+                              entryType: newAccType === 'CREDIT_CARD' ? 'CARD' : 'BANK',
+                              accountId: created.id,
+                              currency: newAccCurrency,
+                              updatedAt: new Date().toISOString()
+                            });
+                            setCardMappings(await db.card_mappings.toArray());
+                          }
+                          setNewAccName('');
+                          setNewAccBal('0');
+                          setNewAccLast4('');
+                          setShowNewAccForm(false);
+                          setStatusBanner(`Added "${formatAccountDisplayName(created)}" (${created.currency}).`);
+                          onDataChanged();
+                        } finally {
+                          setIsBusy(false);
+                        }
+                      }}
+                      disabled={isBusy || !newAccName.trim()}
+                      className="flex-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold"
+                    >
+                      Save Account
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowNewAccForm(false)}
+                      className="px-2.5 py-1.5 bg-slate-800 text-slate-300 rounded-xl text-xs"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Filter & Search on Banks & Cards */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative flex-1 min-w-[180px]">
+                <Search className="h-3.5 w-3.5 text-slate-500 absolute left-3 top-2" />
+                <input
+                  type="text"
+                  placeholder="Search banks, cards, wallets..."
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  className="w-full pl-8 pr-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500"
+                />
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {(
+                  [
+                    { id: 'ALL', label: 'All' },
+                    { id: 'BANK', label: 'Banks / Debit' },
+                    { id: 'CREDIT_CARD', label: 'Credit Cards [CC]' },
+                    { id: 'DIGITAL_WALLET', label: 'Wallets' },
+                    { id: 'LOAN_RECEIVABLE', label: 'Loans' }
+                  ] as const
+                ).map(f => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setAccountTypeFilter(f.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                      accountTypeFilter === f.id
+                        ? 'bg-cyan-600 text-white border-cyan-500'
+                        : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-white'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="max-h-72 overflow-y-auto space-y-1.5 pr-1">
-              {accounts.map(acc =>
+              {sortAccountsAlphabetically(
+                accounts.filter(acc => {
+                  if (accountTypeFilter !== 'ALL' && acc.type !== accountTypeFilter) return false;
+                  if (q && !acc.name.toLowerCase().includes(q) && !acc.currency.toLowerCase().includes(q)) return false;
+                  return true;
+                })
+              ).map(acc =>
                 renderRow(
-                  `${acc.name} (${acc.currency})`,
+                  `${formatAccountDisplayName(acc)} (${acc.currency})`,
                   stats.accCount.get(acc.id) || 0,
                   () => openEditOrDelete('EDIT', 'ACCOUNT', acc.name, { id: acc.id, account: acc }),
                   () => openEditOrDelete('DELETE', 'ACCOUNT', acc.name, { id: acc.id, account: acc }),
-                  `${acc.type.replace('_', ' ')} • Bal: ${formatCurrency(acc.currentBalance || 0, acc.currency)}`
+                  `${acc.type.replace(/_/g, ' ')} • Bal: ${formatCurrency(acc.currentBalance || 0, acc.currency)}`
                 )
               )}
             </div>
@@ -760,33 +937,43 @@ export const ManagementCenterModal: React.FC<ManagementCenterModalProps> = ({
 
         {/* TAB 4: BENEFICIARIES */}
         {activeTab === 'BENEFICIARIES' && (
-          <div className="max-h-80 overflow-y-auto space-y-1.5 pr-1">
-            {allBeneficiaries
-              .filter(b => !q || b.toLowerCase().includes(q))
-              .map(b =>
-                renderRow(
-                  b,
-                  stats.benCount.get(b) || 0,
-                  () => openEditOrDelete('EDIT', 'BENEFICIARY', b),
-                  () => openEditOrDelete('DELETE', 'BENEFICIARY', b)
-                )
-              )}
+          <div className="space-y-2">
+            <div className="text-[11px] text-slate-400 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2">
+              <strong className="text-slate-200">Beneficiaries</strong> are the people, family members, or merchants you pay or lend to (e.g. Wife, Ali, Lulu) — separate from your own Bank/Card accounts.
+            </div>
+            <div className="max-h-72 overflow-y-auto space-y-1.5 pr-1">
+              {allBeneficiaries
+                .filter(b => !q || b.toLowerCase().includes(q))
+                .map(b =>
+                  renderRow(
+                    b,
+                    stats.benCount.get(b) || 0,
+                    () => openEditOrDelete('EDIT', 'BENEFICIARY', b),
+                    () => openEditOrDelete('DELETE', 'BENEFICIARY', b)
+                  )
+                )}
+            </div>
           </div>
         )}
 
         {/* TAB 5: CHANNELS */}
         {activeTab === 'CHANNELS' && (
-          <div className="max-h-80 overflow-y-auto space-y-1.5 pr-1">
-            {allChannels
-              .filter(c => !q || c.toLowerCase().includes(q))
-              .map(ch =>
-                renderRow(
-                  ch,
-                  stats.chCount.get(ch) || 0,
-                  () => openEditOrDelete('EDIT', 'CHANNEL', ch),
-                  () => openEditOrDelete('DELETE', 'CHANNEL', ch)
-                )
-              )}
+          <div className="space-y-2">
+            <div className="text-[11px] text-slate-400 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2">
+              <strong className="text-slate-200">Payment Channels</strong> track <em>how</em> a payment traveled (e.g. Raast, IBFT, Debit Card, Apple Pay) for optional reporting, while <strong className="text-slate-200">Banks &amp; Cards</strong> hold your actual balances.
+            </div>
+            <div className="max-h-72 overflow-y-auto space-y-1.5 pr-1">
+              {allChannels
+                .filter(c => !q || c.toLowerCase().includes(q))
+                .map(ch =>
+                  renderRow(
+                    ch,
+                    stats.chCount.get(ch) || 0,
+                    () => openEditOrDelete('EDIT', 'CHANNEL', ch),
+                    () => openEditOrDelete('DELETE', 'CHANNEL', ch)
+                  )
+                )}
+            </div>
           </div>
         )}
 

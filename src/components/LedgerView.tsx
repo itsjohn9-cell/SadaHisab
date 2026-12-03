@@ -28,6 +28,7 @@ import {
   PlusCircle,
   Check,
   Pencil,
+  Copy,
   Download,
   FileSpreadsheet,
   Paperclip,
@@ -78,6 +79,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   >('DATE_DESC');
 
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [duplicatingTx, setDuplicatingTx] = useState<Transaction | null>(null);
   const [previewTx, setPreviewTx] = useState<Transaction | null>(null);
   const [previewBlobs, setPreviewBlobs] = useState<Record<string, ReceiptBlobRecord>>({});
 
@@ -814,6 +816,14 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                         >
                           <Pencil className="h-3 w-3" />
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setDuplicatingTx(tx)}
+                          className="p-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                          title="Duplicate as new entry"
+                        >
+                          <Copy className="h-3 w-3" />
+                        </button>
                         {tx.status === 'NEEDS_REVIEW' && (
                           <button
                             type="button"
@@ -1038,6 +1048,14 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                           >
                             <Pencil className="h-3.5 w-3.5" />
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => setDuplicatingTx(tx)}
+                            className="p-1 rounded-lg hover:bg-emerald-950/60 text-slate-400 hover:text-emerald-300 transition"
+                            title="Duplicate as new entry"
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                          </button>
                           {tx.status === 'NEEDS_REVIEW' && (
                             <button
                               type="button"
@@ -1067,14 +1085,19 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
         </div>
       </div>
 
-      {/* Edit Transaction Modal */}
+      {/* Edit / Duplicate Transaction Modal */}
       <TransactionModal
-        isOpen={Boolean(editingTx)}
-        onClose={() => setEditingTx(null)}
+        isOpen={Boolean(editingTx) || Boolean(duplicatingTx)}
+        onClose={() => {
+          setEditingTx(null);
+          setDuplicatingTx(null);
+        }}
         accounts={accounts}
         editingTransaction={editingTx}
+        duplicateFrom={duplicatingTx}
         onSuccess={() => {
           setEditingTx(null);
+          setDuplicatingTx(null);
           onRefreshData();
         }}
       />

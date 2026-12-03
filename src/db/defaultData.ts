@@ -804,6 +804,18 @@ export const DEFAULT_ACCOUNTS: Account[] = [
     "isKhumsExempt": false,
     "country": "AE",
     "notes": "Dubai Misc"
+  },
+  {
+    "id": "etisalat-wallet-aed",
+    "name": "Etisalat Wallet (e& money)",
+    "type": "DIGITAL_WALLET",
+    "currency": "AED",
+    "initialBalance": 0.0,
+    "currentBalance": 0.0,
+    "isCustodial": false,
+    "isKhumsExempt": false,
+    "country": "AE",
+    "notes": "e& money UAE Digital Wallet"
   }
 ];
 

@@ -1238,4 +1238,99 @@ Product number
     expect((await db.accounts.get('bank-pkr'))?.currentBalance).toBe(50000 + crossLoanPKR);
     expect((await db.accounts.get('general-loan-pkr'))?.currentBalance).toBe(0);
   });
+
+  it('blocks promo/advertising SMS, merges duplicate SMS into one entry, and learns from dismissed templates', async () => {
+    const store = new Map<string, string>();
+    const prevLS = (globalThis as any).localStorage;
+    (globalThis as any).localStorage = {
+      getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+      setItem: (k: string, v: string) => store.set(k, String(v)),
+      removeItem: (k: string) => store.delete(k),
+      clear: () => store.clear()
+    };
+    try {
+      const { isPromotionalOrSpamSMS } = await import('../smsParser');
+      const { stageParsedResults, removeStagedInboxItem, clearStagedInbox } = await import('../magicQueue');
+      clearStagedInbox();
+
+      expect(
+        isPromotionalOrSpamSMS('Exclusive Offer! Get up to 50% off at Carrefour. Apply now! T&C apply')
+      ).toBe(true);
+      expect(
+        isPromotionalOrSpamSMS('Your ADCB Card *4412 was debited for AED 120.00 at Carrefour')
+      ).toBe(false);
+
+      const promoParsed = await parseSMSMessage(
+        'Exclusive Offer! Get up to 50% off on dining. Limited time offer. Apply now!',
+        []
+      );
+      expect(promoParsed.isOTPBlocked).toBe(true);
+
+      // Smart duplicate merge: two alerts on same date, currency, and amount -> 1 merged entry
+      const first = await parseSMSMessage('Your Card was debited for AED 250.00 on 2026-12-03', []);
+      const second = await parseSMSMessage('ADCB Purchase on Card *4412 for AED 250.00 at Lulu Hypermarket on 2026-12-03 14:10', []);
+      const staged1 = stageParsedResults([first], 'AUTO_NOTIFICATION');
+      expect(staged1.allStaged.length).toBe(1);
+      const staged2 = stageParsedResults([second], 'MANUAL_PASTE');
+      expect(staged2.allStaged.length).toBe(1);
+      expect(staged2.allStaged[0].cardLast4).toBe('4412');
+      expect(staged2.allStaged[0].transactionTime).toBe('14:10');
+
+      // Historical deletion learning: dismissing same template twice auto-blocks 3rd
+      removeStagedInboxItem(staged2.allStaged[0].id);
+      const s1 = await parseSMSMessage('Alert: Promo voucher AED 15.00 credited to loyalty portal', []);
+      const r1 = stageParsedResults([s1], 'AUTO_NOTIFICATION');
+      if (r1.allStaged[0]) removeStagedInboxItem(r1.allStaged[0].id);
+      const s2 = await parseSMSMessage('Alert: Promo voucher AED 25.00 credited to loyalty portal', []);
+      const r2 = stageParsedResults([s2], 'AUTO_NOTIFICATION');
+      if (r2.allStaged[0]) removeStagedInboxItem(r2.allStaged[0].id);
+      const s3 = await parseSMSMessage('Alert: Promo voucher AED 35.00 credited to loyalty portal', []);
+      const r3 = stageParsedResults([s3], 'AUTO_NOTIFICATION');
+      expect(r3.added.length).toBe(0);
+      clearStagedInbox();
+    } finally {
+      (globalThis as any).localStorage = prevLS;
+    }
+  });
+
+  it('includes Etisalat Wallet, formats [CC] & sorts A-Z, and locks manual GBP Khums conversion', async () => {
+    const { formatAccountDisplayName, sortAccountsAlphabetically } = await import('../accountDisplay');
+    const { recordKhumsPayment } = await import('../khumsEngine');
+
+    expect(DEFAULT_ACCOUNTS.some(a => a.id === 'etisalat-wallet-aed')).toBe(true);
+
+    const sorted = sortAccountsAlphabetically([
+      { name: 'Zain Wallet', type: 'DIGITAL_WALLET' },
+      { name: 'Emirates NBD Main', type: 'CREDIT_CARD' },
+      { name: 'ADCB Current Account', type: 'BANK' }
+    ]);
+    expect(sorted[0].name).toBe('ADCB Current Account');
+    expect(formatAccountDisplayName(sorted[1])).toBe('Emirates NBD Main [CC]');
+
+    await db.accounts.add({
+      id: 'adcb-aed',
+      name: 'ADCB (AED)',
+      type: 'BANK',
+      currency: 'AED',
+      initialBalance: 5000,
+      currentBalance: 5000,
+      isCustodial: false,
+      isKhumsExempt: false,
+      country: 'AE'
+    });
+    await db.fx_rates.bulkPut(DEFAULT_FX_RATES);
+    const res = await recordKhumsPayment({
+      year: 2026,
+      amount: 100,
+      inputCurrency: 'GBP',
+      accountId: 'adcb-aed',
+      recipient: 'Al Qaim',
+      date: '2026-12-03',
+      overrideAmountPKR: 37500
+    });
+    expect(res.amountPKR).toBe(37500);
+    const savedTx = (await db.transactions.toArray()).find(t => t.category === 'Khums');
+    expect(savedTx?.fxLocked).toBe(true);
+    expect(savedTx?.convertedAmountPKR).toBe(37500);
+  });
 });

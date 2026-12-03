@@ -512,6 +512,7 @@ export const App: React.FC = () => {
         onTogglePrivacyMask={handleTogglePrivacyMask}
         khumsPendingBadge={khumsPendingBadge}
         needsReviewCount={needsReviewCount}
+        stagedInboxCount={stagedInboxCount}
         sheetSyncStatus={sheetSyncStatus}
         sheetOutboxCount={sheetOutboxCount}
         onSyncSheetNow={handleSyncSheetNow}

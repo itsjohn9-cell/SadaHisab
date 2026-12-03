@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   parseBulkSMSMessages
 } from '../services/smsParser';
+import { formatAccountDisplayName, sortAccountsAlphabetically } from '../services/accountDisplay';
 import { validateTransactionSafeguard, pushAppNotification } from '../services/syncGuard';
 import {
   StagedInboxItem,
@@ -409,16 +410,32 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
       const dstId = item.destinationAccountId || pickDefaultDestinationId(item.direction, srcId, item.rawText);
       const srcAcc = accounts.find(a => a.id === srcId);
       const dstAcc = accounts.find(a => a.id === dstId);
+      let srcAmt = item.amount;
+      let srcCur = srcAcc?.currency || item.currency;
       let destAmt = item.destinationAmount;
-      if (dstAcc && srcAcc && dstAcc.currency !== (item.currency || srcAcc.currency) && (!destAmt || destAmt <= 0)) {
-        const conv = await convertBetweenCurrencies(item.amount, item.currency || srcAcc.currency, dstAcc.currency);
-        destAmt = conv.convertedAmount;
+      if (dstAcc && srcAcc && dstAcc.currency !== srcAcc.currency) {
+        if (item.currency === dstAcc.currency) {
+          if (!destAmt || destAmt <= 0) destAmt = item.amount;
+          const convSrc = await convertBetweenCurrencies(destAmt, dstAcc.currency, srcAcc.currency);
+          srcAmt = convSrc.convertedAmount;
+          srcCur = srcAcc.currency;
+        } else if (!destAmt || destAmt <= 0) {
+          const conv = await convertBetweenCurrencies(item.amount, item.currency || srcAcc.currency, dstAcc.currency);
+          destAmt = conv.convertedAmount;
+        }
       }
       return {
         sourceAccountId: srcId,
         destinationAccountId: dstId,
         destinationAmount: destAmt,
-        category: item.direction === 'CREDIT_CARD_PAYMENT' ? 'Credit Card Payment' : 'Transfer'
+        sourceAmount: srcAmt,
+        sourceCurrency: srcCur,
+        category:
+          item.direction === 'CREDIT_CARD_PAYMENT'
+            ? 'Credit Card Payment'
+            : item.category === 'Loan'
+            ? 'Loan'
+            : 'Transfer'
       };
     }
     return {
@@ -472,21 +489,23 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
       return;
     }
 
-    const converted = await convertToPKR(item.amount, item.currency);
+    const resolved = await resolveTransactionAccounts(item);
+    const effectiveAmt = 'sourceAmount' in resolved && resolved.sourceAmount !== undefined ? resolved.sourceAmount : item.amount;
+    const effectiveCur = 'sourceCurrency' in resolved && resolved.sourceCurrency !== undefined ? resolved.sourceCurrency : item.currency;
+    const converted = await convertToPKR(effectiveAmt, effectiveCur);
     const countsAsKhums =
       item.direction !== 'CREDIT_CARD_PAYMENT' &&
       item.direction !== 'TRANSFER' &&
       item.direction !== 'INCOME' &&
       (Boolean(item.isKhumsPayment) || item.category.toLowerCase() === 'khums');
-    const resolved = await resolveTransactionAccounts(item);
 
     const newTx: Transaction = {
       id: `sms-tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       date: item.date,
       transactionTime: item.transactionTime || getLocalTimeHHMM(),
       type: item.direction,
-      amount: item.amount,
-      currency: item.currency,
+      amount: effectiveAmt,
+      currency: effectiveCur,
       convertedAmountPKR: converted.amountPKR,
       fxRateUsed: converted.fxRate,
       category: countsAsKhums ? 'Khums' : resolved.category,
@@ -1205,7 +1224,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                                 ...accounts.filter(a => a.type !== 'LOAN_RECEIVABLE' && a.id !== item.inferredAccountId)
                               ]
                             : accounts.filter(a => a.id !== item.inferredAccountId);
-                          const crossCurrency = Boolean(dstAcc && srcAcc && dstAcc.currency !== (item.currency || srcAcc.currency));
+                          const crossCurrency = Boolean(dstAcc && srcAcc && dstAcc.currency !== srcAcc.currency);
                           return (
                             <div className="space-y-2">
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1229,9 +1248,9 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                                     }}
                                     className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
                                   >
-                                    {srcOptions.map(acc => (
+                                    {sortAccountsAlphabetically(srcOptions).map(acc => (
                                       <option key={acc.id} value={acc.id}>
-                                        {acc.name}
+                                        {formatAccountDisplayName(acc)}
                                         {acc.cardLast4 ? ` (*${acc.cardLast4})` : ''} ({acc.currency})
                                       </option>
                                     ))}
@@ -1257,32 +1276,60 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                                     }
                                     className="w-full px-2 py-1.5 bg-slate-900 border border-emerald-700/60 rounded-lg text-white"
                                   >
-                                    {destOptions.map(acc => (
+                                    {sortAccountsAlphabetically(destOptions).map(acc => (
                                       <option key={acc.id} value={acc.id}>
-                                        {acc.name}
-                                        {acc.type === 'CREDIT_CARD' ? ' [Card]' : ''} ({acc.currency})
+                                        {formatAccountDisplayName(acc)} ({acc.currency})
                                       </option>
                                     ))}
                                   </select>
                                 </div>
                               </div>
-                              {crossCurrency && dstAcc && (
-                                <div>
-                                  <label className="text-[10px] text-cyan-300 block mb-1">
-                                    Amount Credited in {dstAcc.currency} (Optional — auto-converted if blank)
-                                  </label>
-                                  <input
-                                    type="number"
-                                    step="any"
-                                    value={item.destinationAmount ?? ''}
-                                    placeholder={`Auto-convert to ${dstAcc.currency}`}
-                                    onChange={e =>
-                                      handleUpdateField(item.id, {
-                                        destinationAmount: e.target.value ? parseFloat(e.target.value) : undefined
-                                      })
-                                    }
-                                    className="w-full px-2.5 py-1.5 bg-slate-900 border border-cyan-700/60 rounded-lg text-white font-mono"
-                                  />
+                              {crossCurrency && dstAcc && srcAcc && (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 bg-cyan-950/25 border border-cyan-800/40 rounded-lg p-2">
+                                  <div>
+                                    <label className="text-[10px] text-rose-300 block mb-1">
+                                      Source Cost ({srcAcc.currency})
+                                    </label>
+                                    <input
+                                      type="number"
+                                      step="any"
+                                      value={item.currency === srcAcc.currency ? (item.amount || '') : ''}
+                                      placeholder={`Auto-calc in ${srcAcc.currency}`}
+                                      onChange={e => {
+                                        const val = parseFloat(e.target.value) || 0;
+                                        const preservedDest =
+                                          item.destinationAmount ??
+                                          (item.currency === dstAcc.currency ? item.amount : undefined);
+                                        handleUpdateField(item.id, {
+                                          amount: val,
+                                          currency: srcAcc.currency,
+                                          destinationAmount: preservedDest
+                                        });
+                                      }}
+                                      className="w-full px-2.5 py-1.5 bg-slate-900 border border-rose-700/50 rounded-lg text-white font-mono"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="text-[10px] text-cyan-300 block mb-1">
+                                      Destination Credit ({dstAcc.currency})
+                                    </label>
+                                    <input
+                                      type="number"
+                                      step="any"
+                                      value={
+                                        item.destinationAmount ??
+                                        (item.currency === dstAcc.currency ? item.amount : '')
+                                      }
+                                      placeholder={`Auto-convert to ${dstAcc.currency}`}
+                                      onChange={e => {
+                                        const val = e.target.value ? parseFloat(e.target.value) : undefined;
+                                        handleUpdateField(item.id, {
+                                          destinationAmount: val
+                                        });
+                                      }}
+                                      className="w-full px-2.5 py-1.5 bg-slate-900 border border-cyan-700/60 rounded-lg text-white font-mono"
+                                    />
+                                  </div>
                                 </div>
                               )}
                               <div className="text-[10px] text-emerald-300 bg-emerald-950/30 border border-emerald-800/40 rounded-lg px-2.5 py-1.5">

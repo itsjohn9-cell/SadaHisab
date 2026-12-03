@@ -13,6 +13,7 @@ export interface StagedInboxItem extends ParsedSMSResult {
 
 const STAGED_INBOX_STORAGE_KEY = 'SADA_HISAB_STAGED_INBOX_V1';
 const DISMISSED_FINGERPRINTS_KEY = 'SADA_HISAB_DISMISSED_SMS_FP_V1';
+const DISMISSED_PATTERNS_KEY = 'SADA_HISAB_DISMISSED_SMS_PATTERNS_V1';
 export const STAGED_QUEUE_EVENT = 'sadacash-staged-queue-changed';
 
 function emitQueueChange(count: number) {
@@ -72,6 +73,44 @@ function rememberDismissedFingerprints(fps: string[]): void {
   } catch {}
 }
 
+function makeTemplateSignature(rawText: string): string {
+  return (rawText || '')
+    .toLowerCase()
+    .replace(/\b\d+(?:[.,]\d+)?\b/g, '#')
+    .replace(/[^a-z#\s:]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 72);
+}
+
+function loadDismissedPatternCounts(): Record<string, number> {
+  try {
+    if (typeof localStorage === 'undefined') return {};
+    const raw = localStorage.getItem(DISMISSED_PATTERNS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function rememberDismissedPatterns(rawTexts: string[]): void {
+  if (rawTexts.length === 0) return;
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const counts = loadDismissedPatternCounts();
+    for (const raw of rawTexts) {
+      const sig = makeTemplateSignature(raw);
+      if (sig.length >= 12) {
+        counts[sig] = (counts[sig] || 0) + 1;
+      }
+    }
+    const entries = Object.entries(counts).slice(-200);
+    localStorage.setItem(DISMISSED_PATTERNS_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {}
+}
+
 export function stageParsedResults(
   parsedList: ParsedSMSResult[],
   source: 'MANUAL_PASTE' | 'AUTO_NOTIFICATION',
@@ -82,10 +121,13 @@ export function stageParsedResults(
   allStaged: StagedInboxItem[];
 } {
   const existing = loadStagedInbox();
-  const seen = new Set(existing.map(makeFingerprint));
+  const working = [...existing];
+  const seen = new Set(working.map(makeFingerprint));
   const dismissed = loadDismissedFingerprints();
+  const dismissedPatterns = loadDismissedPatternCounts();
   const added: StagedInboxItem[] = [];
   const blocked: ParsedSMSResult[] = [];
+  let mergedExisting = false;
 
   for (const res of parsedList) {
     if (res.isOTPBlocked) {
@@ -94,18 +136,64 @@ export function stageParsedResults(
     }
     const fp = makeFingerprint(res);
     if (seen.has(fp) || dismissed.has(fp)) continue;
-    seen.add(fp);
 
-    added.push({
+    // Learn from historical deletions: if user dismissed this SMS template 2+ times, skip it
+    const sig = makeTemplateSignature(res.rawText);
+    if (sig && (dismissedPatterns[sig] || 0) >= 2) {
+      blocked.push({ ...res, isOTPBlocked: true, ruleApplied: 'LEARNED_DISMISSED_PATTERN' });
+      continue;
+    }
+
+    // Smart duplicate merge: same date, currency, and amount -> enrich existing entry instead of duplicating
+    if (res.amount > 0) {
+      const dupIdx = working.findIndex(
+        item =>
+          item.date === res.date &&
+          item.currency === res.currency &&
+          Math.abs((item.amount || 0) - res.amount) < 0.01
+      );
+      if (dupIdx >= 0) {
+        const cur = working[dupIdx];
+        const nextMerchant =
+          (!cur.merchantOrRecipient || cur.merchantOrRecipient === 'Unknown Merchant') &&
+          res.merchantOrRecipient &&
+          res.merchantOrRecipient !== 'Unknown Merchant'
+            ? res.merchantOrRecipient
+            : cur.merchantOrRecipient;
+        const mergedRaw =
+          cur.rawText && res.rawText && !cur.rawText.includes(res.rawText.slice(0, 30))
+            ? `${cur.rawText} | Merged: ${res.rawText}`
+            : cur.rawText;
+        working[dupIdx] = {
+          ...cur,
+          cardLast4: cur.cardLast4 || res.cardLast4,
+          cardLast4Matched: cur.cardLast4Matched || res.cardLast4Matched,
+          transactionTime: cur.transactionTime || res.transactionTime,
+          availableLimit: cur.availableLimit ?? res.availableLimit,
+          merchantOrRecipient: nextMerchant,
+          beneficiaryPhone: cur.beneficiaryPhone || res.beneficiaryPhone,
+          paymentChannel: cur.paymentChannel || res.paymentChannel,
+          rawText: mergedRaw
+        };
+        mergedExisting = true;
+        seen.add(fp);
+        continue;
+      }
+    }
+
+    seen.add(fp);
+    const newItem: StagedInboxItem = {
       ...res,
       id: `staged-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       source,
       capturedAt: new Date().toISOString(),
       packageName
-    });
+    };
+    added.push(newItem);
+    working.unshift(newItem);
   }
 
-  const allStaged = added.length > 0 ? saveStagedInbox([...added, ...existing]) : existing;
+  const allStaged = added.length > 0 || mergedExisting ? saveStagedInbox(working) : existing;
   return { added, blocked, allStaged };
 }
 
@@ -122,6 +210,7 @@ export function removeStagedInboxItem(id: string): StagedInboxItem[] {
   const target = current.find(item => item.id === id);
   if (target) {
     rememberDismissedFingerprints([makeFingerprint(target)]);
+    rememberDismissedPatterns([target.rawText]);
   }
   const updated = current.filter(item => item.id !== id);
   return saveStagedInbox(updated);
@@ -130,6 +219,7 @@ export function removeStagedInboxItem(id: string): StagedInboxItem[] {
 export function clearStagedInbox(): StagedInboxItem[] {
   const current = loadStagedInbox();
   rememberDismissedFingerprints(current.map(makeFingerprint));
+  rememberDismissedPatterns(current.map(i => i.rawText));
   return saveStagedInbox([]);
 }
 

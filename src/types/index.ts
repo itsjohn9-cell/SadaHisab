@@ -69,6 +69,7 @@ export interface Transaction {
   currency: Currency;
   convertedAmountPKR: number;
   fxRateUsed: number;
+  fxLocked?: boolean;
   category: string;
   subCategory?: string;
   merchantOrRecipient?: string;

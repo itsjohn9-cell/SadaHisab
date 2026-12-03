@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   Account,
+  AccountType,
   Currency,
   TransactionType,
   Transaction,
@@ -16,8 +17,9 @@ import {
   convertToPKR,
   getSupportedEntryCurrencies
 } from '../services/fxService';
-import { formatCurrency, getLocalISODate, getLocalYearMonth } from '../utils/formatters';
-import { db, deleteReceiptBlob, recalculateAllAccountBalances, saveReceiptAttachment } from '../db/db';
+import { formatCurrency, getLocalISODate, getLocalTimeHHMM, getLocalYearMonth } from '../utils/formatters';
+import { createNewAccount, db, deleteReceiptBlob, recalculateAllAccountBalances, saveReceiptAttachment } from '../db/db';
+import { formatAccountDisplayName, sortAccountsAlphabetically } from '../services/accountDisplay';
 import {
   adjustKhumsPaymentDelta,
   applyKhumsPaymentToSnapshot,
@@ -42,14 +44,18 @@ interface TransactionModalProps {
   accounts: Account[];
   fxRates?: FXRate[];
   editingTransaction?: Transaction | null;
+  duplicateFrom?: Transaction | null;
   onSuccess: () => void;
 }
+
+const ADD_NEW_ACCOUNT_OPTION = '__ADD_NEW_ACCOUNT__';
 
 export const TransactionModal: React.FC<TransactionModalProps> = ({
   isOpen,
   onClose,
   accounts,
   editingTransaction,
+  duplicateFrom,
   onSuccess
 }) => {
   const [type, setType] = useState<TransactionType>('EXPENSE');
@@ -95,6 +101,15 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [historicalChannels, setHistoricalChannels] = useState<string[]>([]);
   const [beneficiarySuggestions, setBeneficiarySuggestions] = useState<string[]>([]);
   const [isSplitMode, setIsSplitMode] = useState<boolean>(false);
+  const [localAddedAccounts, setLocalAddedAccounts] = useState<Account[]>([]);
+  const [quickAddTarget, setQuickAddTarget] = useState<'SOURCE' | 'DEST' | null>(null);
+  const [quickAccName, setQuickAccName] = useState<string>('');
+  const [quickAccType, setQuickAccType] = useState<AccountType>('DIGITAL_WALLET');
+  const [quickAccCurrency, setQuickAccCurrency] = useState<Currency>('AED');
+  const allModalAccounts = React.useMemo(
+    () => sortAccountsAlphabetically([...accounts, ...localAddedAccounts.filter(la => !accounts.some(a => a.id === la.id))]),
+    [accounts, localAddedAccounts]
+  );
   const [splitRows, setSplitRows] = useState<
     { id: string; category: string; subCategory: string; amount: number; note: string }[]
   >([
@@ -129,54 +144,58 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setAvailableKhumsYears(yrs);
     });
 
-    if (editingTransaction) {
-      setType(editingTransaction.type);
-      setAmount(editingTransaction.amount);
-      setCurrency(editingTransaction.currency);
-      const txDate = editingTransaction.date || getLocalISODate();
+    const seed = editingTransaction || duplicateFrom;
+    const isDuplicateMode = Boolean(!editingTransaction && duplicateFrom);
+    if (seed) {
+      setType(seed.type);
+      setAmount(seed.amount);
+      setCurrency(seed.currency);
+      const todayIso = getLocalISODate();
+      const txDate = isDuplicateMode ? todayIso : (seed.date || todayIso);
       setDate(txDate);
-      setTransactionTime(editingTransaction.transactionTime || '');
-      setCategory(editingTransaction.category || (editingTransaction.type === 'INCOME' ? 'Salary / Paycheck' : 'Grocery'));
-      setSubCategory(editingTransaction.subCategory || '');
+      setTransactionTime(isDuplicateMode ? getLocalTimeHHMM() : (seed.transactionTime || ''));
+      setCategory(seed.category || (seed.type === 'INCOME' ? 'Salary / Paycheck' : 'Grocery'));
+      setSubCategory(seed.subCategory || '');
       setCustomCategory('');
-      setMerchantOrRecipient(editingTransaction.merchantOrRecipient || '');
-      setSourceAccountId(editingTransaction.sourceAccountId || '');
-      setDestinationAccountId(editingTransaction.destinationAccountId || '');
-      setBeneficiaryPhone(editingTransaction.beneficiaryPhone || '');
-      setPaymentChannel(editingTransaction.paymentChannel || '');
+      setMerchantOrRecipient(seed.merchantOrRecipient || '');
+      setSourceAccountId(seed.sourceAccountId || '');
+      setDestinationAccountId(seed.destinationAccountId || '');
+      setBeneficiaryPhone(seed.beneficiaryPhone || '');
+      setPaymentChannel(seed.paymentChannel || '');
       setBillingMonth(
-        editingTransaction.billingMonth && /^\d{4}-\d{2}$/.test(editingTransaction.billingMonth)
-          ? editingTransaction.billingMonth
+        !isDuplicateMode && seed.billingMonth && /^\d{4}-\d{2}$/.test(seed.billingMonth)
+          ? seed.billingMonth
           : txDate.slice(0, 7)
       );
-      setMonthsCovered(editingTransaction.monthsCovered || 1);
-      setSubBeneficiary(editingTransaction.subBeneficiary || '');
+      setMonthsCovered(seed.monthsCovered || 1);
+      setSubBeneficiary(seed.subBeneficiary || '');
       setShowAdditionalInfo(
-        Boolean(editingTransaction.paymentChannel || editingTransaction.subBeneficiary || (editingTransaction.monthsCovered && editingTransaction.monthsCovered > 1))
+        Boolean(seed.paymentChannel || seed.subBeneficiary || (seed.monthsCovered && seed.monthsCovered > 1))
       );
-      setDescription(editingTransaction.description || '');
-      setItemizedList(editingTransaction.itemizedList || '');
+      setDescription(seed.description || '');
+      setItemizedList(seed.itemizedList || '');
       setReceiptAmountStr(
-        editingTransaction.receiptAmount !== undefined ? String(editingTransaction.receiptAmount) : ''
+        seed.receiptAmount !== undefined ? String(seed.receiptAmount) : ''
       );
-      setAttachments(editingTransaction.attachments || []);
-      if (editingTransaction.destinationAmount !== undefined) {
-        setCustomDestAmount(String(editingTransaction.destinationAmount));
-        setConvertedDestCur(editingTransaction.destinationAmount);
+      setAttachments(isDuplicateMode ? [] : (seed.attachments || []));
+      if (seed.destinationAmount !== undefined) {
+        setCustomDestAmount(String(seed.destinationAmount));
+        setConvertedDestCur(seed.destinationAmount);
         setIsDestAmountManuallyEdited(true);
       } else {
         setCustomDestAmount('');
         setIsDestAmountManuallyEdited(false);
       }
       const wasKhums =
-        Boolean(editingTransaction.isKhumsPayment) ||
-        (editingTransaction.category || '').toLowerCase() === 'khums';
+        Boolean(seed.isKhumsPayment) ||
+        (seed.category || '').toLowerCase() === 'khums';
       setIsKhumsPayment(wasKhums);
-      if (editingTransaction.khumsCycleYear) {
-        setKhumsCycleYear(editingTransaction.khumsCycleYear);
-      } else if (wasKhums && editingTransaction.billingMonth && /^\d{4}$/.test(editingTransaction.billingMonth)) {
-        setKhumsCycleYear(Number(editingTransaction.billingMonth));
+      if (seed.khumsCycleYear) {
+        setKhumsCycleYear(seed.khumsCycleYear);
+      } else if (wasKhums && seed.billingMonth && /^\d{4}$/.test(seed.billingMonth)) {
+        setKhumsCycleYear(Number(seed.billingMonth));
       }
+      setIsSplitMode(false);
     } else {
       const now = new Date();
       const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -204,16 +223,16 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setIsKhumsPayment(false);
       setIsSplitMode(false);
     }
-  }, [isOpen, editingTransaction]);
+  }, [isOpen, editingTransaction, duplicateFrom]);
 
   useEffect(() => {
-    if (!editingTransaction && category.toLowerCase() === 'khums' && type === 'EXPENSE') {
+    if (!editingTransaction && !duplicateFrom && category.toLowerCase() === 'khums' && type === 'EXPENSE') {
       setIsKhumsPayment(true);
     }
-  }, [category, type, editingTransaction]);
+  }, [category, type, editingTransaction, duplicateFrom]);
 
   useEffect(() => {
-    if (!isOpen || editingTransaction) return;
+    if (!isOpen || editingTransaction || duplicateFrom) return;
     const defaultAcc =
       accounts.find(a => a.currency === currency && a.currentBalance > 0) ||
       accounts.find(a => a.currency === currency) ||
@@ -590,6 +609,28 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     onClose();
   };
 
+  const handleQuickCreateAccount = async () => {
+    const cleanName = quickAccName.trim();
+    if (!cleanName || !quickAddTarget) return;
+    const created = await createNewAccount({
+      name: cleanName,
+      type: quickAccType,
+      currency: quickAccCurrency,
+      initialBalance: 0,
+      isCustodial: false,
+      isKhumsExempt: quickAccType === 'CREDIT_CARD',
+      country: quickAccCurrency === 'AED' ? 'AE' : quickAccCurrency === 'PKR' ? 'PK' : undefined
+    });
+    setLocalAddedAccounts(prev => [...prev, created]);
+    if (quickAddTarget === 'SOURCE') {
+      setSourceAccountId(created.id);
+    } else {
+      setDestinationAccountId(created.id);
+    }
+    setQuickAccName('');
+    setQuickAddTarget(null);
+  };
+
   if (!isOpen) return null;
 
   return (
@@ -597,7 +638,11 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       <div className="sada-modal-card bg-slate-900 border border-slate-800 rounded-2xl max-w-lg p-5 sm:p-6 shadow-2xl space-y-4">
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
           <h3 className="text-lg font-bold text-white tracking-tight">
-            {editingTransaction ? 'Edit Transaction' : 'Log Expense, Income or Transfer'}
+            {editingTransaction
+              ? 'Edit Transaction'
+              : duplicateFrom
+              ? 'Duplicate Transaction (New Entry)'
+              : 'Log Expense, Income or Transfer'}
           </h3>
           <button onClick={onClose} className="p-1 rounded-lg text-slate-400 hover:text-white">
             <X className="h-5 w-5" />
@@ -736,26 +781,35 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 </label>
                 <select
                   value={sourceAccountId}
-                  onChange={e => setSourceAccountId(e.target.value)}
+                  onChange={e => {
+                    if (e.target.value === ADD_NEW_ACCOUNT_OPTION) {
+                      setQuickAddTarget('SOURCE');
+                      setQuickAccCurrency(currency);
+                      setQuickAccType(type === 'CREDIT_CARD_SWIPE' ? 'CREDIT_CARD' : 'BANK');
+                      return;
+                    }
+                    setSourceAccountId(e.target.value);
+                  }}
                   className="w-full mt-1 px-2.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
                 >
                   {type === 'CREDIT_CARD_PAYMENT' && <option value="">Optional (Card only)</option>}
                   {(isLoanRepaidMode
                     ? [
-                        ...accounts.filter(a => a.type === 'LOAN_RECEIVABLE'),
-                        ...accounts.filter(a => a.type !== 'LOAN_RECEIVABLE')
+                        ...allModalAccounts.filter(a => a.type === 'LOAN_RECEIVABLE'),
+                        ...allModalAccounts.filter(a => a.type !== 'LOAN_RECEIVABLE')
                       ]
                     : isGiveLoanMode
                     ? [
-                        ...accounts.filter(a => a.type !== 'LOAN_RECEIVABLE' && a.type !== 'CREDIT_CARD'),
-                        ...accounts.filter(a => a.type === 'LOAN_RECEIVABLE' || a.type === 'CREDIT_CARD')
+                        ...allModalAccounts.filter(a => a.type !== 'LOAN_RECEIVABLE' && a.type !== 'CREDIT_CARD'),
+                        ...allModalAccounts.filter(a => a.type === 'LOAN_RECEIVABLE' || a.type === 'CREDIT_CARD')
                       ]
-                    : accounts
+                    : allModalAccounts
                   ).map(a => (
                     <option key={a.id} value={a.id}>
-                      {a.name} ({a.currency}: {formatCurrency(a.currentBalance || 0, a.currency)})
+                      {formatAccountDisplayName(a)} ({a.currency}: {formatCurrency(a.currentBalance || 0, a.currency)})
                     </option>
                   ))}
+                  <option value={ADD_NEW_ACCOUNT_OPTION}>+ Add New Account / Card / Wallet...</option>
                 </select>
               </div>
             )}
@@ -775,26 +829,35 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 </label>
                 <select
                   value={destinationAccountId}
-                  onChange={e => setDestinationAccountId(e.target.value)}
+                  onChange={e => {
+                    if (e.target.value === ADD_NEW_ACCOUNT_OPTION) {
+                      setQuickAddTarget('DEST');
+                      setQuickAccCurrency(currency);
+                      setQuickAccType(type === 'CREDIT_CARD_PAYMENT' ? 'CREDIT_CARD' : isGiveLoanMode ? 'LOAN_RECEIVABLE' : 'DIGITAL_WALLET');
+                      return;
+                    }
+                    setDestinationAccountId(e.target.value);
+                  }}
                   className="w-full mt-1 px-2.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
                 >
                   <option value="">Select Account...</option>
                   {(isLoanRepaidMode
                     ? [
-                        ...accounts.filter(a => a.type !== 'LOAN_RECEIVABLE' && a.type !== 'CREDIT_CARD'),
-                        ...accounts.filter(a => a.type === 'LOAN_RECEIVABLE' || a.type === 'CREDIT_CARD')
+                        ...allModalAccounts.filter(a => a.type !== 'LOAN_RECEIVABLE' && a.type !== 'CREDIT_CARD'),
+                        ...allModalAccounts.filter(a => a.type === 'LOAN_RECEIVABLE' || a.type === 'CREDIT_CARD')
                       ]
                     : isGiveLoanMode
                     ? [
-                        ...accounts.filter(a => a.type === 'LOAN_RECEIVABLE'),
-                        ...accounts.filter(a => a.type !== 'LOAN_RECEIVABLE')
+                        ...allModalAccounts.filter(a => a.type === 'LOAN_RECEIVABLE'),
+                        ...allModalAccounts.filter(a => a.type !== 'LOAN_RECEIVABLE')
                       ]
-                    : accounts
+                    : allModalAccounts
                   ).map(a => (
                     <option key={a.id} value={a.id}>
-                      {a.name} ({a.currency}: {formatCurrency(a.currentBalance || 0, a.currency)})
+                      {formatAccountDisplayName(a)} ({a.currency}: {formatCurrency(a.currentBalance || 0, a.currency)})
                     </option>
                   ))}
+                  <option value={ADD_NEW_ACCOUNT_OPTION}>+ Add New Account / Card / Wallet...</option>
                 </select>
               </div>
             )}
@@ -802,11 +865,66 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             );
           })()}
 
+          {quickAddTarget && (
+            <div className="bg-emerald-950/30 border border-emerald-700/50 rounded-xl p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-emerald-300">
+                  + Quick Add {quickAddTarget === 'SOURCE' ? 'Source' : 'Destination'} Account / Card / Wallet
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setQuickAddTarget(null)}
+                  className="text-xs text-slate-400 hover:text-white"
+                >
+                  Cancel
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input
+                  type="text"
+                  value={quickAccName}
+                  onChange={e => setQuickAccName(e.target.value)}
+                  placeholder="e.g. Etisalat Wallet / ADCB Debit"
+                  className="sm:col-span-1 px-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white"
+                />
+                <select
+                  value={quickAccType}
+                  onChange={e => setQuickAccType(e.target.value as AccountType)}
+                  className="px-2 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white"
+                >
+                  <option value="BANK">Bank / Debit Card</option>
+                  <option value="DIGITAL_WALLET">Digital Wallet (e&amp; / SadaPay)</option>
+                  <option value="CREDIT_CARD">Credit Card [CC]</option>
+                  <option value="CASH">Cash</option>
+                  <option value="LOAN_RECEIVABLE">Loan Receivable</option>
+                </select>
+                <div className="flex gap-1.5">
+                  <select
+                    value={quickAccCurrency}
+                    onChange={e => setQuickAccCurrency(e.target.value as Currency)}
+                    className="px-2 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white"
+                  >
+                    {supportedCurrencies.map(c => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => void handleQuickCreateAccount()}
+                    className="flex-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold"
+                  >
+                    Create
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {(() => {
-            const srcAcc = type !== 'INCOME' ? accounts.find(a => a.id === sourceAccountId) : undefined;
+            const srcAcc = type !== 'INCOME' ? allModalAccounts.find(a => a.id === sourceAccountId) : undefined;
             const dstAcc =
               type === 'INCOME' || type === 'TRANSFER' || type === 'CREDIT_CARD_PAYMENT'
-                ? accounts.find(a => a.id === destinationAccountId)
+                ? allModalAccounts.find(a => a.id === destinationAccountId)
                 : undefined;
             const isTwoSided = type === 'TRANSFER' || type === 'CREDIT_CARD_PAYMENT';
             const parsedDest = parseFloat(customDestAmount);
@@ -842,23 +960,52 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                         </button>
                       )}
                     </div>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="number"
-                        step="any"
-                        value={customDestAmount}
-                        onChange={e => {
-                          setCustomDestAmount(e.target.value);
-                          setIsDestAmountManuallyEdited(true);
-                          const val = parseFloat(e.target.value);
-                          if (!isNaN(val) && val >= 0) setConvertedDestCur(val);
-                        }}
-                        placeholder={`Amount in ${dstAcc.currency}`}
-                        className="w-full px-3 py-1.5 bg-slate-950 border border-cyan-700/60 rounded-xl text-sm font-mono font-bold text-white focus:outline-none focus:border-cyan-400"
-                      />
-                      <span className="text-xs font-mono font-bold text-cyan-300 shrink-0">
-                        {dstAcc.currency}
-                      </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {srcAcc && (
+                        <div>
+                          <label className="text-[10px] font-semibold text-rose-300 block mb-0.5">
+                            Source Cost ({srcAcc.currency})
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            value={currency === srcAcc.currency ? (amount || '') : (convertedInAccountCur || '')}
+                            onChange={e => {
+                              const val = parseFloat(e.target.value) || 0;
+                              setCurrency(srcAcc.currency);
+                              setAmount(val);
+                            }}
+                            placeholder={`Amount in ${srcAcc.currency}`}
+                            className="w-full px-3 py-1.5 bg-slate-950 border border-rose-700/50 rounded-xl text-sm font-mono font-bold text-white focus:outline-none focus:border-rose-400"
+                          />
+                        </div>
+                      )}
+                      <div>
+                        <label className="text-[10px] font-semibold text-cyan-300 block mb-0.5">
+                          Destination Credit ({dstAcc.currency})
+                        </label>
+                        <input
+                          type="number"
+                          step="any"
+                          value={customDestAmount}
+                          onChange={e => {
+                            setCustomDestAmount(e.target.value);
+                            setIsDestAmountManuallyEdited(true);
+                            const val = parseFloat(e.target.value);
+                            if (!isNaN(val) && val >= 0) {
+                              setConvertedDestCur(val);
+                              if ((!amount || amount <= 0) && srcAcc) {
+                                convertBetweenCurrencies(val, dstAcc.currency, srcAcc.currency).then(r => {
+                                  setCurrency(srcAcc.currency);
+                                  setAmount(r.convertedAmount);
+                                });
+                              }
+                            }
+                          }}
+                          placeholder={`Amount in ${dstAcc.currency}`}
+                          className="w-full px-3 py-1.5 bg-slate-950 border border-cyan-700/60 rounded-xl text-sm font-mono font-bold text-white focus:outline-none focus:border-cyan-400"
+                        />
+                      </div>
                     </div>
                     {convertedInAccountCur > 0 && effectiveDestAmount > 0 && srcAcc && (
                       <div className="text-[11px] text-slate-400 font-mono flex items-center justify-between">

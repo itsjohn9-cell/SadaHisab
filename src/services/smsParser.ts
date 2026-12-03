@@ -17,6 +17,20 @@ export function isOTPMessage(rawText: string): boolean {
   return false;
 }
 
+const PROMO_SPAM_REGEX =
+  /\b(apply\s+now|pre[- ]?approved|limited[- ]?time\s+offer|exclusive\s+offer|special\s+offer|discount\s+up\s+to|up\s+to\s+\d+%\s+off|win\s+(?:a|an|up\s+to)|lucky\s+draw|unsubscribe|reply\s+stop|opt[- ]?out|t&c\s+apply|terms\s*(?:&|and)\s*conditions\s+apply|loan\s+offer|easy\s+installments?|zero\s+markup|upgrade\s+your\s+card|download\s+(?:the|our)\s+app|click\s+here|avail\s+now|get\s+up\s+to|cashback\s+offer|bonus\s+miles|flash\s+sale|mega\s+sale)\b/i;
+
+const PROMO_URL_REGEX = /(?:https?:\/\/|bit\.ly\/|tinyurl\.com\/|wa\.me\/)/i;
+
+export function isPromotionalOrSpamSMS(rawText: string): boolean {
+  if (COMPLETED_TX_VERB_REGEX.test(rawText)) return false;
+  if (PROMO_SPAM_REGEX.test(rawText)) return true;
+  if (PROMO_URL_REGEX.test(rawText) && !/\b(?:bal(?:ance)?|avail(?:able)?\s*limit)\b/i.test(rawText)) {
+    return true;
+  }
+  return false;
+}
+
 const MONTH_MAP: Record<string, string> = {
   jan: '01',
   feb: '02',
@@ -199,12 +213,12 @@ export async function parseSMSMessage(
 ): Promise<ParsedSMSResult> {
   const trimmed = rawText.trim();
 
-  // 1. HARD OTP & SECURITY FIREWALL CHECK (First Line of Defense)
-  if (isOTPMessage(trimmed)) {
+  // 1. HARD OTP & PROMO/SPAM FIREWALL CHECK (First Line of Defense)
+  if (isOTPMessage(trimmed) || isPromotionalOrSpamSMS(trimmed)) {
     // Instantly scrub from memory and increment security counter
     await incrementBlockedOTPCounter();
     return {
-      rawText: '[SCRUBBED BY OTP FIREWALL]',
+      rawText: isOTPMessage(trimmed) ? '[SCRUBBED BY OTP FIREWALL]' : '[BLOCKED PROMO / ADVERTISING SMS]',
       isOTPBlocked: true,
       blockedReason: 'OTP / Security verification code intercepted. Wiped from memory to prevent leakage.',
       date: getLocalISODate(),

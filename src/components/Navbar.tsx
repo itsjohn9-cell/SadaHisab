@@ -16,7 +16,8 @@ import {
   AlertTriangle,
   CheckCircle2,
   X,
-  Settings
+  Settings,
+  MessageSquareText
 } from 'lucide-react';
 import { DisplayCurrency } from '../types';
 import { SadaLogo } from './SadaLogo';
@@ -64,6 +65,7 @@ interface NavbarProps {
   onTogglePrivacyMask: () => void;
   khumsPendingBadge?: boolean;
   needsReviewCount?: number;
+  stagedInboxCount?: number;
   sheetSyncStatus?: 'IDLE' | 'SYNCING' | 'SUCCESS' | 'ERROR';
   sheetOutboxCount?: number;
   onSyncSheetNow?: () => void;
@@ -82,6 +84,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onTogglePrivacyMask,
   khumsPendingBadge = false,
   needsReviewCount = 0,
+  stagedInboxCount = 0,
   sheetSyncStatus = 'IDLE',
   sheetOutboxCount = 0,
   onSyncSheetNow
@@ -295,6 +298,27 @@ export const Navbar: React.FC<NavbarProps> = ({
               title={isPrivacyMasked ? 'Show balances (Ctrl+B)' : 'Hide balances (Ctrl+B)'}
             >
               {isPrivacyMasked ? <EyeOff className="h-4 w-4 text-amber-400" /> : <Eye className="h-4 w-4" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('magic-inbox')}
+              className={`relative p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-[11px] font-bold transition flex items-center space-x-1 ${
+                activeTab === 'magic-inbox'
+                  ? 'bg-emerald-600 text-white border-emerald-500'
+                  : stagedInboxCount > 0
+                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/25'
+                  : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'
+              }`}
+              title="Open SMS Read List & Magic Inbox"
+            >
+              <MessageSquareText className="h-4 w-4 shrink-0" />
+              <span className="hidden md:inline">SMS</span>
+              {stagedInboxCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-extrabold leading-none">
+                  {stagedInboxCount}
+                </span>
+              )}
             </button>
 
             <button
