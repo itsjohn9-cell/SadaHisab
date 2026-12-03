@@ -9,6 +9,8 @@ export interface StagedInboxItem extends ParsedSMSResult {
   packageName?: string;
   destinationAccountId?: string;
   destinationAmount?: number;
+  fxLocked?: boolean;
+  manualPKR?: number;
 }
 
 const STAGED_INBOX_STORAGE_KEY = 'SADA_HISAB_STAGED_INBOX_V1';

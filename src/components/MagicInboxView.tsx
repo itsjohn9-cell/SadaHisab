@@ -20,7 +20,8 @@ import {
   Transaction,
   TransactionType,
   CoordinatorGroup,
-  TransactionAttachment
+  TransactionAttachment,
+  FXRate
 } from '../types';
 import {
   db,
@@ -34,8 +35,14 @@ import {
 } from '../db/db';
 import { applyKhumsPaymentToSnapshot } from '../services/khumsEngine';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
-import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
-import { convertBetweenCurrencies, convertToPKR, getSupportedEntryCurrencies } from '../services/fxService';
+import { DEFAULT_EXPENSE_CATEGORIES, DEFAULT_FX_RATES } from '../db/defaultData';
+import {
+  convertBetweenCurrencies,
+  convertCurrencySync,
+  convertToPKR,
+  getAllFXRates,
+  getSupportedEntryCurrencies
+} from '../services/fxService';
 import { formatCurrency, formatDatePretty, getLocalISODate, getLocalTimeHHMM, compareTransactionsDateTimeDesc } from '../utils/formatters';
 import {
   ShieldCheck,
@@ -100,6 +107,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
   const isNativeAndroid = platformBridge.isNative() && platformBridge.getPlatformName() === 'android';
   const [statusBanner, setStatusBanner] = useState<{ type: 'success' | 'warning'; text: string } | null>(null);
   const [coordinatorGroups, setCoordinatorGroups] = useState<CoordinatorGroup[]>([]);
+  const [fxRates, setFxRates] = useState<FXRate[]>(DEFAULT_FX_RATES);
   const stagedSectionRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -139,6 +147,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
   useEffect(() => {
     loadBlockedCount();
     db.coordinator_groups.toArray().then(groups => setCoordinatorGroups(groups));
+    getAllFXRates().then(setFxRates).catch(() => {});
     void handleSyncNativeQueue(false);
 
     const onQueueChanged = () => syncQueueFromStorage();
@@ -493,6 +502,14 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
     const effectiveAmt = 'sourceAmount' in resolved && resolved.sourceAmount !== undefined ? resolved.sourceAmount : item.amount;
     const effectiveCur = 'sourceCurrency' in resolved && resolved.sourceCurrency !== undefined ? resolved.sourceCurrency : item.currency;
     const converted = await convertToPKR(effectiveAmt, effectiveCur);
+    const finalPKR =
+      item.fxLocked && item.manualPKR !== undefined && item.manualPKR > 0
+        ? item.manualPKR
+        : converted.amountPKR;
+    const finalFxRate =
+      item.fxLocked && item.manualPKR !== undefined && item.manualPKR > 0 && effectiveAmt > 0
+        ? item.manualPKR / effectiveAmt
+        : converted.fxRate;
     const countsAsKhums =
       item.direction !== 'CREDIT_CARD_PAYMENT' &&
       item.direction !== 'TRANSFER' &&
@@ -506,8 +523,9 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
       type: item.direction,
       amount: effectiveAmt,
       currency: effectiveCur,
-      convertedAmountPKR: converted.amountPKR,
-      fxRateUsed: converted.fxRate,
+      convertedAmountPKR: finalPKR,
+      fxRateUsed: finalFxRate,
+      fxLocked: item.fxLocked || undefined,
       category: countsAsKhums ? 'Khums' : resolved.category,
       subCategory: item.subCategory,
       merchantOrRecipient: item.merchantOrRecipient,
@@ -551,7 +569,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
     await recalculateAllAccountBalances();
     pushTransactionToGoogleSheet(newTx, 'ADD').catch(() => {});
     if (countsAsKhums) {
-      await applyKhumsPaymentToSnapshot(converted.amountPKR);
+      await applyKhumsPaymentToSnapshot(finalPKR);
     }
 
     setStagedItems(removeStagedInboxItem(item.id));
@@ -575,6 +593,14 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
       const effectiveCur =
         'sourceCurrency' in resolved && resolved.sourceCurrency !== undefined ? resolved.sourceCurrency : item.currency;
       const converted = await convertToPKR(effectiveAmt, effectiveCur);
+      const finalPKR =
+        item.fxLocked && item.manualPKR !== undefined && item.manualPKR > 0
+          ? item.manualPKR
+          : converted.amountPKR;
+      const finalFxRate =
+        item.fxLocked && item.manualPKR !== undefined && item.manualPKR > 0 && effectiveAmt > 0
+          ? item.manualPKR / effectiveAmt
+          : converted.fxRate;
       const countsAsKhums =
         item.direction !== 'CREDIT_CARD_PAYMENT' &&
         item.direction !== 'TRANSFER' &&
@@ -587,8 +613,9 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
         type: item.direction,
         amount: effectiveAmt,
         currency: effectiveCur,
-        convertedAmountPKR: converted.amountPKR,
-        fxRateUsed: converted.fxRate,
+        convertedAmountPKR: finalPKR,
+        fxRateUsed: finalFxRate,
+        fxLocked: item.fxLocked || undefined,
         category: countsAsKhums ? 'Khums' : resolved.category,
         subCategory: item.subCategory,
         merchantOrRecipient: item.merchantOrRecipient,
@@ -1288,54 +1315,119 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                                   </select>
                                 </div>
                               </div>
-                              {crossCurrency && dstAcc && srcAcc && (
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 bg-cyan-950/25 border border-cyan-800/40 rounded-lg p-2">
-                                  <div>
-                                    <label className="text-[10px] text-rose-300 block mb-1">
-                                      Source Cost ({srcAcc.currency})
-                                    </label>
-                                    <input
-                                      type="number"
-                                      step="any"
-                                      value={item.currency === srcAcc.currency ? (item.amount || '') : ''}
-                                      placeholder={`Auto-calc in ${srcAcc.currency}`}
-                                      onChange={e => {
-                                        const val = parseFloat(e.target.value) || 0;
-                                        const preservedDest =
-                                          item.destinationAmount ??
-                                          (item.currency === dstAcc.currency ? item.amount : undefined);
-                                        handleUpdateField(item.id, {
-                                          amount: val,
-                                          currency: srcAcc.currency,
-                                          destinationAmount: preservedDest
-                                        });
-                                      }}
-                                      className="w-full px-2.5 py-1.5 bg-slate-900 border border-rose-700/50 rounded-lg text-white font-mono"
-                                    />
+                              {crossCurrency && dstAcc && srcAcc && (() => {
+                                const effectiveDestVal =
+                                  item.destinationAmount ??
+                                  (item.currency === dstAcc.currency
+                                    ? item.amount
+                                    : Number(
+                                        convertCurrencySync(
+                                          item.amount || 0,
+                                          item.currency || srcAcc.currency,
+                                          dstAcc.currency,
+                                          fxRates
+                                        ).toFixed(2)
+                                      ));
+                                const effectiveSourceVal =
+                                  item.currency === srcAcc.currency
+                                    ? item.amount
+                                    : Number(
+                                        convertCurrencySync(
+                                          effectiveDestVal || 0,
+                                          dstAcc.currency,
+                                          srcAcc.currency,
+                                          fxRates
+                                        ).toFixed(2)
+                                      );
+                                const isManualFX = Boolean(item.fxLocked);
+                                return (
+                                  <div className="bg-cyan-950/25 border border-cyan-800/40 rounded-lg p-2.5 space-y-2">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="text-[10px] font-semibold text-cyan-200 uppercase tracking-wide">
+                                        {isManualFX ? '🔒 Manual FX Locked' : '🔄 Auto Live FX'}
+                                      </span>
+                                      <label className="flex items-center gap-1.5 text-[11px] text-cyan-200 cursor-pointer select-none">
+                                        <input
+                                          type="checkbox"
+                                          checked={isManualFX}
+                                          onChange={e => {
+                                            const checked = e.target.checked;
+                                            if (checked) {
+                                              handleUpdateField(item.id, {
+                                                fxLocked: true,
+                                                amount: effectiveSourceVal,
+                                                currency: srcAcc.currency,
+                                                destinationAmount: effectiveDestVal
+                                              });
+                                            } else {
+                                              handleUpdateField(item.id, {
+                                                fxLocked: false,
+                                                destinationAmount: undefined
+                                              });
+                                            }
+                                          }}
+                                          className="w-3.5 h-3.5 rounded border-cyan-500 text-cyan-500 bg-slate-900"
+                                        />
+                                        <span>Edit &amp; Lock Manually</span>
+                                      </label>
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                      <div>
+                                        <label className="text-[10px] text-rose-300 block mb-1">
+                                          Source Cost ({srcAcc.currency})
+                                        </label>
+                                        <input
+                                          type="number"
+                                          step="any"
+                                          readOnly={!isManualFX}
+                                          value={effectiveSourceVal || ''}
+                                          placeholder={`0.00 ${srcAcc.currency}`}
+                                          onChange={e => {
+                                            if (!isManualFX) return;
+                                            const val = parseFloat(e.target.value) || 0;
+                                            handleUpdateField(item.id, {
+                                              amount: val,
+                                              currency: srcAcc.currency,
+                                              destinationAmount: effectiveDestVal,
+                                              fxLocked: true
+                                            });
+                                          }}
+                                          className={`w-full px-2.5 py-1.5 rounded-lg font-mono border ${
+                                            isManualFX
+                                              ? 'bg-slate-900 border-rose-500/70 text-white'
+                                              : 'bg-slate-900/50 border-slate-700/70 text-slate-300 cursor-not-allowed'
+                                          }`}
+                                        />
+                                      </div>
+                                      <div>
+                                        <label className="text-[10px] text-cyan-300 block mb-1">
+                                          Destination Credit ({dstAcc.currency})
+                                        </label>
+                                        <input
+                                          type="number"
+                                          step="any"
+                                          readOnly={!isManualFX}
+                                          value={effectiveDestVal || ''}
+                                          placeholder={`0.00 ${dstAcc.currency}`}
+                                          onChange={e => {
+                                            if (!isManualFX) return;
+                                            const val = e.target.value ? parseFloat(e.target.value) : 0;
+                                            handleUpdateField(item.id, {
+                                              destinationAmount: val,
+                                              fxLocked: true
+                                            });
+                                          }}
+                                          className={`w-full px-2.5 py-1.5 rounded-lg font-mono border ${
+                                            isManualFX
+                                              ? 'bg-slate-900 border-cyan-500/70 text-white'
+                                              : 'bg-slate-900/50 border-slate-700/70 text-slate-300 cursor-not-allowed'
+                                          }`}
+                                        />
+                                      </div>
+                                    </div>
                                   </div>
-                                  <div>
-                                    <label className="text-[10px] text-cyan-300 block mb-1">
-                                      Destination Credit ({dstAcc.currency})
-                                    </label>
-                                    <input
-                                      type="number"
-                                      step="any"
-                                      value={
-                                        item.destinationAmount ??
-                                        (item.currency === dstAcc.currency ? item.amount : '')
-                                      }
-                                      placeholder={`Auto-convert to ${dstAcc.currency}`}
-                                      onChange={e => {
-                                        const val = e.target.value ? parseFloat(e.target.value) : undefined;
-                                        handleUpdateField(item.id, {
-                                          destinationAmount: val
-                                        });
-                                      }}
-                                      className="w-full px-2.5 py-1.5 bg-slate-900 border border-cyan-700/60 rounded-lg text-white font-mono"
-                                    />
-                                  </div>
-                                </div>
-                              )}
+                                );
+                              })()}
                               <div className="text-[10px] text-emerald-300 bg-emerald-950/30 border border-emerald-800/40 rounded-lg px-2.5 py-1.5">
                                 {isCCPay
                                   ? 'Subtracts from Source & reduces Credit Card pending — Net Total stays identical (no double counting).'
@@ -1400,6 +1492,64 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                           </div>
                         </div>
                       )}
+
+                      {item.direction !== 'TRANSFER' &&
+                        item.direction !== 'CREDIT_CARD_PAYMENT' &&
+                        item.currency !== 'PKR' &&
+                        item.amount > 0 && (() => {
+                          const autoPKR = Math.round(
+                            convertCurrencySync(item.amount, item.currency, 'PKR', fxRates)
+                          );
+                          const isManualPKR = Boolean(item.fxLocked);
+                          const displayPKR = isManualPKR && item.manualPKR !== undefined ? item.manualPKR : autoPKR;
+                          return (
+                            <div className="bg-cyan-950/20 border border-cyan-800/40 rounded-lg p-2.5 space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10px] font-semibold text-cyan-200 uppercase tracking-wide">
+                                  {isManualPKR ? '🔒 Manual PKR Locked' : '🔄 Auto Live PKR'}
+                                </span>
+                                <label className="flex items-center gap-1.5 text-[11px] text-cyan-200 cursor-pointer select-none">
+                                  <input
+                                    type="checkbox"
+                                    checked={isManualPKR}
+                                    onChange={e => {
+                                      const checked = e.target.checked;
+                                      handleUpdateField(item.id, {
+                                        fxLocked: checked,
+                                        manualPKR: checked ? autoPKR : undefined
+                                      });
+                                    }}
+                                    className="w-3.5 h-3.5 rounded border-cyan-500 text-cyan-500 bg-slate-900"
+                                  />
+                                  <span>Edit &amp; Lock Manually</span>
+                                </label>
+                              </div>
+                              <div>
+                                <label className="text-[10px] text-slate-400 block mb-1">
+                                  Equivalent in PKR
+                                </label>
+                                <input
+                                  type="number"
+                                  step="any"
+                                  readOnly={!isManualPKR}
+                                  value={displayPKR || ''}
+                                  onChange={e => {
+                                    if (!isManualPKR) return;
+                                    handleUpdateField(item.id, {
+                                      fxLocked: true,
+                                      manualPKR: parseFloat(e.target.value) || 0
+                                    });
+                                  }}
+                                  className={`w-full px-2.5 py-1.5 rounded-lg font-mono border ${
+                                    isManualPKR
+                                      ? 'bg-slate-900 border-cyan-500/70 text-white'
+                                      : 'bg-slate-900/50 border-slate-700/70 text-slate-300 cursor-not-allowed'
+                                  }`}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })()}
 
                       <div>
                         <label className="text-[10px] text-slate-400 block mb-1">
