@@ -1333,4 +1333,36 @@ Product number
     expect(savedTx?.fxLocked).toBe(true);
     expect(savedTx?.convertedAmountPKR).toBe(37500);
   });
+
+  it('keeps manually locked PKR fixed while dynamically updating unlocked auto-converted transactions to live FX', async () => {
+    const { getEffectiveTransactionPKR, getEffectiveTransactionInDisplayCurrency } = await import('../fxService');
+    const updatedRates = DEFAULT_FX_RATES.map(r =>
+      r.currency === 'GBP'
+        ? { ...r, liveRate: 380, effectiveRate: 380, snapshotRate: 380 }
+        : r.currency === 'AED'
+        ? { ...r, liveRate: 75, effectiveRate: 75, snapshotRate: 75 }
+        : r
+    );
+
+    const lockedTx = {
+      amount: 100,
+      currency: 'GBP' as const,
+      convertedAmountPKR: 37500,
+      fxLocked: true
+    };
+    const unlockedTx = {
+      amount: 100,
+      currency: 'GBP' as const,
+      convertedAmountPKR: 36000,
+      fxLocked: false
+    };
+
+    // Locked entry ignores GBP->PKR rate change (keeps 37,500 PKR), while converting to AED uses fixed 37,500 PKR
+    expect(getEffectiveTransactionPKR(lockedTx, updatedRates)).toBe(37500);
+    expect(getEffectiveTransactionInDisplayCurrency(lockedTx, 'GBP', updatedRates)).toBe(100);
+    expect(getEffectiveTransactionInDisplayCurrency(lockedTx, 'AED', updatedRates)).toBe(500);
+
+    // Unlocked entry dynamically updates to current live GBP->PKR rate (100 * 380 = 38,000 PKR)
+    expect(getEffectiveTransactionPKR(unlockedTx, updatedRates)).toBe(38000);
+  });
 });

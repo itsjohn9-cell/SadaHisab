@@ -3,9 +3,12 @@ import {
   Transaction,
   Account,
   Currency,
+  FXRate,
   TransactionType,
   TransactionStatus
 } from '../types';
+import { DEFAULT_FX_RATES } from '../db/defaultData';
+import { getEffectiveTransactionPKR } from '../services/fxService';
 import { formatAccountDisplayName, sortAccountsAlphabetically } from '../services/accountDisplay';
 import {
   formatCurrency,
@@ -47,6 +50,7 @@ import { requestAppConfirm } from '../services/uiFeedback';
 interface LedgerViewProps {
   transactions: Transaction[];
   accounts: Account[];
+  fxRates?: FXRate[];
   initialFilterTab?: 'ALL' | 'NEEDS_REVIEW' | 'KHUMS';
   onOpenAddModal: () => void;
   onRefreshData: () => void;
@@ -56,6 +60,7 @@ interface LedgerViewProps {
 export const LedgerView: React.FC<LedgerViewProps> = ({
   transactions,
   accounts,
+  fxRates = DEFAULT_FX_RATES,
   initialFilterTab = 'ALL',
   onOpenAddModal,
   onRefreshData,
@@ -232,12 +237,12 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     let income = 0;
     let expense = 0;
     for (const t of filteredTransactions) {
-      const pkr = Number(t.convertedAmountPKR || 0);
+      const pkr = getEffectiveTransactionPKR(t, fxRates);
       if (t.type === 'INCOME') income += pkr;
       else if (t.type === 'EXPENSE' || t.type === 'CREDIT_CARD_SWIPE') expense += pkr;
     }
     return { income, expense, net: income - expense };
-  }, [filteredTransactions]);
+  }, [filteredTransactions, fxRates]);
 
   const hasActiveFilters =
     searchTerm.trim() !== '' ||
@@ -805,7 +810,8 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                       </div>
                       {tx.currency !== 'PKR' && (
                         <div className="text-[10px] text-slate-400 font-mono">
-                          ≈ {formatCurrencyMasked(tx.convertedAmountPKR, 'PKR', isPrivacyMasked)}
+                          ≈ {formatCurrencyMasked(getEffectiveTransactionPKR(tx, fxRates), 'PKR', isPrivacyMasked)}
+                          {tx.fxLocked ? ' 🔒' : ''}
                         </div>
                       )}
                       <div className="flex items-center justify-end space-x-1 mt-1.5">
@@ -1016,7 +1022,8 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                         {tx.currency !== 'PKR' ? (
                           <div>
                             <span className="text-slate-300 font-medium">
-                              {formatCurrencyMasked(tx.convertedAmountPKR, 'PKR', isPrivacyMasked)}
+                              {formatCurrencyMasked(getEffectiveTransactionPKR(tx, fxRates), 'PKR', isPrivacyMasked)}
+                              {tx.fxLocked ? ' 🔒' : ''}
                             </span>
                             <div className="text-[10px] text-slate-500">@{tx.fxRateUsed}</div>
                           </div>

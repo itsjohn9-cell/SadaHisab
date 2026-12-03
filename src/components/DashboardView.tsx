@@ -29,6 +29,7 @@ import { formatCurrency, formatCurrencyMasked, compareTransactionsDateTimeDesc }
 import { LedgerView } from './LedgerView';
 import {
   convertCurrencySync,
+  getEffectiveTransactionPKR,
   getSupportedEntryCurrencies,
   getSyncFXRate
 } from '../services/fxService';
@@ -204,9 +205,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     transactions.forEach(t => {
       if (!t.date?.startsWith(currentYearMonth)) return;
       if (t.type === 'EXPENSE' || t.type === 'CREDIT_CARD_SWIPE') {
-        monthlySpentPKR += t.convertedAmountPKR || 0;
+        monthlySpentPKR += getEffectiveTransactionPKR(t, fxRates);
       } else if (t.type === 'INCOME') {
-        monthlyIncomePKR += t.convertedAmountPKR || 0;
+        monthlyIncomePKR += getEffectiveTransactionPKR(t, fxRates);
       }
     });
     const monthlyNetSavedPKR = monthlyIncomePKR - monthlySpentPKR;
@@ -325,7 +326,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       if (sourcesPeriod === 'MONTH' && !tx.date?.startsWith(currentYM)) continue;
       if (tx.type === 'TRANSFER' || tx.type === 'CREDIT_CARD_PAYMENT') continue;
       const cat = (tx.category || 'Uncategorized').trim();
-      const pkr = Number(tx.convertedAmountPKR || 0);
+      const pkr = getEffectiveTransactionPKR(tx, fxRates);
       if (tx.type === 'INCOME') {
         totalIncomePKR += pkr;
         const cur = incMap.get(cat) || { category: cat, count: 0, totalPKR: 0 };
@@ -347,7 +348,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       totalIncomePKR,
       totalExpensePKR
     };
-  }, [transactions, sourcesPeriod]);
+  }, [transactions, sourcesPeriod, fxRates]);
 
   const budgetAlerts = useMemo(() => {
     const currentYM = getLocalISODate().slice(0, 7);
@@ -356,7 +357,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       if (!tx.date?.startsWith(currentYM)) continue;
       if (tx.type !== 'EXPENSE' && tx.type !== 'CREDIT_CARD_SWIPE') continue;
       const cat = (tx.category || 'Uncategorized').trim();
-      spentByCat.set(cat, (spentByCat.get(cat) || 0) + Number(tx.convertedAmountPKR || 0));
+      spentByCat.set(cat, (spentByCat.get(cat) || 0) + getEffectiveTransactionPKR(tx, fxRates));
     }
     const alerts: { category: string; spentPKR: number; budgetPKR: number; pct: number }[] = [];
     for (const [category, budgetPKR] of Object.entries(categoryBudgets)) {

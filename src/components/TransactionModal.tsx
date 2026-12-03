@@ -90,6 +90,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [convertedDestCur, setConvertedDestCur] = useState<number>(0);
   const [customDestAmount, setCustomDestAmount] = useState<string>('');
   const [isDestAmountManuallyEdited, setIsDestAmountManuallyEdited] = useState<boolean>(false);
+  const [isManualPKRLocked, setIsManualPKRLocked] = useState<boolean>(false);
   const [fxRateUsed, setFxRateUsed] = useState<number>(1.0);
   const [isKhumsPayment, setIsKhumsPayment] = useState<boolean>(false);
   const [khumsCycleYear, setKhumsCycleYear] = useState<number>(2026);
@@ -196,6 +197,11 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         setKhumsCycleYear(Number(seed.billingMonth));
       }
       setIsSplitMode(false);
+      const seedLocked = Boolean(seed.fxLocked);
+      setIsManualPKRLocked(seedLocked);
+      if (seedLocked && seed.convertedAmountPKR > 0) {
+        setConvertedPKR(seed.convertedAmountPKR);
+      }
     } else {
       const now = new Date();
       const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -220,6 +226,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setAttachments([]);
       setCustomDestAmount('');
       setIsDestAmountManuallyEdited(false);
+      setIsManualPKRLocked(false);
       setIsKhumsPayment(false);
       setIsSplitMode(false);
     }
@@ -263,8 +270,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         return;
       }
       const res = await convertToPKR(amount, currency);
-      setConvertedPKR(res.amountPKR);
-      setFxRateUsed(res.fxRate);
+      if (!isManualPKRLocked) {
+        setConvertedPKR(res.amountPKR);
+        setFxRateUsed(res.fxRate);
+      }
 
       const srcId = type === 'INCOME' ? destinationAccountId : sourceAccountId;
       const srcAcc = accounts.find(a => a.id === srcId);
@@ -288,7 +297,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       }
     }
     updateConversion();
-  }, [amount, currency, sourceAccountId, destinationAccountId, type, accounts, isDestAmountManuallyEdited]);
+  }, [amount, currency, sourceAccountId, destinationAccountId, type, accounts, isDestAmountManuallyEdited, isManualPKRLocked]);
 
   const handleResetAutoDestAmount = async () => {
     setIsDestAmountManuallyEdited(false);
@@ -473,7 +482,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           ? destinationAccountId || undefined
           : undefined,
       destinationAmount,
-      fxLocked: isDestAmountManuallyEdited || undefined,
+      fxLocked: isDestAmountManuallyEdited || isManualPKRLocked || undefined,
       beneficiaryPhone: beneficiaryPhone.trim() || undefined,
       paymentChannel: paymentChannel.trim() || undefined,
       description: `${description.trim()}${noteSuffix}`.trim() || undefined,
@@ -756,9 +765,35 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           </div>
 
           {currency !== 'PKR' && amount > 0 && (
-            <div className="bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-xs flex items-center justify-between font-mono">
-              <span className="text-slate-400">Equivalent in PKR:</span>
-              <span className="text-emerald-400 font-bold">≈ {formatCurrency(convertedPKR, 'PKR')}</span>
+            <div className="bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-xs space-y-1.5 font-mono">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-400">
+                  Equivalent in PKR ({isManualPKRLocked ? 'Manual Lock' : 'Live FX'}):
+                </span>
+                {isManualPKRLocked && (
+                  <button
+                    type="button"
+                    onClick={() => setIsManualPKRLocked(false)}
+                    className="text-[11px] font-semibold text-cyan-300 hover:text-white underline"
+                  >
+                    Reset Live FX
+                  </button>
+                )}
+              </div>
+              <input
+                type="number"
+                step="any"
+                value={convertedPKR || ''}
+                onChange={e => {
+                  const val = parseFloat(e.target.value) || 0;
+                  setConvertedPKR(val);
+                  setIsManualPKRLocked(true);
+                  if (amount > 0 && val > 0) {
+                    setFxRateUsed(val / amount);
+                  }
+                }}
+                className="w-full px-2.5 py-1 bg-slate-900 border border-slate-700 rounded-lg text-xs font-mono font-bold text-emerald-400 focus:outline-none focus:border-emerald-500"
+              />
             </div>
           )}
 

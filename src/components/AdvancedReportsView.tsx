@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { db } from '../db/db';
 import { Transaction, Account, FXRate } from '../types';
-import { getSyncFXRate } from '../services/fxService';
+import { getEffectiveTransactionPKR, getSyncFXRate } from '../services/fxService';
 import { compareTransactionsDateTimeDesc, getLocalISODate } from '../utils/formatters';
 import { getActiveKhumsYear } from '../services/khumsEngine';
 import { DonationAnalyticsCard } from './DonationAnalyticsCard';
@@ -118,7 +118,7 @@ export const AdvancedReportsView: React.FC = () => {
     const monthMap: Record<string, { month: string; income: number; expense: number }> = {};
 
     for (const t of periodTxs) {
-      const amountPKR = t.convertedAmountPKR || Number(t.amount || 0) * (getSyncFXRate(t.currency, fxRates) || 1);
+      const amountPKR = getEffectiveTransactionPKR(t, fxRates);
       const mStr = t.date ? t.date.substring(0, 7) : 'Unknown';
 
       if (!monthMap[mStr]) {
@@ -187,7 +187,7 @@ export const AdvancedReportsView: React.FC = () => {
         t.category,
         t.amount,
         t.currency,
-        t.convertedAmountPKR || t.amount,
+        getEffectiveTransactionPKR(t, fxRates),
         t.description || ''
       ]);
     const csv = [headers, ...rows].map(r => r.map(escapeCsv).join(',')).join('\n');

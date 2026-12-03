@@ -1,5 +1,5 @@
 import { db } from '../db/db';
-import { Currency, FXRate, FXValuationMode } from '../types';
+import { Currency, FXRate, FXValuationMode, Transaction } from '../types';
 import { DEFAULT_FX_RATES } from '../db/defaultData';
 
 const EXTRA_FX_CACHE_KEY = 'sada_fx_all_pkr_map';
@@ -246,4 +246,41 @@ export async function fetchLiveFXRates(): Promise<{ success: boolean; message: s
       message: `Offline/Error: Using cached sheet rates. Details: ${err.message}`
     };
   }
+}
+
+/**
+ * Returns the effective PKR value of a transaction:
+ * - Native PKR transactions return `tx.amount`.
+ * - Manually locked conversions (`tx.fxLocked && tx.convertedAmountPKR > 0`) keep their saved PKR value.
+ * - Unlocked auto-converted transactions dynamically use current live `fxRates`.
+ */
+export function getEffectiveTransactionPKR(
+  tx: Pick<Transaction, 'amount' | 'currency' | 'convertedAmountPKR' | 'fxLocked'>,
+  fxRates: FXRate[]
+): number {
+  const amt = Number(tx.amount || 0);
+  if (tx.currency === 'PKR') return amt;
+  if (tx.fxLocked && Number(tx.convertedAmountPKR || 0) > 0) {
+    return Number(tx.convertedAmountPKR);
+  }
+  if (fxRates && fxRates.length > 0 && amt > 0) {
+    return convertCurrencySync(amt, tx.currency, 'PKR', fxRates);
+  }
+  return Number(tx.convertedAmountPKR || 0);
+}
+
+/**
+ * Converts a transaction into `displayCurrency`:
+ * - If `tx.currency === displayCurrency`, returns exact `tx.amount`.
+ * - Otherwise converts via `getEffectiveTransactionPKR` (preserving manual PKR lock).
+ */
+export function getEffectiveTransactionInDisplayCurrency(
+  tx: Pick<Transaction, 'amount' | 'currency' | 'convertedAmountPKR' | 'fxLocked'>,
+  displayCurrency: Currency,
+  fxRates: FXRate[]
+): number {
+  const amt = Number(tx.amount || 0);
+  if (tx.currency === displayCurrency) return amt;
+  const pkr = getEffectiveTransactionPKR(tx, fxRates);
+  return displayCurrency === 'PKR' ? pkr : convertCurrencySync(pkr, 'PKR', displayCurrency, fxRates);
 }
