@@ -768,31 +768,36 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             <div className="bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-xs space-y-1.5 font-mono">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-400">
-                  Equivalent in PKR ({isManualPKRLocked ? 'Manual Lock' : 'Live FX'}):
+                  Equivalent in PKR ({isManualPKRLocked ? 'Manual Lock' : 'Auto Live FX'}):
                 </span>
-                {isManualPKRLocked && (
-                  <button
-                    type="button"
-                    onClick={() => setIsManualPKRLocked(false)}
-                    className="text-[11px] font-semibold text-cyan-300 hover:text-white underline"
-                  >
-                    Reset Live FX
-                  </button>
-                )}
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-sans font-semibold text-cyan-300 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={isManualPKRLocked}
+                    onChange={e => setIsManualPKRLocked(e.target.checked)}
+                    className="rounded border-slate-600 bg-slate-900 text-emerald-500"
+                  />
+                  <span>Edit &amp; Lock Manually</span>
+                </label>
               </div>
               <input
                 type="number"
                 step="any"
+                readOnly={!isManualPKRLocked}
                 value={convertedPKR || ''}
                 onChange={e => {
+                  if (!isManualPKRLocked) return;
                   const val = parseFloat(e.target.value) || 0;
                   setConvertedPKR(val);
-                  setIsManualPKRLocked(true);
                   if (amount > 0 && val > 0) {
                     setFxRateUsed(val / amount);
                   }
                 }}
-                className="w-full px-2.5 py-1 bg-slate-900 border border-slate-700 rounded-lg text-xs font-mono font-bold text-emerald-400 focus:outline-none focus:border-emerald-500"
+                className={`w-full px-2.5 py-1 rounded-lg text-xs font-mono font-bold focus:outline-none ${
+                  isManualPKRLocked
+                    ? 'bg-slate-900 border border-amber-500/60 text-emerald-400 focus:border-emerald-400'
+                    : 'bg-slate-950/80 border border-slate-800 text-slate-300 cursor-not-allowed'
+                }`}
               />
             </div>
           )}
@@ -985,16 +990,21 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                           Credited / Received in {dstAcc.name} ({dstAcc.currency})
                         </span>
                       </label>
-                      {isDestAmountManuallyEdited && (
-                        <button
-                          type="button"
-                          onClick={handleResetAutoDestAmount}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-cyan-300 hover:text-white px-2 py-0.5 rounded-lg bg-cyan-900/50 border border-cyan-700/50"
-                        >
-                          <RotateCcw className="h-3 w-3" />
-                          <span>Reset Auto FX</span>
-                        </button>
-                      )}
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-cyan-300 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={isDestAmountManuallyEdited}
+                          onChange={e => {
+                            if (e.target.checked) {
+                              setIsDestAmountManuallyEdited(true);
+                            } else {
+                              void handleResetAutoDestAmount();
+                            }
+                          }}
+                          className="rounded border-cyan-700 bg-slate-900 text-cyan-500"
+                        />
+                        <span>Edit &amp; Lock</span>
+                      </label>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {srcAcc && (
@@ -1018,15 +1028,16 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                       )}
                       <div>
                         <label className="text-[10px] font-semibold text-cyan-300 block mb-0.5">
-                          Destination Credit ({dstAcc.currency})
+                          Destination Credit ({dstAcc.currency}) {isDestAmountManuallyEdited ? '• Manual' : '• Auto'}
                         </label>
                         <input
                           type="number"
                           step="any"
+                          readOnly={!isDestAmountManuallyEdited}
                           value={customDestAmount}
                           onChange={e => {
+                            if (!isDestAmountManuallyEdited) return;
                             setCustomDestAmount(e.target.value);
-                            setIsDestAmountManuallyEdited(true);
                             const val = parseFloat(e.target.value);
                             if (!isNaN(val) && val >= 0) {
                               setConvertedDestCur(val);
@@ -1039,7 +1050,11 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                             }
                           }}
                           placeholder={`Amount in ${dstAcc.currency}`}
-                          className="w-full px-3 py-1.5 bg-slate-950 border border-cyan-700/60 rounded-xl text-sm font-mono font-bold text-white focus:outline-none focus:border-cyan-400"
+                          className={`w-full px-3 py-1.5 rounded-xl text-sm font-mono font-bold focus:outline-none ${
+                            isDestAmountManuallyEdited
+                              ? 'bg-slate-950 border border-amber-500/60 text-white focus:border-cyan-400'
+                              : 'bg-slate-950/60 border border-slate-800 text-slate-300 cursor-not-allowed'
+                          }`}
                         />
                       </div>
                     </div>

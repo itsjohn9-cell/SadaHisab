@@ -535,30 +535,35 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
 
           {payCurrency !== 'PKR' && (
             <div className="bg-purple-950/30 border border-purple-700/40 rounded-xl p-3 space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
+              <div className="flex items-center justify-between text-xs gap-2">
                 <span className="font-semibold text-purple-200">
-                  Base Currency Value (PKR) {isPayManualPKRLocked ? '• Manual Lock' : '• Live FX'}
+                  Base Currency Value (PKR) • {isPayManualPKRLocked ? 'Manual Lock' : 'Auto Live FX'}
                 </span>
-                {isPayManualPKRLocked && (
-                  <button
-                    type="button"
-                    onClick={() => setIsPayManualPKRLocked(false)}
-                    className="text-[11px] font-bold text-cyan-300 hover:text-white underline"
-                  >
-                    Reset to Live FX
-                  </button>
-                )}
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-cyan-300 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={isPayManualPKRLocked}
+                    onChange={e => setIsPayManualPKRLocked(e.target.checked)}
+                    className="rounded border-purple-600 bg-slate-900 text-purple-500"
+                  />
+                  <span>Edit &amp; Lock Manually</span>
+                </label>
               </div>
               <input
                 type="number"
                 step="any"
+                readOnly={!isPayManualPKRLocked}
                 value={payManualPKR}
                 onChange={e => {
+                  if (!isPayManualPKRLocked) return;
                   setPayManualPKR(e.target.value);
-                  setIsPayManualPKRLocked(true);
                 }}
-                placeholder="Converted PKR amount (editable)"
-                className="w-full px-3 py-1.5 bg-slate-950 border border-purple-700/60 rounded-xl text-sm font-mono font-bold text-white"
+                placeholder="Auto-calculated PKR value"
+                className={`w-full px-3 py-1.5 rounded-xl text-sm font-mono font-bold ${
+                  isPayManualPKRLocked
+                    ? 'bg-slate-950 border border-amber-500/60 text-white'
+                    : 'bg-slate-950/60 border border-slate-800 text-slate-300 cursor-not-allowed'
+                }`}
               />
             </div>
           )}

@@ -57,8 +57,8 @@ async function main() {
     await page.locator('text=Accounts & Totals').waitFor({ timeout: 3000 });
     await page.locator('button:text-is("Overview")').first().click();
 
-    // 2. Settings / More tab: Google Sheet link + Management Center + Safe Reassign-Before-Delete
-    await page.locator('button[aria-label="Open Settings"]').first().click();
+    // 2. More tab: Google Sheet link + Management Center + Safe Reassign-Before-Delete
+    await page.locator('[data-mobile-nav="true"] button:has-text("More")').first().click();
     await page.locator('a:has-text("Open Sheet")').first().waitFor({ timeout: 3000 }).catch(async () => {
       await page.locator('text=Google Sheet').first().waitFor({ timeout: 3000 });
     });
@@ -144,11 +144,27 @@ async function main() {
       throw new Error(`Mobile horizontal overflow detected on Bills/Ledger: scrollWidth=${scrollW}`);
     }
 
+    // 9. Verify Front-Bar SMS Inbox shortcut & Overhauled Tabbed Settings Center + App Guide
+    await page.locator('button[title="Open SMS Read List & Magic Inbox"]').click();
+    await page.locator('text=Magic Inbox').first().waitFor({ timeout: 3000 });
+
+    await page.locator('button[aria-label="Open Settings"]').click();
+    await page.locator('h3:has-text("Settings & Preferences")').waitFor({ timeout: 3000 });
+    await page.locator('button:has-text("SMS & Spam")').click();
+    await page.locator('text=Block Advertising & Promo SMS').waitFor({ timeout: 3000 });
+    await page.locator('button:has-text("Accounts & Loans")').click();
+    await page.locator('text=Etisalat Wallet').waitFor({ timeout: 3000 });
+    await page.locator('button:has-text("Guide & Backup")').click();
+    await page.locator('button:has-text("Open Guide")').click();
+    await page.locator('h3:has-text("User Guide & How It Works")').waitFor({ timeout: 3000 });
+    await page.locator('button:has-text("Got It")').click();
+    await page.locator('.sada-modal-card button:has(svg.lucide-x)').first().click();
+
     if (pageErrors.length > 0) {
       throw new Error(`Uncaught page errors: ${pageErrors.join(' | ')}`);
     }
 
-    console.log('E2E PASS: Dashboard, Budgets, Management Center, Mobile Nav, OCR, Smart Text, Light Contrast, Khums, Mobile Card Feed, Theme Toggle, Transfer, Card Detail, Settings & Reports verified!');
+    console.log('E2E PASS: Dashboard, Budgets, Management Center, Mobile Nav, OCR, Smart Text, Light Contrast, Khums, Mobile Card Feed, Theme Toggle, Transfer, Card Detail, SMS Front Button, Tabbed Settings, App Guide & Reports verified!');
   } finally {
     await browser.close();
     server.kill('SIGTERM');

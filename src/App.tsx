@@ -808,6 +808,16 @@ export const App: React.FC = () => {
           setSecuritySettings(newSec);
           showToast('Security settings updated.');
         }}
+        primaryCurrency={primaryCurrency}
+        onChangePrimaryCurrency={cur => {
+          setPrimaryCurrency(cur);
+          showToast(`Display currency switched to ${cur}.`);
+        }}
+        onSyncFXNow={handleSyncFX}
+        onOpenSMSInbox={() => setActiveTab('magic-inbox')}
+        onOpenLoans={() => setActiveTab('loans')}
+        onOpenBackup={() => setActiveTab('backup')}
+        onOpenGoogleSheet={() => setIsGoogleSheetModalOpen(true)}
       />
 
       <GoogleSheetSyncModal

@@ -37,6 +37,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
   const [toId, setToId] = useState<string>(initialToAccountId || '');
   const [amount, setAmount] = useState<string>('');
   const [destAmountOverride, setDestAmountOverride] = useState<string>('');
+  const [isDestManualLock, setIsDestManualLock] = useState<boolean>(false);
   const [date, setDate] = useState<string>(() => getLocalISODate());
   const [transactionTime, setTransactionTime] = useState<string>(() => getLocalTimeHHMM());
   const [beneficiary, setBeneficiary] = useState<string>('');
@@ -103,6 +104,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
       setAmount('');
     }
     setDestAmountOverride('');
+    setIsDestManualLock(false);
     setBeneficiary('');
     setNote('');
   }, [isOpen, initialFromAccountId, initialToAccountId, initialMode]);
@@ -171,6 +173,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
         currency: resolvedFromAcc.currency,
         convertedAmountPKR: amountPKR,
         fxRateUsed: numAmount > 0 ? amountPKR / numAmount : 1,
+        fxLocked: isDestManualLock || undefined,
         category:
           mode === 'CREDIT_CARD_PAYMENT'
             ? 'Credit Card Bill'
@@ -461,17 +464,33 @@ export const TransferModal: React.FC<TransferModalProps> = ({
                 <span className="flex items-center space-x-1">
                   <span>{fromAcc?.currency}</span>
                   <ArrowRight className="h-3.5 w-3.5" />
-                  <span>{toAcc.currency} Live FX Credit</span>
+                  <span>{toAcc.currency} {isDestManualLock ? 'Manual Lock' : 'Auto Live FX'}</span>
                 </span>
-                <span className="font-mono font-bold">
-                  Est: {autoConvertedDest.toLocaleString(undefined, { maximumFractionDigits: 2 })} {toAcc.currency}
-                </span>
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-bold cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={isDestManualLock}
+                    onChange={e => {
+                      const next = e.target.checked;
+                      setIsDestManualLock(next);
+                      if (!next) {
+                        setDestAmountOverride('');
+                      } else if (!destAmountOverride) {
+                        setDestAmountOverride(String(Number(autoConvertedDest.toFixed(2))));
+                      }
+                    }}
+                    className="rounded border-cyan-400"
+                  />
+                  <span>Edit &amp; Lock</span>
+                </label>
               </div>
               <input
                 type="number"
                 step="0.01"
-                value={destAmountOverride}
+                readOnly={!isDestManualLock}
+                value={isDestManualLock ? destAmountOverride : Number(autoConvertedDest.toFixed(2)) || ''}
                 onChange={e => {
+                  if (!isDestManualLock) return;
                   const valStr = e.target.value;
                   setDestAmountOverride(valStr);
                   const valNum = parseFloat(valStr);
@@ -480,8 +499,12 @@ export const TransferModal: React.FC<TransferModalProps> = ({
                     if (estSrc > 0) setAmount(estSrc.toFixed(2));
                   }
                 }}
-                placeholder={`Exact ${toAcc.currency} received (optional override)`}
-                className="w-full px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-cyan-300 dark:border-cyan-800 text-xs font-mono text-slate-900 dark:text-white"
+                placeholder={`Auto-calculated ${toAcc.currency}`}
+                className={`w-full px-3 py-1.5 rounded-lg text-xs font-mono ${
+                  isDestManualLock
+                    ? 'bg-white dark:bg-slate-900 border border-amber-400 text-slate-900 dark:text-white'
+                    : 'bg-slate-100 dark:bg-slate-950/60 border border-cyan-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 cursor-not-allowed'
+                }`}
               />
             </div>
           )}

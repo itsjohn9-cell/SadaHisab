@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  AppSecuritySettings 
+  AppSecuritySettings,
+  DisplayCurrency,
+  FXValuationMode
 } from '../types';
 import { 
   hashPin, 
@@ -10,6 +12,17 @@ import {
   isBiometricsAvailable,
   saveSecuritySettings 
 } from '../services/cryptoSecurity';
+import {
+  getFXValuationMode,
+  setFXValuationMode
+} from '../services/fxService';
+import {
+  clearDismissedPatterns,
+  getDismissedPatternCount,
+  getSMSInboxPreferences,
+  saveSMSInboxPreferences,
+  SMSInboxPreferences
+} from '../services/magicQueue';
 import { 
   ShieldCheck, 
   Lock, 
@@ -20,23 +33,48 @@ import {
   KeyRound,
   BookOpen,
   Clock,
-  ShieldAlert
+  ShieldAlert,
+  RefreshCw,
+  MessageSquareText,
+  Landmark,
+  SlidersHorizontal,
+  CloudUpload
 } from 'lucide-react';
 import { AppGuideModal } from './AppGuideModal';
+
+export type SettingsSectionTab = 'FX' | 'SMS' | 'ACCOUNTS' | 'SECURITY' | 'GUIDE';
 
 interface SecuritySettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   securitySettings: AppSecuritySettings;
   onUpdateSettings: (settings: AppSecuritySettings) => void;
+  primaryCurrency?: DisplayCurrency;
+  onChangePrimaryCurrency?: (cur: DisplayCurrency) => void;
+  onSyncFXNow?: () => void;
+  onOpenSMSInbox?: () => void;
+  onOpenLoans?: () => void;
+  onOpenBackup?: () => void;
+  onOpenGoogleSheet?: () => void;
 }
 
 export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
   isOpen,
   onClose,
   securitySettings,
-  onUpdateSettings
+  onUpdateSettings,
+  primaryCurrency = 'PKR',
+  onChangePrimaryCurrency,
+  onSyncFXNow,
+  onOpenSMSInbox,
+  onOpenLoans,
+  onOpenBackup,
+  onOpenGoogleSheet
 }) => {
+  const [settingsTab, setSettingsTab] = useState<SettingsSectionTab>('FX');
+  const [fxMode, setFxMode] = useState<FXValuationMode>(() => getFXValuationMode());
+  const [smsPrefs, setSmsPrefs] = useState<SMSInboxPreferences>(() => getSMSInboxPreferences());
+  const [learnedPatternsCount, setLearnedPatternsCount] = useState<number>(() => getDismissedPatternCount());
   const [isEnabled, setIsEnabled] = useState<boolean>(securitySettings.isAppLockEnabled);
   const [currentPin, setCurrentPin] = useState<string>('');
   const [pinLength, setPinLength] = useState<number>(securitySettings.pinLength || 4);
@@ -64,6 +102,9 @@ export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
       setHasBiometrics(securitySettings.hasBiometrics);
       setCredentialId(securitySettings.biometricCredentialId);
       setBlockScreenshots(Boolean(securitySettings.blockScreenshots));
+      setFxMode(getFXValuationMode());
+      setSmsPrefs(getSMSInboxPreferences());
+      setLearnedPatternsCount(getDismissedPatternCount());
       setPinLength(securitySettings.pinLength || 4);
 
       checkBiometricsSupported()
@@ -202,15 +243,20 @@ export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
 
   return (
     <div className="sada-modal-overlay">
-      <div className="sada-modal-card bg-slate-900 border border-slate-800 rounded-3xl max-w-md p-5 sm:p-6 shadow-2xl space-y-5">
+      <div className="sada-modal-card bg-slate-900 border border-slate-800 rounded-3xl max-w-2xl p-5 sm:p-6 shadow-2xl space-y-4">
         
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
           <div className="flex items-center space-x-2">
-            <ShieldCheck className="h-5 w-5 text-emerald-400" />
-            <h3 className="text-base font-bold text-white tracking-tight">
-              App Lock & Biometric Security
-            </h3>
+            <SlidersHorizontal className="h-5 w-5 text-emerald-400" />
+            <div>
+              <h3 className="text-base font-bold text-white tracking-tight">
+                Settings &amp; Preferences
+              </h3>
+              <p className="text-[11px] text-slate-400">
+                Currency &amp; FX locks, SMS anti-spam, Accounts/Loans shortcuts, Security &amp; Guide
+              </p>
+            </div>
           </div>
           <button 
             type="button"
@@ -219,6 +265,36 @@ export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
           >
             <X className="h-5 w-5" />
           </button>
+        </div>
+
+        {/* Navigation Tabs */}
+        <div className="flex flex-wrap gap-1.5 bg-slate-950 p-1.5 rounded-xl border border-slate-800">
+          {(
+            [
+              { id: 'FX', label: 'Currency & FX', icon: RefreshCw },
+              { id: 'SMS', label: 'SMS & Spam', icon: MessageSquareText },
+              { id: 'ACCOUNTS', label: 'Accounts & Loans', icon: Landmark },
+              { id: 'SECURITY', label: 'Security & Lock', icon: ShieldCheck },
+              { id: 'GUIDE', label: 'Guide & Backup', icon: BookOpen }
+            ] as const
+          ).map(t => {
+            const Icon = t.icon;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSettingsTab(t.id)}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                  settingsTab === t.id
+                    ? 'bg-emerald-600 text-white shadow-sm'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{t.label}</span>
+              </button>
+            );
+          })}
         </div>
 
         {errorMsg && (
@@ -235,6 +311,248 @@ export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
           </div>
         )}
 
+        {settingsTab === 'FX' && (
+          <div className="space-y-3.5">
+            <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+              <div className="text-xs font-bold text-white">Display Currency</div>
+              <p className="text-[11px] text-slate-400">
+                Choose your primary dashboard display currency. Base Khums &amp; PKR ledger values stay protected when manually locked.
+              </p>
+              <div className="flex gap-2">
+                {(['PKR', 'AED', 'USD'] as DisplayCurrency[]).map(cur => (
+                  <button
+                    key={cur}
+                    type="button"
+                    onClick={() => onChangePrimaryCurrency?.(cur)}
+                    className={`flex-1 py-2 rounded-xl text-xs font-bold border transition ${
+                      primaryCurrency === cur
+                        ? 'bg-emerald-600 text-white border-emerald-500'
+                        : 'bg-slate-900 text-slate-300 border-slate-700 hover:text-white'
+                    }`}
+                  >
+                    {cur}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <div className="text-xs font-bold text-white">Live FX Valuation Mode</div>
+                {onSyncFXNow && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSyncFXNow();
+                      setSuccessMsg('Live FX rates refreshed.');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-bold"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    <span>Refresh FX Now</span>
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {(
+                  [
+                    { id: 'CONSERVATIVE_SPREAD', title: 'Conservative Spread', desc: 'Adds bank/remittance spread buffer' },
+                    { id: 'LIVE_MID_MARKET', title: 'Live Mid-Market', desc: 'Uses exact mid-market spot rates' }
+                  ] as const
+                ).map(opt => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setFXValuationMode(opt.id);
+                      setFxMode(opt.id);
+                      setSuccessMsg(`FX mode set to ${opt.title}.`);
+                    }}
+                    className={`p-2.5 rounded-xl border text-left transition ${
+                      fxMode === opt.id
+                        ? 'bg-emerald-950/40 border-emerald-500 text-white'
+                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <div className="text-xs font-bold">{opt.title}</div>
+                    <div className="text-[10px] opacity-80">{opt.desc}</div>
+                  </button>
+                ))}
+              </div>
+              <div className="text-[11px] text-cyan-200 bg-cyan-950/30 border border-cyan-800/40 rounded-lg p-2.5">
+                <strong>How Manual vs Auto FX works:</strong> By default, converted PKR/destination amounts are frozen at live auto-calc values and update with live rates. Tick <em>&ldquo;Edit &amp; Lock Manually&rdquo;</em> on any transaction or Khums entry to lock your custom PKR value permanently.
+              </div>
+            </div>
+          </div>
+        )}
+
+        {settingsTab === 'SMS' && (
+          <div className="space-y-3.5">
+            <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-bold text-white">Block Advertising &amp; Promo SMS</div>
+                  <div className="text-[11px] text-slate-400">
+                    Automatically blocks marketing offers, pre-approved loans, discounts, and OTPs.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={smsPrefs.blockPromoSpam}
+                  onChange={e => {
+                    const next = { ...smsPrefs, blockPromoSpam: e.target.checked };
+                    setSmsPrefs(next);
+                    saveSMSInboxPreferences(next);
+                    setSuccessMsg('SMS filter preference saved.');
+                  }}
+                  className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-emerald-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-3 border-t border-slate-800 pt-3">
+                <div>
+                  <div className="text-xs font-bold text-white">Smart Duplicate Merging</div>
+                  <div className="text-[11px] text-slate-400">
+                    Merges duplicate alerts for the same date, currency &amp; amount into one enriched entry.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={smsPrefs.mergeDuplicates}
+                  onChange={e => {
+                    const next = { ...smsPrefs, mergeDuplicates: e.target.checked };
+                    setSmsPrefs(next);
+                    saveSMSInboxPreferences(next);
+                    setSuccessMsg('Duplicate merge preference saved.');
+                  }}
+                  className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-emerald-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-3 border-t border-slate-800 pt-3">
+                <div>
+                  <div className="text-xs font-bold text-white">
+                    Learned Dismissed Templates ({learnedPatternsCount})
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    SMS formats you dismiss 2+ times are auto-skipped in the future.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearDismissedPatterns();
+                    setLearnedPatternsCount(0);
+                    setSuccessMsg('Cleared learned dismissed SMS templates.');
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
+                >
+                  Reset Learned
+                </button>
+              </div>
+            </div>
+
+            {onOpenSMSInbox && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenSMSInbox();
+                }}
+                className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
+              >
+                Open SMS Inbox &amp; Pending List
+              </button>
+            )}
+          </div>
+        )}
+
+        {settingsTab === 'ACCOUNTS' && (
+          <div className="space-y-3">
+            <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 space-y-2 text-xs text-slate-300">
+              <p>
+                <strong>Banks &amp; Cards [CC]:</strong> Your actual accounts, Debit Cards, Credit Cards (tagged <code className="text-cyan-300">[CC]</code>), and Wallets (including <strong>Etisalat Wallet e&amp; money</strong>), sorted A–Z. Add new ones from any account dropdown or <strong>Management Center → Banks &amp; Cards</strong>.
+              </p>
+              <p>
+                <strong>Loans (Give Loan &amp; Loan Repaid):</strong> Both use category <strong>Loan</strong> with optional Person/Beneficiary. Leave Person blank to use <strong>General Loan</strong>.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {onOpenLoans && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenLoans();
+                  }}
+                  className="py-2.5 px-3 rounded-xl bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/40 text-amber-200 text-xs font-bold"
+                >
+                  Open Loans &amp; Qard Ledger
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setIsGuideOpen(true)}
+                className="py-2.5 px-3 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 text-xs font-bold"
+              >
+                Open Accounts &amp; Loans Guide
+              </button>
+            </div>
+          </div>
+        )}
+
+        {settingsTab === 'GUIDE' && (
+          <div className="space-y-3">
+            <div className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <BookOpen className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+                <div>
+                  <div className="text-xs font-bold text-white">App Guide &amp; How Things Work</div>
+                  <div className="text-[11px] text-slate-400">
+                    Duplicate Tx, Dual-Amount FX Transfers, Loans, SMS Anti-Spam, [CC] Cards &amp; Khums FX Lock
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsGuideOpen(true)}
+                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shrink-0"
+              >
+                Open Guide
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {onOpenGoogleSheet && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenGoogleSheet();
+                  }}
+                  className="py-2.5 px-3 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/30 border border-cyan-500/40 text-cyan-200 text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                >
+                  <CloudUpload className="h-4 w-4" />
+                  <span>Google Sheet 2-Way Sync</span>
+                </button>
+              )}
+              {onOpenBackup && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenBackup();
+                  }}
+                  className="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold"
+                >
+                  JSON Backup &amp; Restore
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {settingsTab === 'SECURITY' && (
         <form onSubmit={handleSave} className="space-y-4">
           
           {/* Toggle App Lock */}
@@ -433,26 +751,6 @@ export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
             </label>
           </div>
 
-          {/* App Guide & Documentation Pointer */}
-          <div className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 flex items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5">
-              <BookOpen className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
-              <div>
-                <div className="text-xs font-bold text-white">App Guide &amp; How Things Work</div>
-                <div className="text-[11px] text-slate-400">
-                  Loans, Cross-Currency Transfers, SMS Anti-Spam, [CC] Cards &amp; Manual FX Lock
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setIsGuideOpen(true)}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shrink-0"
-            >
-              Open Guide
-            </button>
-          </div>
-
           {/* Footer */}
           <div className="pt-3 border-t border-slate-800 flex justify-end space-x-2">
             <button
@@ -471,6 +769,7 @@ export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
           </div>
 
         </form>
+        )}
       </div>
       <AppGuideModal isOpen={isGuideOpen} onClose={() => setIsGuideOpen(false)} />
     </div>

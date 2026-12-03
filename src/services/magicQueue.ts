@@ -14,7 +14,49 @@ export interface StagedInboxItem extends ParsedSMSResult {
 const STAGED_INBOX_STORAGE_KEY = 'SADA_HISAB_STAGED_INBOX_V1';
 const DISMISSED_FINGERPRINTS_KEY = 'SADA_HISAB_DISMISSED_SMS_FP_V1';
 const DISMISSED_PATTERNS_KEY = 'SADA_HISAB_DISMISSED_SMS_PATTERNS_V1';
+const SMS_PREFS_KEY = 'SADA_HISAB_SMS_PREFS_V1';
 export const STAGED_QUEUE_EVENT = 'sadacash-staged-queue-changed';
+
+export interface SMSInboxPreferences {
+  blockPromoSpam: boolean;
+  mergeDuplicates: boolean;
+}
+
+export function getSMSInboxPreferences(): SMSInboxPreferences {
+  try {
+    if (typeof localStorage === 'undefined') return { blockPromoSpam: true, mergeDuplicates: true };
+    const raw = localStorage.getItem(SMS_PREFS_KEY);
+    if (!raw) return { blockPromoSpam: true, mergeDuplicates: true };
+    const parsed = JSON.parse(raw);
+    return {
+      blockPromoSpam: parsed?.blockPromoSpam !== false,
+      mergeDuplicates: parsed?.mergeDuplicates !== false
+    };
+  } catch {
+    return { blockPromoSpam: true, mergeDuplicates: true };
+  }
+}
+
+export function saveSMSInboxPreferences(prefs: SMSInboxPreferences): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(SMS_PREFS_KEY, JSON.stringify(prefs));
+    }
+  } catch {}
+}
+
+export function getDismissedPatternCount(): number {
+  return Object.values(loadDismissedPatternCounts()).filter(c => c >= 2).length;
+}
+
+export function clearDismissedPatterns(): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(DISMISSED_PATTERNS_KEY);
+      localStorage.removeItem(DISMISSED_FINGERPRINTS_KEY);
+    }
+  } catch {}
+}
 
 function emitQueueChange(count: number) {
   if (typeof window !== 'undefined') {
@@ -125,14 +167,19 @@ export function stageParsedResults(
   const seen = new Set(working.map(makeFingerprint));
   const dismissed = loadDismissedFingerprints();
   const dismissedPatterns = loadDismissedPatternCounts();
+  const smsPrefs = getSMSInboxPreferences();
   const added: StagedInboxItem[] = [];
   const blocked: ParsedSMSResult[] = [];
   let mergedExisting = false;
 
   for (const res of parsedList) {
     if (res.isOTPBlocked) {
-      blocked.push(res);
-      continue;
+      if (!smsPrefs.blockPromoSpam && res.ruleApplied === 'PROMO_SPAM_BLOCKED') {
+        // Allow through if user explicitly disabled promo filtering in Settings
+      } else {
+        blocked.push(res);
+        continue;
+      }
     }
     const fp = makeFingerprint(res);
     if (seen.has(fp) || dismissed.has(fp)) continue;
@@ -145,7 +192,7 @@ export function stageParsedResults(
     }
 
     // Smart duplicate merge: same date, currency, and amount -> enrich existing entry instead of duplicating
-    if (res.amount > 0) {
+    if (smsPrefs.mergeDuplicates && res.amount > 0) {
       const dupIdx = working.findIndex(
         item =>
           item.date === res.date &&
