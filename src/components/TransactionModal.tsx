@@ -121,6 +121,14 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const supportedCurrencies = getSupportedEntryCurrencies();
 
   useEffect(() => {
+    const onCatUpdate = () => {
+      loadCategorySettings().then(setCategorySettings);
+    };
+    window.addEventListener('sada-categories-updated', onCatUpdate);
+    return () => window.removeEventListener('sada-categories-updated', onCatUpdate);
+  }, []);
+
+  useEffect(() => {
     if (!isOpen) return;
     loadCategorySettings().then(setCategorySettings);
     Promise.all([db.transactions.toArray(), loadMasterLists()]).then(([allTx, master]) => {
@@ -460,6 +468,13 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         ? customCategory.trim()
         : category.trim() || 'Misc / Others';
 
+    const resolvedSaveType: TransactionType =
+      type === 'EXPENSE' && srcAcc?.type === 'CREDIT_CARD'
+        ? 'CREDIT_CARD_SWIPE'
+        : type === 'CREDIT_CARD_SWIPE' && srcAcc && srcAcc.type !== 'CREDIT_CARD'
+        ? 'EXPENSE'
+        : type;
+
     const newTx: Transaction = {
       ...(editingTransaction || {}),
       id: editingTransaction?.id || `tx-${Date.now()}`,
@@ -467,7 +482,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       billingMonth: isKhumsPayment ? String(khumsCycleYear) : billingMonth || date.slice(0, 7),
       transactionTime: transactionTime.trim() || undefined,
       monthsCovered: monthsCovered > 1 ? monthsCovered : undefined,
-      type,
+      type: resolvedSaveType,
       amount: finalAmount,
       currency: finalCurrency,
       convertedAmountPKR: convertedPKR,
@@ -664,15 +679,14 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block mb-1.5">
               1. Is this Income or Expense?
             </label>
-            <div className="grid grid-cols-3 sm:grid-cols-7 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-semibold">
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-semibold">
               {(
                 [
                   { id: 'INCOME', label: '+ Income', cls: 'bg-emerald-950 text-emerald-300 border border-emerald-800' },
-                  { id: 'EXPENSE', label: '− Expense', cls: 'bg-rose-950 text-rose-300 border border-rose-800' },
+                  { id: 'EXPENSE', label: '− Expense / Card', cls: 'bg-rose-950 text-rose-300 border border-rose-800' },
                   { id: 'TRANSFER', label: 'Transfer', cls: 'bg-blue-950 text-blue-300 border border-blue-800' },
                   { id: 'GIVE_LOAN', label: 'Give Loan', cls: 'bg-amber-950 text-amber-300 border border-amber-800' },
                   { id: 'LOAN_REPAYMENT', label: 'Loan Repaid', cls: 'bg-indigo-950 text-indigo-300 border border-indigo-800' },
-                  { id: 'CREDIT_CARD_SWIPE', label: 'CC Swipe', cls: 'bg-purple-950 text-purple-300 border border-purple-800' },
                   { id: 'CREDIT_CARD_PAYMENT', label: 'CC Pay', cls: 'bg-cyan-950 text-cyan-300 border border-cyan-800' }
                 ] as const
               ).map(t => {
@@ -687,6 +701,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     ? isGiveLoanSelected
                     : t.id === 'TRANSFER'
                     ? type === 'TRANSFER' && !isLoanRepaidSelected && !isGiveLoanSelected
+                    : t.id === 'EXPENSE'
+                    ? type === 'EXPENSE' || type === 'CREDIT_CARD_SWIPE'
                     : type === t.id;
                 return (
                   <button
@@ -1073,26 +1089,44 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 )}
 
                 <div className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs space-y-1 font-mono">
-                  {srcAcc && (
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-slate-400">
-                        From ({srcAcc.name}): <strong className="text-slate-200">{formatCurrency(srcAcc.currentBalance || 0, srcAcc.currency)}</strong>
-                      </span>
-                      <span className="text-rose-400 font-bold">
-                        New: {formatCurrency(Math.round(((srcAcc.currentBalance || 0) - convertedInAccountCur) * 100) / 100, srcAcc.currency)}
-                      </span>
-                    </div>
-                  )}
-                  {dstAcc && (
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-slate-400">
-                        To ({dstAcc.name}): <strong className="text-slate-200">{formatCurrency(dstAcc.currentBalance || 0, dstAcc.currency)}</strong>
-                      </span>
-                      <span className="text-emerald-400 font-bold">
-                        New: {formatCurrency(Math.round(((dstAcc.currentBalance || 0) + effectiveDestAmount) * 100) / 100, dstAcc.currency)}
-                      </span>
-                    </div>
-                  )}
+                  {srcAcc && (() => {
+                    const isCardSpend =
+                      srcAcc.type === 'CREDIT_CARD' && (type === 'EXPENSE' || type === 'CREDIT_CARD_SWIPE');
+                    const nextSrcBal = Math.round(
+                      (isCardSpend
+                        ? (srcAcc.currentBalance || 0) + convertedInAccountCur
+                        : (srcAcc.currentBalance || 0) - convertedInAccountCur) * 100
+                    ) / 100;
+                    return (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-slate-400">
+                          From ({srcAcc.name}): <strong className="text-slate-200">{formatCurrency(srcAcc.currentBalance || 0, srcAcc.currency)}</strong>
+                        </span>
+                        <span className="text-rose-400 font-bold">
+                          New: {formatCurrency(nextSrcBal, srcAcc.currency)}
+                        </span>
+                      </div>
+                    );
+                  })()}
+                  {dstAcc && (() => {
+                    const isCardRepay =
+                      type === 'CREDIT_CARD_PAYMENT' && dstAcc.type === 'CREDIT_CARD';
+                    const nextDstBal = Math.round(
+                      (isCardRepay
+                        ? (dstAcc.currentBalance || 0) - effectiveDestAmount
+                        : (dstAcc.currentBalance || 0) + effectiveDestAmount) * 100
+                    ) / 100;
+                    return (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-slate-400">
+                          To ({dstAcc.name}): <strong className="text-slate-200">{formatCurrency(dstAcc.currentBalance || 0, dstAcc.currency)}</strong>
+                        </span>
+                        <span className="text-emerald-400 font-bold">
+                          New: {formatCurrency(nextDstBal, dstAcc.currency)}
+                        </span>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             );
@@ -1137,7 +1171,13 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               </div>
               <select
                 value={category}
-                onChange={e => setCategory(e.target.value)}
+                onChange={e => {
+                  if (e.target.value === '__ADD_NEW_CATEGORY__') {
+                    setShowCategoryManager(true);
+                    return;
+                  }
+                  setCategory(e.target.value);
+                }}
                 className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500"
               >
                 {activeCategoryList.map(c => (
@@ -1145,6 +1185,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     {c}
                   </option>
                 ))}
+                <option value="__ADD_NEW_CATEGORY__">+ Add New Category...</option>
               </select>
             </div>
             <div>

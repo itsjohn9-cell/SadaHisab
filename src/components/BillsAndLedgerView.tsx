@@ -49,7 +49,7 @@ export const BillsAndLedgerView: React.FC<BillsAndLedgerViewProps> = ({
             }`}
           >
             <BookOpen className="h-4 w-4" />
-            <span>All Transactions ({transactions.length})</span>
+            <span>Bills &amp; Entries ({transactions.length})</span>
           </button>
           <button
             onClick={() => setSubTab('bills')}
@@ -60,7 +60,7 @@ export const BillsAndLedgerView: React.FC<BillsAndLedgerViewProps> = ({
             }`}
           >
             <CalendarCheck2 className="h-4 w-4" />
-            <span>Monthly Bills &amp; Roster</span>
+            <span>Monthly Roster</span>
           </button>
           <button
             onClick={() => setSubTab('sponsorships')}

@@ -289,7 +289,7 @@ class PlatformBridgeService {
   }
 
   // 6. 3-Layer Persistent Reminders (Native Android Exact Alarms + Web Fallback)
-  public async schedulePersistentReminders(): Promise<boolean> {
+  public async schedulePersistentReminders(pendingKhums?: { year: number; remainingPKR: number }): Promise<boolean> {
     if (this.isNative()) {
       try {
         const perm = await LocalNotifications.requestPermissions();
@@ -304,7 +304,8 @@ class PlatformBridgeService {
             { id: 101 },
             { id: 102 },
             { id: 103 },
-            { id: 104 }
+            { id: 104 },
+            { id: 105 }
           ]
         });
 
@@ -316,49 +317,67 @@ class PlatformBridgeService {
         const nextMonth1st = new Date(year, now.getMonth() + 1, 1, 9, 0, 0);
         // 5th of next month 10:00 AM
         const nextMonth5th = new Date(year, now.getMonth() + 1, 5, 10, 0, 0);
-        // Nov 25 09:00 AM
-        const nov25 = new Date(year, 10, 25, 9, 0, 0); // Month 10 = Nov
-        // Nov 30 09:00 AM
+        // Next future Nov 25 09:00 AM (never schedule in the past)
+        const nov25 = new Date(year, 10, 25, 9, 0, 0);
+        if (nov25.getTime() <= now.getTime()) {
+          nov25.setFullYear(year + 1);
+        }
+        // Next future Nov 30 09:00 AM
         const nov30 = new Date(year, 10, 30, 9, 0, 0);
+        if (nov30.getTime() <= now.getTime()) {
+          nov30.setFullYear(year + 1);
+        }
 
-        await LocalNotifications.schedule({
-          notifications: [
-            {
-              id: 101,
-              title: '⚡ Sada Cash: Monthly Sponsorship & Bill Roster Ready',
-              body: 'Review & 1-click commit Green Island, Asghar Van, Maulana Qalbe Ali & UAE Utilities.',
-              schedule: { at: nextMonth1st },
-              sound: 'beep.wav',
-              actionTypeId: 'ROSTER_ACTIONS',
-              extra: { route: 'roster' }
-            },
-            {
-              id: 102,
-              title: '📋 Sada Cash: Education & Allowance Due Reminder',
-              body: 'Verify bank balances and check pending payments for students and monthly support.',
-              schedule: { at: nextMonth5th },
-              sound: 'beep.wav',
-              actionTypeId: 'REMINDER_ACTIONS',
-              extra: { route: 'reminders' }
-            },
-            {
-              id: 103,
-              title: '⚖️ Sada Cash: Annual Khums Cut-off Approaching (Nov 25)',
-              body: '5 days until Nov 30 Annual Khums fiscal closing. Review loan receivables & pantry surplus.',
-              schedule: { at: nov25 },
-              sound: 'beep.wav',
-              extra: { route: 'khums' }
-            },
-            {
-              id: 104,
-              title: '🌟 Sada Cash: Annual Khums Calculation Day (Nov 30)',
-              body: 'Official Khums year-end cut-off. Perform purified capital calculation and lock snapshot.',
-              schedule: { at: nov30 },
-              sound: 'beep.wav',
-              extra: { route: 'khums' }
-            }
-          ]
-        });
+        const notifications: any[] = [
+          {
+            id: 101,
+            title: '⚡ Sada Cash: Monthly Sponsorship & Bill Roster Ready',
+            body: 'Review & 1-click commit Green Island, Asghar Van, Maulana Qalbe Ali & UAE Utilities.',
+            schedule: { at: nextMonth1st },
+            sound: 'beep.wav',
+            actionTypeId: 'ROSTER_ACTIONS',
+            extra: { route: 'roster' }
+          },
+          {
+            id: 102,
+            title: '📋 Sada Cash: Education & Allowance Due Reminder',
+            body: 'Verify bank balances and check pending payments for students and monthly support.',
+            schedule: { at: nextMonth5th },
+            sound: 'beep.wav',
+            actionTypeId: 'REMINDER_ACTIONS',
+            extra: { route: 'reminders' }
+          },
+          {
+            id: 103,
+            title: '⚖️ Sada Cash: Annual Khums Cut-off Approaching (Nov 25)',
+            body: '5 days until Nov 30 Annual Khums fiscal closing. Review loan receivables & pantry surplus.',
+            schedule: { at: nov25 },
+            sound: 'beep.wav',
+            extra: { route: 'khums' }
+          },
+          {
+            id: 104,
+            title: '🌟 Sada Cash: Annual Khums Calculation Day (Nov 30)',
+            body: 'Official Khums year-end cut-off. Perform purified capital calculation and lock snapshot.',
+            schedule: { at: nov30 },
+            sound: 'beep.wav',
+            extra: { route: 'khums' }
+          }
+        ];
+
+        if (pendingKhums && pendingKhums.remainingPKR > 0) {
+          const tomorrow10am = new Date(year, now.getMonth(), now.getDate() + 1, 10, 0, 0);
+          notifications.push({
+            id: 105,
+            title: `⚖️ Pending Khums (${pendingKhums.year}) Due`,
+            body: `Rs ${Math.round(pendingKhums.remainingPKR).toLocaleString()} Khums remaining. Tap to log a payment or review breakdown.`,
+            schedule: { at: tomorrow10am },
+            sound: 'beep.wav',
+            extra: { route: 'khums' }
+          });
+        }
+
+        await LocalNotifications.schedule({ notifications });
 
         console.log('[PlatformBridge] Native Android exact alarm reminders scheduled successfully');
         return true;

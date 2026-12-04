@@ -79,6 +79,7 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
   const [khumsPaidPKR, setKhumsPaidPKR] = useState<number>(0);
   const [notes, setNotes] = useState<string>('');
   const [isLocked, setIsLocked] = useState<boolean>(false);
+  const [manualUnlock, setManualUnlock] = useState<boolean>(false);
   const [saveSuccessMessage, setSaveSuccessMessage] = useState<string | null>(null);
 
   // Payment form state
@@ -173,7 +174,9 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
       setKhumsPaidPKR(existing.khumsPaidPKR || 0);
       setNotes(existing.notes || '');
       setIsLocked(Boolean(existing.isLocked || cutoffPassed));
+      setManualUnlock(false);
     } else {
+      setManualUnlock(false);
       handleAutoDraftFromAccounts(selectedYear, false);
     }
   }, [selectedYear, khumsSnapshots, priorCapitalFormula.priorCapitalPKR, cutoffPassed]);
@@ -711,19 +714,36 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
             <h4 className="text-sm font-bold text-white uppercase tracking-wider">
               1. Wealth &amp; Additions (PKR)
             </h4>
-            {cutoffPassed || isLocked ? (
-              <span className="flex items-center space-x-1 text-xs text-purple-300 font-semibold">
-                <Lock className="h-3.5 w-3.5" />
-                <span>Frozen (Post Nov 30)</span>
-              </span>
-            ) : (
+            {((cutoffPassed || isLocked) && !manualUnlock) ? (
               <button
-                onClick={() => handleAutoDraftFromAccounts(selectedYear, true)}
-                className="flex items-center space-x-1 text-xs text-emerald-400 hover:text-emerald-300 font-semibold"
+                type="button"
+                onClick={() => setManualUnlock(true)}
+                className="flex items-center space-x-1 text-xs text-purple-300 hover:text-amber-300 font-semibold transition"
+                title={`Unlock ${selectedYear} fields to edit manually`}
               >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>Sync from Live Accounts</span>
+                <Lock className="h-3.5 w-3.5" />
+                <span>Unlock to Edit</span>
               </button>
+            ) : (
+              <div className="flex items-center gap-3">
+                {manualUnlock && (
+                  <button
+                    type="button"
+                    onClick={() => setManualUnlock(false)}
+                    className="flex items-center space-x-1 text-xs text-amber-300 hover:text-amber-200 font-semibold"
+                  >
+                    <Unlock className="h-3.5 w-3.5" />
+                    <span>Editing Unlocked</span>
+                  </button>
+                )}
+                <button
+                  onClick={() => handleAutoDraftFromAccounts(selectedYear, true)}
+                  className="flex items-center space-x-1 text-xs text-emerald-400 hover:text-emerald-300 font-semibold"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>Sync from Live Accounts</span>
+                </button>
+              </div>
             )}
           </div>
 
@@ -733,7 +753,7 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
               <input
                 type="number"
                 step="any"
-                disabled={cutoffPassed || isLocked}
+                disabled={(cutoffPassed || isLocked) && !manualUnlock}
                 value={totalSavingsPKR}
                 onChange={e => setTotalSavingsPKR(parseFloat(e.target.value) || 0)}
                 className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-mono disabled:opacity-70"
@@ -744,7 +764,7 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
               <input
                 type="number"
                 step="any"
-                disabled={cutoffPassed || isLocked}
+                disabled={(cutoffPassed || isLocked) && !manualUnlock}
                 value={unusedConsumables20PctPKR}
                 onChange={e => setUnusedConsumables20PctPKR(parseFloat(e.target.value) || 0)}
                 className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-mono disabled:opacity-70"
@@ -755,7 +775,7 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
               <input
                 type="number"
                 step="any"
-                disabled={cutoffPassed || isLocked}
+                disabled={(cutoffPassed || isLocked) && !manualUnlock}
                 value={newUnusedItems25PctPKR}
                 onChange={e => setNewUnusedItems25PctPKR(parseFloat(e.target.value) || 0)}
                 className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-mono disabled:opacity-70"
@@ -766,7 +786,7 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
               <input
                 type="number"
                 step="any"
-                disabled={cutoffPassed || isLocked}
+                disabled={(cutoffPassed || isLocked) && !manualUnlock}
                 value={householdLeftPKR}
                 onChange={e => setHouseholdLeftPKR(parseFloat(e.target.value) || 0)}
                 className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-mono disabled:opacity-70"
@@ -777,7 +797,7 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
               <input
                 type="number"
                 step="any"
-                disabled={cutoffPassed || isLocked}
+                disabled={(cutoffPassed || isLocked) && !manualUnlock}
                 value={loansGivenReceivablesPKR}
                 onChange={e => setLoansGivenReceivablesPKR(parseFloat(e.target.value) || 0)}
                 className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-mono disabled:opacity-70"
@@ -797,13 +817,26 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
             </h4>
             <button
               type="button"
-              disabled={cutoffPassed}
-              onClick={() => !cutoffPassed && handleLockSnapshot(!isLocked)}
-              className="flex items-center space-x-1 text-xs font-semibold text-purple-300 hover:text-purple-200 disabled:opacity-75 disabled:cursor-not-allowed"
-              title={cutoffPassed ? `Auto-locked after Nov 30, ${selectedYear}` : 'Toggle lock state'}
+              onClick={() => {
+                if (cutoffPassed || isLocked) {
+                  setManualUnlock(prev => !prev);
+                } else {
+                  handleLockSnapshot(true);
+                }
+              }}
+              className="flex items-center space-x-1 text-xs font-semibold text-purple-300 hover:text-amber-300"
+              title={(cutoffPassed || isLocked) ? `Click to ${manualUnlock ? 'freeze' : 'unlock'} ${selectedYear} fields` : 'Lock snapshot'}
             >
-              {isLocked || cutoffPassed ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
-              <span>{cutoffPassed ? 'Locked (Post Nov 30)' : isLocked ? 'Locked' : 'Unlocked'}</span>
+              {(cutoffPassed || isLocked) && !manualUnlock ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+              <span>
+                {manualUnlock
+                  ? 'Unlocked for Edit'
+                  : cutoffPassed
+                  ? 'Locked (Tap to Edit)'
+                  : isLocked
+                  ? 'Locked (Tap to Edit)'
+                  : 'Unlocked'}
+              </span>
             </button>
           </div>
 
@@ -828,7 +861,7 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
               <input
                 type="number"
                 step="any"
-                disabled={cutoffPassed || isLocked}
+                disabled={(cutoffPassed || isLocked) && !manualUnlock}
                 value={wifeAndCustodialSubtractPKR}
                 onChange={e => setWifeAndCustodialSubtractPKR(parseFloat(e.target.value) || 0)}
                 className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-mono disabled:opacity-70"
@@ -839,7 +872,7 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
               <input
                 type="number"
                 step="any"
-                disabled={cutoffPassed || isLocked}
+                disabled={(cutoffPassed || isLocked) && !manualUnlock}
                 value={pendingLiabilitiesCCSubtractPKR}
                 onChange={e => setPendingLiabilitiesCCSubtractPKR(parseFloat(e.target.value) || 0)}
                 className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-mono disabled:opacity-70"
@@ -850,7 +883,7 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
               <input
                 type="number"
                 step="any"
-                disabled={cutoffPassed || isLocked}
+                disabled={(cutoffPassed || isLocked) && !manualUnlock}
                 value={extraVoluntaryPKR}
                 onChange={e => setExtraVoluntaryPKR(parseFloat(e.target.value) || 0)}
                 className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-mono disabled:opacity-70"
@@ -859,7 +892,7 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
             <div>
               <label className="text-xs text-slate-300">Round Up (Sheet ROUNDUP)</label>
               <select
-                disabled={cutoffPassed || isLocked}
+                disabled={(cutoffPassed || isLocked) && !manualUnlock}
                 value={roundUpToNearestPKR}
                 onChange={e => setRoundUpToNearestPKR(Number(e.target.value) || 0)}
                 className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white font-semibold disabled:opacity-70"
@@ -897,11 +930,14 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
             </div>
             <div className="flex items-end">
               <button
-                onClick={() => handleLockSnapshot(cutoffPassed ? true : isLocked)}
+                onClick={async () => {
+                  await handleLockSnapshot(cutoffPassed ? true : isLocked);
+                  setManualUnlock(false);
+                }}
                 className="w-full flex items-center justify-center space-x-1.5 py-2 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition"
               >
                 <Save className="h-3.5 w-3.5" />
-                <span>Save {selectedYear} Changes</span>
+                <span>{manualUnlock ? `Save & Re-Lock ${selectedYear}` : `Save ${selectedYear} Changes`}</span>
               </button>
             </div>
           </div>

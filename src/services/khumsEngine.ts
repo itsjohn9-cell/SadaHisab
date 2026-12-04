@@ -218,20 +218,21 @@ export async function generateKhumsDraftFromAccounts(year: number, forceRefresh 
     .reduce((sum, s) => sum + getKhumsRemainingPKR(s), 0);
 
   const { priorCapitalPKR } = computeLockedPriorCapitalForYear(year, allSnapshots);
+  const priorSnap = allSnapshots.find(s => s.year === year - 1);
 
   return computeKhums({
     year,
     cutoffDate: `${year}-11-30`,
     totalSavingsPKR: Math.round((totalSavingsPKR + khumsPaidFromTxsPKR) * 100) / 100,
-    unusedConsumables20PctPKR: existing?.unusedConsumables20PctPKR ?? 0,
-    newUnusedItems25PctPKR: existing?.newUnusedItems25PctPKR ?? 0,
-    householdLeftPKR: existing?.householdLeftPKR ?? 0,
+    unusedConsumables20PctPKR: existing?.unusedConsumables20PctPKR ?? priorSnap?.unusedConsumables20PctPKR ?? 0,
+    newUnusedItems25PctPKR: existing?.newUnusedItems25PctPKR ?? priorSnap?.newUnusedItems25PctPKR ?? 0,
+    householdLeftPKR: existing?.householdLeftPKR ?? priorSnap?.householdLeftPKR ?? 0,
     loansGivenReceivablesPKR: existing?.loansGivenReceivablesPKR ?? 0,
     wifeAndCustodialSubtractPKR: Math.round(wifeAndCustodialPKR * 100) / 100,
     pendingLiabilitiesCCSubtractPKR: Math.round((ccLiabilityPKR + unpaidPriorKhumsPKR) * 100) / 100,
     priorYearKhumsedCapitalPKR: priorCapitalPKR,
-    extraVoluntaryPKR: existing?.extraVoluntaryPKR ?? 0,
-    roundUpToNearestPKR: existing?.roundUpToNearestPKR ?? 10000,
+    extraVoluntaryPKR: existing?.extraVoluntaryPKR ?? priorSnap?.extraVoluntaryPKR ?? 0,
+    roundUpToNearestPKR: existing?.roundUpToNearestPKR ?? priorSnap?.roundUpToNearestPKR ?? 10000,
     khumsPaidPKR: existing ? existing.khumsPaidPKR : Math.round(khumsPaidFromTxsPKR * 100) / 100,
     isLocked: cutoffCrossed || (existing?.isLocked ?? false),
     notes: existing?.notes || `Active cycle (Nov 30, ${year})`

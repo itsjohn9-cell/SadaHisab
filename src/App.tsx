@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
 import {
   db,
   initializeDatabase
@@ -104,6 +105,9 @@ const CoordinatorManagerView = React.lazy(() =>
 );
 const NoCodeStudioView = React.lazy(() =>
   import('./components/NoCodeStudioView').then(m => ({ default: m.NoCodeStudioView }))
+);
+const AccountsAndCardsView = React.lazy(() =>
+  import('./components/AccountsAndCardsView').then(m => ({ default: m.AccountsAndCardsView }))
 );
 import { platformBridge } from './services/platformBridge';
 import {
@@ -218,7 +222,16 @@ export const App: React.FC = () => {
       setIsQuickPasteOpen(true);
       showToast(`Pushed from ${source || 'Android Intent'}!`);
     });
-    platformBridge.schedulePersistentReminders();
+    db.khums_snapshots.toArray().then(snaps => {
+      const pending = snaps
+        .filter(s => s.year >= 2026 && getKhumsRemainingPKR(s) > 0)
+        .sort((a, b) => b.year - a.year)[0];
+      platformBridge.schedulePersistentReminders(
+        pending ? { year: pending.year, remainingPKR: getKhumsRemainingPKR(pending) } : undefined
+      );
+    }).catch(() => {
+      platformBridge.schedulePersistentReminders();
+    });
 
     let stopBridge: (() => void) | null = null;
     (async () => {
@@ -356,14 +369,14 @@ export const App: React.FC = () => {
 
     const interval = setInterval(() => {
       const idleTime = Date.now() - lastActivityRef.current;
-      if (!isPrivacyMasked && idleTime >= 120000) {
+      if (!isPrivacyMasked && idleTime >= 20000) {
         setIsPrivacyMasked(true);
       }
       if (!isLocked && idleTime >= (securitySettings.autoLockTimeoutMs || 300000)) {
         setIsLocked(true);
         setIsPrivacyMasked(true);
       }
-    }, 10000);
+    }, 5000);
 
     const handleVisibilityChange = () => {
       if (document.hidden) {
@@ -379,15 +392,80 @@ export const App: React.FC = () => {
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
+    const handleCloseTopmostOverlay = (): boolean => {
+      // 1. Check App-level modals first
+      if (isSmartCaptureOpen) { setIsSmartCaptureOpen(false); return true; }
+      if (isPrivacyRevealModalOpen) { setIsPrivacyRevealModalOpen(false); return true; }
+      if (isPlusHubOpen) { setIsPlusHubOpen(false); return true; }
+      if (isAddModalOpen) { setIsAddModalOpen(false); return true; }
+      if (isQuickPasteOpen) { setIsQuickPasteOpen(false); return true; }
+      if (isBillScannerOpen) { setIsBillScannerOpen(false); return true; }
+      if (isVoiceLoggerOpen) { setIsVoiceLoggerOpen(false); return true; }
+      if (isSecurityModalOpen) { setIsSecurityModalOpen(false); return true; }
+      if (isGoogleSheetModalOpen) { setIsGoogleSheetModalOpen(false); return true; }
+
+      // 2. Close any child modal/sheet (.sada-modal-overlay or .sada-sheet-card)
+      const overlays = Array.from(document.querySelectorAll('.sada-modal-overlay, .sada-sheet-card'));
+      if (overlays.length > 0) {
+        const top = overlays[overlays.length - 1];
+        const closeBtn = top.querySelector(
+          'button[aria-label*="Close"], button:has(svg.lucide-x)'
+        ) as HTMLButtonElement | null;
+        if (closeBtn) {
+          closeBtn.click();
+          return true;
+        }
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        return true;
+      }
+      return false;
+    };
+
+    const backListenerPromise = platformBridge.isNative()
+      ? CapacitorApp.addListener('backButton', ({ canGoBack }) => {
+          if (handleCloseTopmostOverlay()) return;
+          if (activeTab !== 'dashboard') {
+            setActiveTab('dashboard');
+            return;
+          }
+          if (canGoBack) {
+            window.history.back();
+          } else {
+            CapacitorApp.minimizeApp().catch(() => {});
+          }
+        })
+      : null;
+
+    const handlePopState = () => {
+      handleCloseTopmostOverlay();
+    };
+    window.addEventListener('popstate', handlePopState);
+
     return () => {
       window.removeEventListener('mousemove', handleUserActivity);
       window.removeEventListener('keydown', handleUserActivity);
       window.removeEventListener('click', handleUserActivity);
       window.removeEventListener('touchstart', handleUserActivity);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('popstate', handlePopState);
+      backListenerPromise?.then(h => h.remove()).catch(() => {});
       clearInterval(interval);
     };
-  }, [securitySettings, isLocked, isPrivacyMasked]);
+  }, [
+    securitySettings,
+    isLocked,
+    isPrivacyMasked,
+    activeTab,
+    isSmartCaptureOpen,
+    isPrivacyRevealModalOpen,
+    isPlusHubOpen,
+    isAddModalOpen,
+    isQuickPasteOpen,
+    isBillScannerOpen,
+    isVoiceLoggerOpen,
+    isSecurityModalOpen,
+    isGoogleSheetModalOpen
+  ]);
 
   const handleSyncSheetNow = async () => {
     setSheetSyncStatus('SYNCING');
@@ -640,6 +718,39 @@ export const App: React.FC = () => {
             onOpenNewBill={() => openPlusMenu('NEW_BILL')}
             onNavigateToCoordinators={() => handleLaunchOptionalFeature('coordinators', 'coordinators')}
             isPrivacyMasked={isPrivacyMasked}
+          />
+        )}
+
+        {activeTab === 'accounts' && (
+          <AccountsAndCardsView
+            mode="ACCOUNTS"
+            accounts={accounts}
+            fxRates={fxRates}
+            primaryCurrency={primaryCurrency}
+            isPrivacyMasked={isPrivacyMasked}
+            onRefreshData={refreshAllData}
+            onOpenAccountStatement={() => {
+              setBillsLedgerSubTab('ledger');
+              setBillsLedgerFilter('ALL');
+              setActiveTab('activity');
+            }}
+          />
+        )}
+
+        {activeTab === 'cards' && (
+          <AccountsAndCardsView
+            mode="CARDS"
+            accounts={accounts}
+            fxRates={fxRates}
+            primaryCurrency={primaryCurrency}
+            isPrivacyMasked={isPrivacyMasked}
+            onRefreshData={refreshAllData}
+            onOpenPayCard={cardId => openPlusMenu('ACCOUNT_AMOUNT', cardId)}
+            onOpenAccountStatement={() => {
+              setBillsLedgerSubTab('ledger');
+              setBillsLedgerFilter('ALL');
+              setActiveTab('activity');
+            }}
           />
         )}
 

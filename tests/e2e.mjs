@@ -73,10 +73,17 @@ async function main() {
     await page.locator('.sada-modal-card button').first().click();
     await page.locator('[data-mobile-nav="true"] button:has-text("Home")').first().click().catch(() => {});
 
-    // 4. Mobile 5-tab Navigation (Home, Bills, Khums, Backup, More) + Backup Cards verification
-    for (const label of ['Bills', 'Khums', 'Backup', 'More', 'Home']) {
+    // 4. Mobile 6-tab Navigation (Home, Bills, Accts, Cards, Khums, More) + Backup Cards verification
+    for (const label of ['Bills', 'Accts', 'Cards', 'Khums', 'More', 'Home']) {
       await page.locator(`[data-mobile-nav="true"] button:has-text("${label}")`).first().click();
-      if (label === 'Backup') {
+      if (label === 'Accts') {
+        await page.locator('text=Accounts (').first().waitFor({ timeout: 3000 });
+      }
+      if (label === 'Cards') {
+        await page.locator('text=Cards (').first().waitFor({ timeout: 3000 });
+      }
+      if (label === 'More') {
+        await page.locator('button:has-text("Backup & Export")').first().click();
         await page.locator('text=Google Sheet Live 2-Way Sync').waitFor({ timeout: 3000 });
         await page.locator('text=Google Drive Cloud Vault').waitFor({ timeout: 3000 });
         await page.locator('text=Encrypted (.khumsvault)').first().waitFor({ timeout: 3000 });
@@ -113,11 +120,13 @@ async function main() {
       throw new Error(`Light mode readability regression: Recent Activity heading is white (${recentColor})`);
     }
 
-    // Theme toggle Light -> Dark -> Light
-    await page.locator('button[aria-label="Toggle Light or Dark Theme"]').click();
+    // Theme toggle Light -> Dark -> Light via More Settings Hub (since mobile header stays uncluttered)
+    await page.locator('[data-mobile-nav="true"] button:has-text("More")').first().click();
+    await page.locator('button:has-text("Dark")').first().click();
     const isDark = await page.evaluate(() => document.documentElement.classList.contains('dark'));
     if (!isDark) throw new Error('Theme toggle failed to activate Dark mode');
-    await page.locator('button[aria-label="Toggle Light or Dark Theme"]').click();
+    await page.locator('button:has-text("Light")').first().click();
+    await page.locator('[data-mobile-nav="true"] button:has-text("Home")').first().click();
 
     // Transfer modal open & close
     await page.locator('button:has-text("Transfer")').first().click();

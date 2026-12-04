@@ -89,6 +89,9 @@ export async function saveCategorySettings(settings: CategorySettings): Promise<
     key: CUSTOM_CATEGORIES_KEY,
     value: settings
   });
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('sada-categories-updated', { detail: settings }));
+  }
 }
 
 export async function resetCategorySettings(): Promise<CategorySettings> {
