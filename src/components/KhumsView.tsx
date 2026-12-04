@@ -270,10 +270,25 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
       isLocked: lockState
     };
     await saveKhumsSnapshot(snapshotToSave);
+    if (selectedYear === 2026) {
+      const nextSnap = khumsSnapshots.find(s => s.year === 2027);
+      if (nextSnap && !nextSnap.isLocked) {
+        const synced2027 = computeKhums({
+          ...nextSnap,
+          unusedConsumables20PctPKR: snapshotToSave.unusedConsumables20PctPKR,
+          newUnusedItems25PctPKR: snapshotToSave.newUnusedItems25PctPKR,
+          householdLeftPKR: snapshotToSave.householdLeftPKR,
+          extraVoluntaryPKR: snapshotToSave.extraVoluntaryPKR,
+          roundUpToNearestPKR: snapshotToSave.roundUpToNearestPKR
+        });
+        await saveKhumsSnapshot(synced2027);
+      }
+    }
     setIsLocked(lockState);
+    setManualUnlock(false);
     setSaveSuccessMessage(
       lockState
-        ? `Snapshot for Nov 30, ${selectedYear} locked.`
+        ? `Snapshot for Nov 30, ${selectedYear} saved & locked.`
         : `Saved Nov 30, ${selectedYear} Khums snapshot.`
     );
     setTimeout(() => setSaveSuccessMessage(null), 4000);
@@ -805,8 +820,18 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
             </div>
           </div>
 
-          <div className="text-right text-xs font-mono text-slate-400">
-            Total Assets: <span className="text-emerald-400 font-bold">{formatCurrencyMasked(totalAssetsSum, 'PKR', isPrivacyMasked)}</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/70">
+            <div className="text-xs font-mono text-slate-400">
+              Total Assets: <span className="text-emerald-400 font-bold">{formatCurrencyMasked(totalAssetsSum, 'PKR', isPrivacyMasked)}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleLockSnapshot(cutoffPassed ? true : isLocked)}
+              className="flex items-center space-x-1.5 py-2 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition"
+            >
+              <Save className="h-3.5 w-3.5" />
+              <span>{manualUnlock ? `Save Wealth & Re-Lock ${selectedYear}` : `Save Wealth (${selectedYear})`}</span>
+            </button>
           </div>
         </div>
 
@@ -912,10 +937,10 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
                 className="w-full mt-1 px-3 py-2 bg-slate-950/70 border border-emerald-800/40 rounded-xl text-sm text-emerald-300 font-mono cursor-not-allowed opacity-90"
               />
               <p className="text-[10px] text-slate-400 mt-1">
-                Final Payable:{' '}
-                <strong className="text-white font-mono">
-                  {formatCurrencyMasked(totalPayablePKR, 'PKR', isPrivacyMasked)}
-                </strong>
+                20% Base: <strong className="text-slate-200 font-mono">{formatCurrencyMasked(currentCalculation.khumsCalculated20PctPKR, 'PKR', isPrivacyMasked)}</strong>
+                {' + '}Voluntary: <strong className="text-slate-200 font-mono">{formatCurrencyMasked(currentCalculation.extraVoluntaryPKR, 'PKR', isPrivacyMasked)}</strong>
+                {' + '}Round-Up: <strong className="text-cyan-300 font-mono">{formatCurrencyMasked(currentCalculation.roundUpAdjustmentPKR || 0, 'PKR', isPrivacyMasked)}</strong>
+                {' = '}Final Payable: <strong className="text-white font-mono">{formatCurrencyMasked(totalPayablePKR, 'PKR', isPrivacyMasked)}</strong>
               </p>
             </div>
             <div>
