@@ -158,10 +158,38 @@ async function main() {
     }
     await page.locator('[data-mobile-nav="true"] button:has-text("Khums")').first().click();
     await page.waitForTimeout(300);
+    // Select 2026 tab if present, unlock, test Table 1 Save Wealth & Table 2 Save Deductions
+    const yr2026Btn = page.locator('button:has-text("2026")').first();
+    if (await yr2026Btn.isVisible({ timeout: 1500 }).catch(() => false)) {
+      await yr2026Btn.click();
+      await page.waitForTimeout(200);
+    }
     const unlockBtn = page.locator('button:has-text("Unlock to Edit")').first();
     if (await unlockBtn.isVisible({ timeout: 1500 }).catch(() => false)) {
       await unlockBtn.click();
       await page.locator('button:has-text("Editing Unlocked")').waitFor({ timeout: 2000 });
+      const householdInput = page.locator('label:has-text("Household Left")').locator('..').locator('input[type="number"]');
+      await householdInput.fill('100000');
+      await page.locator('button:has-text("Save Wealth & Re-Lock")').first().click();
+      await page.locator('text=saved & locked').first().waitFor({ timeout: 3000 });
+
+      // Now unlock again and test Table 2's Save & Re-Lock button
+      await page.locator('button:has-text("Unlock to Edit")').first().click();
+      const volInput = page.locator('label:has-text("Extra Voluntary")').locator('..').locator('input[type="number"]');
+      await volInput.fill('10000');
+      await page.locator('button:has-text("Save & Re-Lock")').first().click();
+      await page.locator('text=saved & locked').first().waitFor({ timeout: 3000 });
+
+      // Verify 2027 automatically inherited Household Left = 100000
+      const yr2027Btn = page.locator('button:has-text("2027")').first();
+      if (await yr2027Btn.isVisible({ timeout: 1500 }).catch(() => false)) {
+        await yr2027Btn.click();
+        await page.waitForTimeout(200);
+        const h2027 = await page.locator('label:has-text("Household Left")').locator('..').locator('input[type="number"]').inputValue();
+        if (Number(h2027) !== 100000) {
+          throw new Error(`2027 did not inherit 2026 Household Left=100000 (got ${h2027})`);
+        }
+      }
     }
     const khumsTitleColor = await page.locator('h3:has-text("Payment Tracker")').evaluate(el => getComputedStyle(el).color);
     if (khumsTitleColor === 'rgb(255, 255, 255)') {

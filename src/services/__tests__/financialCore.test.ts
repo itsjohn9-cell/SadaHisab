@@ -1653,4 +1653,63 @@ Product number
       (globalThis as any).localStorage = prevLS;
     }
   });
+
+  it('computes Khums with 30K household, copies 2026 extras to 2027, and updates remaining after payment', async () => {
+    const { computeKhums, saveKhumsSnapshot, generateKhumsDraftFromAccounts, recordKhumsPayment } = await import('../khumsEngine');
+
+    await db.khums_snapshots.clear();
+    await db.accounts.add({
+      id: 'adcb-khums-test',
+      name: 'ADCB',
+      type: 'BANK',
+      currency: 'AED',
+      initialBalance: 10000,
+      currentBalance: 10000,
+      isCustodial: false,
+      isKhumsExempt: false,
+      country: 'AE'
+    });
+    await db.fx_rates.bulkPut(DEFAULT_FX_RATES);
+
+    const snap2026 = computeKhums({
+      year: 2026,
+      cutoffDate: '2026-11-30',
+      totalSavingsPKR: 22634447,
+      unusedConsumables20PctPKR: 10000,
+      newUnusedItems25PctPKR: 20000,
+      householdLeftPKR: 30000,
+      loansGivenReceivablesPKR: 0,
+      wifeAndCustodialSubtractPKR: 0,
+      pendingLiabilitiesCCSubtractPKR: 0,
+      priorYearKhumsedCapitalPKR: 14242905.16,
+      extraVoluntaryPKR: 5000,
+      roundUpToNearestPKR: 10000,
+      khumsPaidPKR: 0,
+      isLocked: true
+    });
+    expect(snap2026.householdLeftPKR).toBe(30000);
+    expect(snap2026.khumsPayablePKR).toBe(1700000);
+    await saveKhumsSnapshot(snap2026);
+
+    // 2027 inherits all 2026 extras automatically when not yet customized
+    const draft2027 = await generateKhumsDraftFromAccounts(2027, false);
+    expect(draft2027.unusedConsumables20PctPKR).toBe(10000);
+    expect(draft2027.newUnusedItems25PctPKR).toBe(20000);
+    expect(draft2027.householdLeftPKR).toBe(30000);
+    expect(draft2027.extraVoluntaryPKR).toBe(5000);
+    expect(draft2027.roundUpToNearestPKR).toBe(10000);
+
+    // Paying Rs 200,000 toward 2026 reduces remaining Khums from 1,700,000 to 1,500,000
+    await recordKhumsPayment({
+      year: 2026,
+      amount: 200000,
+      inputCurrency: 'PKR',
+      accountId: 'adcb-khums-test',
+      recipient: 'Al Qaim',
+      date: '2026-12-05'
+    });
+    const updated2026 = await db.khums_snapshots.where('year').equals(2026).first();
+    expect(updated2026?.khumsPaidPKR).toBe(200000);
+    expect(getKhumsRemainingPKR(updated2026!)).toBe(1500000);
+  });
 });
