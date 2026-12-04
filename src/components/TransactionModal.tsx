@@ -47,6 +47,7 @@ interface TransactionModalProps {
   editingTransaction?: Transaction | null;
   duplicateFrom?: Transaction | null;
   onSuccess: () => void;
+  showKhumsOption?: boolean;
 }
 
 const ADD_NEW_ACCOUNT_OPTION = '__ADD_NEW_ACCOUNT__';
@@ -57,7 +58,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   accounts,
   editingTransaction,
   duplicateFrom,
-  onSuccess
+  onSuccess,
+  showKhumsOption = true
 }) => {
   const [type, setType] = useState<TransactionType>('EXPENSE');
   const [amount, setAmount] = useState<number>(0);
@@ -1631,46 +1633,48 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           </div>
 
           {/* Khums Payment & Surplus Impact */}
-          <div className="bg-purple-950/30 border border-purple-800/50 rounded-xl p-3 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="flex items-center space-x-2 text-xs text-purple-200 cursor-pointer font-semibold">
-                <input
-                  type="checkbox"
-                  checked={isKhumsPayment}
-                  onChange={e => setIsKhumsPayment(e.target.checked)}
-                  className="rounded border-purple-700 bg-slate-900 text-purple-500"
-                />
-                <Scale className="h-3.5 w-3.5 text-purple-400" />
-                <span>Count as Khums Payment (updates Remaining Due)</span>
-              </label>
-              {isKhumsPayment && (
-                <select
-                  value={khumsCycleYear}
-                  onChange={e => setKhumsCycleYear(Number(e.target.value))}
-                  className="px-2 py-1 bg-slate-950 border border-purple-700 rounded-lg text-[11px] text-purple-200 font-semibold"
-                >
-                  {availableKhumsYears.map(y => (
-                    <option key={y} value={y}>
-                      Khums {y}
-                    </option>
-                  ))}
-                </select>
+          {showKhumsOption && (
+            <div className="bg-purple-950/30 border border-purple-800/50 rounded-xl p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="flex items-center space-x-2 text-xs text-purple-200 cursor-pointer font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={isKhumsPayment}
+                    onChange={e => setIsKhumsPayment(e.target.checked)}
+                    className="rounded border-purple-700 bg-slate-900 text-purple-500"
+                  />
+                  <Scale className="h-3.5 w-3.5 text-purple-400" />
+                  <span>Count as Khums Payment (updates Remaining Due)</span>
+                </label>
+                {isKhumsPayment && (
+                  <select
+                    value={khumsCycleYear}
+                    onChange={e => setKhumsCycleYear(Number(e.target.value))}
+                    className="px-2 py-1 bg-slate-950 border border-purple-700 rounded-lg text-[11px] text-purple-200 font-semibold"
+                  >
+                    {availableKhumsYears.map(y => (
+                      <option key={y} value={y}>
+                        Khums {y}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+              {!isKhumsPayment && (
+                <p className="text-[11px] text-slate-400">
+                  {(() => {
+                    const targetAcc = accounts.find(
+                      a => a.id === (type === 'INCOME' ? destinationAccountId : sourceAccountId)
+                    );
+                    if (targetAcc?.isCustodial || targetAcc?.isKhumsExempt) {
+                      return 'Selected account is Custodial / Khums-exempt — excluded from year-end Khums surplus.';
+                    }
+                    return `Automatically affects year-end Khumsable savings (${type === 'INCOME' ? '+increases' : '−reduces'} surplus).`;
+                  })()}
+                </p>
               )}
             </div>
-            {!isKhumsPayment && (
-              <p className="text-[11px] text-slate-400">
-                {(() => {
-                  const targetAcc = accounts.find(
-                    a => a.id === (type === 'INCOME' ? destinationAccountId : sourceAccountId)
-                  );
-                  if (targetAcc?.isCustodial || targetAcc?.isKhumsExempt) {
-                    return 'Selected account is Custodial / Khums-exempt — excluded from year-end Khums surplus.';
-                  }
-                  return `Automatically affects year-end Khumsable savings (${type === 'INCOME' ? '+increases' : '−reduces'} surplus).`;
-                })()}
-              </p>
-            )}
-          </div>
+          )}
 
           {safeguardWarnings.length > 0 && (
             <div className="p-3 rounded-xl bg-amber-950/60 border border-amber-600/60 text-xs text-amber-200 space-y-2">

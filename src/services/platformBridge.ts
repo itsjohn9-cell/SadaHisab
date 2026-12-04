@@ -45,6 +45,81 @@ export interface PlatformDiagnostics {
   notificationsSupported: boolean;
 }
 
+export interface KhumsScheduledReminder {
+  id: number;
+  title: string;
+  body: string;
+  at: Date;
+}
+
+/**
+ * Build Khums notifications starting 2 weeks (14 days) before the next Nov 30 cutoff,
+ * with periodic reminders every few days up to cut-off day (Nov 16, 20, 24, 27, 29, 30).
+ */
+export function buildKhumsPreCutoffReminders(now = new Date()): {
+  targetYear: number;
+  reminders: KhumsScheduledReminder[];
+} {
+  const baseYear = now.getFullYear();
+  const cutoffCandidate = new Date(baseYear, 10, 30, 9, 0, 0);
+  const targetYear = cutoffCandidate.getTime() <= now.getTime() ? baseYear + 1 : baseYear;
+  const cutoffDate = new Date(targetYear, 10, 30, 9, 0, 0);
+
+  const scheduleSpecs: Array<{ id: number; daysBefore: number; title: string; body: string }> = [
+    {
+      id: 106,
+      daysBefore: 14,
+      title: `⚖️ Sada Cash: Khums Due in 2 Weeks (Nov 30, ${targetYear})`,
+      body: `Annual Khums ${targetYear} cut-off is 2 weeks away. Review savings, loans & pantry items before Nov 30.`
+    },
+    {
+      id: 107,
+      daysBefore: 10,
+      title: `⚖️ Sada Cash: Khums Reminder — 10 Days Left (${targetYear})`,
+      body: `10 days until Nov 30, ${targetYear} Khums closing. Check unused consumables & receivables.`
+    },
+    {
+      id: 108,
+      daysBefore: 6,
+      title: `⚖️ Sada Cash: Khums Reminder — 6 Days Left (${targetYear})`,
+      body: `6 days left before Nov 30, ${targetYear} Khums cut-off. Enable Khums in More -> Features when ready.`
+    },
+    {
+      id: 103,
+      daysBefore: 3,
+      title: `⚖️ Sada Cash: Annual Khums Cut-off in 3 Days (Nov 27)`,
+      body: `3 days until Nov 30, ${targetYear} Annual Khums fiscal closing. Review loan receivables & prepare payment.`
+    },
+    {
+      id: 109,
+      daysBefore: 1,
+      title: `⏰ Sada Cash: Tomorrow is Khums Cut-off (Nov 30, ${targetYear})`,
+      body: `Final 24 hours before Nov 30, ${targetYear} Khums snapshot locks.`
+    },
+    {
+      id: 104,
+      daysBefore: 0,
+      title: `🌟 Sada Cash: Annual Khums Day (Nov 30, ${targetYear})`,
+      body: `Official Nov 30, ${targetYear} Khums cut-off. Review purified capital calculation and pay Khums.`
+    }
+  ];
+
+  const reminders: KhumsScheduledReminder[] = [];
+  for (const spec of scheduleSpecs) {
+    const at = new Date(cutoffDate.getTime() - spec.daysBefore * 24 * 60 * 60 * 1000);
+    if (at.getTime() > now.getTime()) {
+      reminders.push({
+        id: spec.id,
+        title: spec.title,
+        body: spec.body,
+        at
+      });
+    }
+  }
+
+  return { targetYear, reminders };
+}
+
 class PlatformBridgeService {
   private isStoragePersisted = false;
 
@@ -305,7 +380,11 @@ class PlatformBridgeService {
             { id: 102 },
             { id: 103 },
             { id: 104 },
-            { id: 105 }
+            { id: 105 },
+            { id: 106 },
+            { id: 107 },
+            { id: 108 },
+            { id: 109 }
           ]
         });
 
@@ -317,16 +396,8 @@ class PlatformBridgeService {
         const nextMonth1st = new Date(year, now.getMonth() + 1, 1, 9, 0, 0);
         // 5th of next month 10:00 AM
         const nextMonth5th = new Date(year, now.getMonth() + 1, 5, 10, 0, 0);
-        // Next future Nov 25 09:00 AM (never schedule in the past)
-        const nov25 = new Date(year, 10, 25, 9, 0, 0);
-        if (nov25.getTime() <= now.getTime()) {
-          nov25.setFullYear(year + 1);
-        }
-        // Next future Nov 30 09:00 AM
-        const nov30 = new Date(year, 10, 30, 9, 0, 0);
-        if (nov30.getTime() <= now.getTime()) {
-          nov30.setFullYear(year + 1);
-        }
+        const { targetYear: nextKhumsTargetYear, reminders: khumsCutoffReminders } =
+          buildKhumsPreCutoffReminders(now);
 
         const notifications: any[] = [
           {
@@ -347,25 +418,24 @@ class PlatformBridgeService {
             actionTypeId: 'REMINDER_ACTIONS',
             extra: { route: 'reminders' }
           },
-          {
-            id: 103,
-            title: '⚖️ Sada Cash: Annual Khums Cut-off Approaching (Nov 25)',
-            body: '5 days until Nov 30 Annual Khums fiscal closing. Review loan receivables & pantry surplus.',
-            schedule: { at: nov25 },
+          ...khumsCutoffReminders.map(r => ({
+            id: r.id,
+            title: r.title,
+            body: r.body,
+            schedule: { at: r.at },
             sound: 'beep.wav',
             extra: { route: 'khums' }
-          },
-          {
-            id: 104,
-            title: '🌟 Sada Cash: Annual Khums Calculation Day (Nov 30)',
-            body: 'Official Khums year-end cut-off. Perform purified capital calculation and lock snapshot.',
-            schedule: { at: nov30 },
-            sound: 'beep.wav',
-            extra: { route: 'khums' }
-          }
+          }))
         ];
 
-        if (pendingKhums && pendingKhums.remainingPKR > 0) {
+        const daysUntilCutoff =
+          (new Date(nextKhumsTargetYear, 10, 30, 9, 0, 0).getTime() - now.getTime()) /
+          (24 * 60 * 60 * 1000);
+        const shouldRemindPendingNow =
+          Boolean(pendingKhums && pendingKhums.remainingPKR > 0) &&
+          (pendingKhums!.year < nextKhumsTargetYear || daysUntilCutoff <= 14);
+
+        if (shouldRemindPendingNow && pendingKhums) {
           const tomorrow10am = new Date(year, now.getMonth(), now.getDate() + 1, 10, 0, 0);
           notifications.push({
             id: 105,

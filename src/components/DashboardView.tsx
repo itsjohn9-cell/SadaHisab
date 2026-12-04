@@ -89,6 +89,7 @@ interface DashboardViewProps {
   onTogglePrivacyMask: () => void;
   onRefreshData?: () => void;
   onOpenSmartCapture?: () => void;
+  showKhumsFeature?: boolean;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -107,7 +108,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   isPrivacyMasked,
   onTogglePrivacyMask,
   onRefreshData,
-  onOpenSmartCapture
+  onOpenSmartCapture,
+  showKhumsFeature = true
 }) => {
   const [heroMode, setHeroMode] = useState<'LIQUID' | 'TOTAL'>('LIQUID');
   const [accountGroupFilter, setAccountGroupFilter] = useState<
@@ -529,7 +531,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
 
           {/* Pending Khums Reminder Banner (stays until Remaining reaches 0) */}
-      {metrics.pendingKhumsSnapshot && metrics.khumsRemainingPKR > 0 && (
+      {showKhumsFeature && metrics.pendingKhumsSnapshot && metrics.khumsRemainingPKR > 0 && (
         <div className="bg-white dark:bg-slate-900/95 border border-purple-200/90 dark:border-purple-800/50 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start space-x-3">
             <div className="h-9 w-9 rounded-xl bg-purple-50 dark:bg-purple-500/15 text-purple-600 dark:text-purple-300 flex items-center justify-center shrink-0">

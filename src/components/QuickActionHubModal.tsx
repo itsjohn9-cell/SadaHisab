@@ -676,7 +676,7 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
               </div>
             )}
 
-            {balMode === 'SUBTRACT' && (
+            {balMode === 'SUBTRACT' && featureState.khums?.enabled && (
               <label className="flex items-center space-x-2 text-xs text-purple-200 bg-purple-950/30 border border-purple-800/50 rounded-xl px-3 py-2 cursor-pointer">
                 <input
                   type="checkbox"

@@ -80,8 +80,12 @@ async function main() {
     await page.locator('.sada-modal-card button').first().click();
     await page.locator('[data-mobile-nav="true"] button:has-text("Home")').first().click().catch(() => {});
 
-    // 4. Mobile 6-tab Navigation (Home, Bills, Accts, Cards, Khums, More) + Backup Cards verification
-    for (const label of ['Bills', 'Accts', 'Cards', 'Khums', 'More', 'Home']) {
+    // 4. Mobile 5-tab Navigation (Home, Bills, Accts, Cards, More — Khums OFF by default) + Backup Cards verification
+    const khumsDefaultCount = await page.locator('[data-mobile-nav="true"] button:has-text("Khums")').count();
+    if (khumsDefaultCount !== 0) {
+      throw new Error('Expected Khums footer tab to be hidden by default when feature is OFF');
+    }
+    for (const label of ['Bills', 'Accts', 'Cards', 'More', 'Home']) {
       await page.locator(`[data-mobile-nav="true"] button:has-text("${label}")`).first().click();
       if (label === 'Accts') {
         await page.locator('text=Accounts (').first().waitFor({ timeout: 3000 });
@@ -151,11 +155,15 @@ async function main() {
     await page.locator('button:has-text("Reports & Charts")').click();
     await page.locator('button:has-text("Statement (.csv)")').waitFor({ timeout: 4000 });
 
-    // 8. Verify Khums header card contrast, 2026 Unlock to Edit, zero horizontal scroll, & mobile Header + button fits inside 390px
+    // 8. Enable Khums feature in More -> Feature Toggles, verify Khums footer tab appears, then verify Khums header/unlock/save
     const plusBox = await page.locator('button[title*="Add Account"]').first().boundingBox();
     if (!plusBox || plusBox.x + plusBox.width > 390) {
       throw new Error(`Mobile header overflow: + button right edge is ${plusBox ? plusBox.x + plusBox.width : 'null'} (>390)`);
     }
+    await page.locator('[data-mobile-nav="true"] button:has-text("More")').first().click();
+    await page.waitForTimeout(200);
+    await page.locator('button[data-feature-toggle="khums"]').click();
+    await page.waitForTimeout(200);
     await page.locator('[data-mobile-nav="true"] button:has-text("Khums")').first().click();
     await page.waitForTimeout(300);
     // Select 2026 tab if present, unlock, test Table 1 Save Wealth & Table 2 Save Deductions

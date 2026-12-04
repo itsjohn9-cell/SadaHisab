@@ -589,6 +589,7 @@ export const App: React.FC = () => {
         isPrivacyMasked={isPrivacyMasked}
         onTogglePrivacyMask={handleTogglePrivacyMask}
         khumsPendingBadge={khumsPendingBadge}
+        showKhumsTab={Boolean(featureState.khums?.enabled)}
         needsReviewCount={needsReviewCount}
         stagedInboxCount={stagedInboxCount}
         sheetSyncStatus={sheetSyncStatus}
@@ -696,6 +697,7 @@ export const App: React.FC = () => {
             onTogglePrivacyMask={handleTogglePrivacyMask}
             onRefreshData={refreshAllData}
             onOpenSmartCapture={() => setIsSmartCaptureOpen(true)}
+            showKhumsFeature={Boolean(featureState.khums?.enabled)}
           />
         )}
 
@@ -806,6 +808,7 @@ export const App: React.FC = () => {
             accounts={accounts}
             onRefreshData={refreshAllData}
             initialPastedText={pastedClipboardText}
+            showKhumsOption={Boolean(featureState.khums?.enabled)}
           />
         )}
 
@@ -866,6 +869,7 @@ export const App: React.FC = () => {
         accounts={accounts}
         fxRates={fxRates}
         onSuccess={refreshAllData}
+        showKhumsOption={Boolean(featureState.khums?.enabled)}
       />
 
       <QuickPasteModal

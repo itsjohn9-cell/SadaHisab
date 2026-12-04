@@ -452,6 +452,7 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({
                 </div>
                 <button
                   type="button"
+                  data-feature-toggle={f.key}
                   onClick={() => onToggleFeature(f.key, !enabled)}
                   className={`px-3 py-1.5 rounded-xl text-xs font-bold transition shrink-0 ${
                     enabled

@@ -81,6 +81,7 @@ interface MagicInboxViewProps {
   accounts: Account[];
   onRefreshData: () => void;
   initialPastedText?: string;
+  showKhumsOption?: boolean;
 }
 
 const INBOX_CATEGORIES = Array.from(
@@ -97,7 +98,8 @@ const INBOX_CATEGORIES = Array.from(
 export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
   accounts,
   onRefreshData,
-  initialPastedText = ''
+  initialPastedText = '',
+  showKhumsOption = true
 }) => {
   const [inputText, setInputText] = useState(initialPastedText);
   const [stagedItems, setStagedItems] = useState<StagedInboxItem[]>(() => loadStagedInbox());
@@ -1837,7 +1839,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                         )}
                       </div>
 
-                      {(item.direction === 'EXPENSE' || item.direction === 'CREDIT_CARD_SWIPE') && (
+                      {showKhumsOption && (item.direction === 'EXPENSE' || item.direction === 'CREDIT_CARD_SWIPE') && (
                         <label className="flex items-center space-x-2 text-[11px] text-purple-200 bg-purple-950/30 border border-purple-800/50 rounded-lg px-2.5 py-1.5 cursor-pointer">
                           <input
                             type="checkbox"
@@ -2014,7 +2016,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                         )}
                       </div>
 
-                      {(item.direction === 'EXPENSE' || item.direction === 'CREDIT_CARD_SWIPE') && (
+                      {showKhumsOption && (item.direction === 'EXPENSE' || item.direction === 'CREDIT_CARD_SWIPE') && (
                         <label className="flex items-center space-x-2 text-[11px] text-purple-200 bg-purple-950/30 border border-purple-800/50 rounded-lg px-2.5 py-1.5 cursor-pointer">
                           <input
                             type="checkbox"

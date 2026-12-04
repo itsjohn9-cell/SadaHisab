@@ -30,14 +30,15 @@ export interface FeatureStateRecord {
 export type FeatureRegistryState = Record<OptionalFeatureKey, FeatureStateRecord>;
 
 const STORAGE_KEY = 'sada_hisab_feature_flags_v1';
+const KHUMS_DEFAULT_OFF_MIGRATION_KEY = 'sada_hisab_khums_off_2026_cleared_v1';
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
 export const OPTIONAL_FEATURES: FeatureMeta[] = [
   {
     key: 'khums',
-    label: 'Khums Calculator & Tracker',
-    description: 'Annual Khums cycle snapshots, asset/liability base, and payment tracking.',
-    defaultEnabled: true
+    label: 'Khums Menu, Calculator & Payment Checkmark',
+    description: 'Shows the Khums tab in the footer and Khums payment checkmarks in transaction & SMS forms.',
+    defaultEnabled: false
   },
   {
     key: 'sponsorships',
@@ -135,9 +136,16 @@ export function getFeatureRegistryState(): FeatureRegistryState {
   const defaults = buildDefaultState();
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return defaults;
-    const parsed = JSON.parse(raw);
-    return { ...defaults, ...parsed };
+    const merged: FeatureRegistryState = raw ? { ...defaults, ...JSON.parse(raw) } : defaults;
+    if (!localStorage.getItem(KHUMS_DEFAULT_OFF_MIGRATION_KEY)) {
+      merged.khums = {
+        ...merged.khums,
+        enabled: false
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+      localStorage.setItem(KHUMS_DEFAULT_OFF_MIGRATION_KEY, '1');
+    }
+    return merged;
   } catch {
     return defaults;
   }

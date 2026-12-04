@@ -68,6 +68,7 @@ interface NavbarProps {
   isPrivacyMasked: boolean;
   onTogglePrivacyMask: () => void;
   khumsPendingBadge?: boolean;
+  showKhumsTab?: boolean;
   needsReviewCount?: number;
   stagedInboxCount?: number;
   sheetSyncStatus?: 'IDLE' | 'SYNCING' | 'SUCCESS' | 'ERROR';
@@ -87,6 +88,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   isPrivacyMasked,
   onTogglePrivacyMask,
   khumsPendingBadge = false,
+  showKhumsTab = true,
   needsReviewCount = 0,
   stagedInboxCount = 0,
   sheetSyncStatus = 'IDLE',
@@ -172,13 +174,17 @@ export const Navbar: React.FC<NavbarProps> = ({
       icon: <CreditCard className="h-4 w-4" />,
       active: activeTab === 'cards'
     },
-    {
-      id: 'khums',
-      label: 'Khums',
-      icon: <Scale className="h-4 w-4" />,
-      active: activeTab === 'khums',
-      badge: khumsPendingBadge ? 'Due' : undefined
-    },
+    ...(showKhumsTab
+      ? [
+          {
+            id: 'khums' as NavTabType,
+            label: 'Khums',
+            icon: <Scale className="h-4 w-4" />,
+            active: activeTab === 'khums',
+            badge: khumsPendingBadge ? 'Due' : undefined
+          }
+        ]
+      : []),
     {
       id: 'more',
       label: 'More',

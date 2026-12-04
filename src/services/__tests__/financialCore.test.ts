@@ -1797,4 +1797,44 @@ Product number
     expect(reconciled2026?.khumsPaidPKR).toBe(1700000);
     expect(getKhumsRemainingPKR(reconciled2026!)).toBe(0);
   });
+
+  it('defaults Khums feature toggle OFF and schedules 2-week periodic Khums reminders before Nov 30, 2027', async () => {
+    const store = new Map<string, string>();
+    const prevLocalStorage = (globalThis as { localStorage?: Storage }).localStorage;
+    (globalThis as { localStorage: Partial<Storage> }).localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      }
+    };
+
+    try {
+      const { getFeatureRegistryState, setFeatureEnabled } = await import('../featureFlags');
+      const { buildKhumsPreCutoffReminders } = await import('../platformBridge');
+
+      const initial = getFeatureRegistryState();
+      expect(initial.khums.enabled).toBe(false);
+
+      const enabledState = setFeatureEnabled('khums', true);
+      expect(enabledState.khums.enabled).toBe(true);
+
+      // On Dec 5, 2026, next Khums cutoff is Nov 30, 2027 with 2-week periodic reminders starting Nov 16, 2027
+      const { targetYear, reminders } = buildKhumsPreCutoffReminders(new Date(2026, 11, 5, 10, 0, 0));
+      expect(targetYear).toBe(2027);
+      expect(reminders.length).toBe(6);
+      expect(reminders[0].at.getFullYear()).toBe(2027);
+      expect(reminders[0].at.getMonth()).toBe(10); // Nov (0-indexed)
+      expect(reminders[0].at.getDate()).toBe(16); // 14 days before Nov 30
+      expect(reminders[reminders.length - 1].at.getDate()).toBe(30);
+    } finally {
+      if (prevLocalStorage) {
+        (globalThis as { localStorage?: Storage }).localStorage = prevLocalStorage;
+      } else {
+        delete (globalThis as { localStorage?: Storage }).localStorage;
+      }
+    }
+  });
 });
