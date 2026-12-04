@@ -277,7 +277,7 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({
                   className="px-3 py-2 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold transition flex items-center space-x-1.5"
                 >
                   <Lock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                  <span className="truncate">PIN &amp; App Lock</span>
+                  <span className="truncate">Settings, FX, SMS &amp; Lock</span>
                 </button>
               )}
             </div>

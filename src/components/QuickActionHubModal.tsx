@@ -57,6 +57,7 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
   onSuccess
 }) => {
   const [mode, setMode] = useState<PlusMenuMode>(initialMode);
+  const [previousMode, setPreviousMode] = useState<PlusMenuMode | null>(null);
   const supportedCurrencies = getSupportedEntryCurrencies();
 
   // Account amount form state
@@ -276,7 +277,14 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
             {mode !== 'MENU' && (
               <button
                 type="button"
-                onClick={() => setMode('MENU')}
+                onClick={() => {
+                  if (previousMode) {
+                    setMode(previousMode);
+                    setPreviousMode(null);
+                  } else {
+                    setMode('MENU');
+                  }
+                }}
                 className="p-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white shrink-0"
               >
                 <ArrowLeft className="h-4 w-4" />
@@ -312,23 +320,45 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
           <div className="space-y-3">
             <button
               type="button"
-              onClick={() => setMode('ACCOUNT_AMOUNT')}
+              onClick={() => {
+                onClose();
+                onOpenTransactionModal();
+              }}
               className="w-full p-3.5 rounded-xl bg-emerald-950/50 hover:bg-emerald-900/60 border border-emerald-700/50 text-left flex items-start space-x-3 transition"
             >
               <div className="p-2 rounded-lg bg-emerald-500/20 text-emerald-400 shrink-0">
-                <Wallet className="h-5 w-5" />
+                <Receipt className="h-5 w-5" />
               </div>
               <div>
-                <div className="text-sm font-bold text-white">Add or Set Amount on Existing Account</div>
+                <div className="text-sm font-bold text-white">Log Expense, Income, or Transfer</div>
                 <div className="text-xs text-slate-400 mt-0.5">
-                  e.g. "+500 AED to ADCB", "+100 KWD to Wise", or set exact balance
+                  Same unified options as SMS Inbox: Income, Expense/Card, Transfer, Give Loan, Loan Repaid, CC Pay &amp; FX Lock
                 </div>
               </div>
             </button>
 
             <button
               type="button"
-              onClick={() => setMode('NEW_ACCOUNT')}
+              onClick={() => setMode('ACCOUNT_AMOUNT')}
+              className="w-full p-3.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-left flex items-start space-x-3 transition"
+            >
+              <div className="p-2 rounded-lg bg-cyan-500/20 text-cyan-400 shrink-0">
+                <Wallet className="h-5 w-5" />
+              </div>
+              <div>
+                <div className="text-sm font-bold text-white">Add or Set Amount on Existing Account</div>
+                <div className="text-xs text-slate-400 mt-0.5">
+                  Quick balance adjustment (+500 AED, or set exact balance)
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setPreviousMode('MENU');
+                setMode('NEW_ACCOUNT');
+              }}
               className="w-full p-3.5 rounded-xl bg-indigo-950/40 hover:bg-indigo-900/50 border border-indigo-700/50 text-left flex items-start space-x-3 transition"
             >
               <div className="p-2 rounded-lg bg-indigo-500/20 text-indigo-300 shrink-0">
@@ -338,25 +368,6 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
                 <div className="text-sm font-bold text-white">Create New Account, Loan, or Others</div>
                 <div className="text-xs text-slate-400 mt-0.5">
                   Add a new Bank, Wallet, Cash, Loan (Loaned To person/company), or Others
-                </div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenTransactionModal();
-              }}
-              className="w-full p-3.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-left flex items-start space-x-3 transition"
-            >
-              <div className="p-2 rounded-lg bg-cyan-500/20 text-cyan-400 shrink-0">
-                <Receipt className="h-5 w-5" />
-              </div>
-              <div>
-                <div className="text-sm font-bold text-white">Log Expense, Income, or Transfer</div>
-                <div className="text-xs text-slate-400 mt-0.5">
-                  e.g. "Paid 340 AED for DEWA" or "Groceries 8,500 PKR" in any currency
                 </div>
               </div>
             </button>
@@ -529,7 +540,10 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
                 <label className="text-xs text-slate-400">Select Account</label>
                 <button
                   type="button"
-                  onClick={() => setMode('NEW_ACCOUNT')}
+                  onClick={() => {
+                    setPreviousMode('ACCOUNT_AMOUNT');
+                    setMode('NEW_ACCOUNT');
+                  }}
                   className="inline-flex items-center space-x-1 text-[11px] font-bold text-indigo-400 hover:text-indigo-300"
                 >
                   <PlusCircle className="h-3 w-3" />
@@ -802,7 +816,14 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
             <div className="flex justify-end space-x-2 pt-2 border-t border-slate-800">
               <button
                 type="button"
-                onClick={onClose}
+                onClick={() => {
+                  if (previousMode) {
+                    setMode(previousMode);
+                    setPreviousMode(null);
+                  } else {
+                    onClose();
+                  }
+                }}
                 className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white"
               >
                 Cancel
@@ -1071,7 +1092,14 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
             <div className="flex justify-end space-x-2 pt-2 border-t border-slate-800">
               <button
                 type="button"
-                onClick={onClose}
+                onClick={() => {
+                  if (previousMode) {
+                    setMode(previousMode);
+                    setPreviousMode(null);
+                  } else {
+                    onClose();
+                  }
+                }}
                 className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white"
               >
                 Cancel
@@ -1201,7 +1229,14 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
             <div className="flex justify-end space-x-2 pt-2 border-t border-slate-800">
               <button
                 type="button"
-                onClick={onClose}
+                onClick={() => {
+                  if (previousMode) {
+                    setMode(previousMode);
+                    setPreviousMode(null);
+                  } else {
+                    onClose();
+                  }
+                }}
                 className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white"
               >
                 Cancel

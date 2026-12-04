@@ -246,7 +246,8 @@ async function main() {
       }
     }
 
-    await page.locator('button[aria-label="Open Settings"]').click();
+    await page.locator('[data-mobile-nav="true"] button:has-text("More")').first().click();
+    await page.locator('button:has-text("Settings, FX, SMS & Lock")').first().click();
     await page.locator('h3:has-text("Settings & Preferences")').waitFor({ timeout: 3000 });
     await page.locator('text=Display Currency').first().waitFor({ timeout: 3000 });
     await page.locator('button:has-text("SMS & Spam")').click();
