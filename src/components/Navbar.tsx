@@ -303,12 +303,13 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={onTogglePrivacyMask}
-              className={`hidden sm:flex p-2 rounded-xl border transition ${
+              className={`flex p-1.5 sm:p-2 rounded-xl border transition ${
                 isPrivacyMasked
                   ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
                   : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'
               }`}
               title={isPrivacyMasked ? 'Show balances (Ctrl+B)' : 'Hide balances (Ctrl+B)'}
+              aria-label="Toggle Balance Privacy"
             >
               {isPrivacyMasked ? <EyeOff className="h-4 w-4 text-amber-400" /> : <Eye className="h-4 w-4" />}
             </button>

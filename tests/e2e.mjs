@@ -52,10 +52,17 @@ async function main() {
       await page.waitForTimeout(600);
     }
 
-    // 1. Overview 3-tab switcher (Overview, Ledger, Accounts)
-    await page.locator('button:has-text("Accounts (")').first().click();
-    await page.locator('text=Accounts & Totals').waitFor({ timeout: 3000 });
-    await page.locator('button:text-is("Overview")').first().click();
+    // 1. Global Privacy Hide/Show Toggle in Header (visible on mobile & desktop) + clean Home (no redundant Ledger/Accounts bar)
+    const privacyBtn = page.locator('button[aria-label="Toggle Balance Privacy"]').first();
+    await privacyBtn.waitFor({ timeout: 3000 });
+    await privacyBtn.click();
+    await page.waitForTimeout(200);
+    await privacyBtn.click();
+    await page.waitForTimeout(200);
+    const redundantTab = await page.locator('button:has-text("Accounts (")').count();
+    if (redundantTab > 0) {
+      throw new Error('Redundant Accounts tab should not be on Home screen');
+    }
 
     // 2. More tab: Google Sheet link + Management Center + Safe Reassign-Before-Delete
     await page.locator('[data-mobile-nav="true"] button:has-text("More")').first().click();
@@ -144,13 +151,18 @@ async function main() {
     await page.locator('button:has-text("Reports & Charts")').click();
     await page.locator('button:has-text("Statement (.csv)")').waitFor({ timeout: 4000 });
 
-    // 8. Verify Khums header card contrast in Light mode, zero horizontal scroll on mobile Ledger, & mobile Header + button fits inside 390px
+    // 8. Verify Khums header card contrast, 2026 Unlock to Edit, zero horizontal scroll, & mobile Header + button fits inside 390px
     const plusBox = await page.locator('button[title*="Add Account"]').first().boundingBox();
     if (!plusBox || plusBox.x + plusBox.width > 390) {
       throw new Error(`Mobile header overflow: + button right edge is ${plusBox ? plusBox.x + plusBox.width : 'null'} (>390)`);
     }
     await page.locator('[data-mobile-nav="true"] button:has-text("Khums")').first().click();
     await page.waitForTimeout(300);
+    const unlockBtn = page.locator('button:has-text("Unlock to Edit")').first();
+    if (await unlockBtn.isVisible({ timeout: 1500 }).catch(() => false)) {
+      await unlockBtn.click();
+      await page.locator('button:has-text("Editing Unlocked")').waitFor({ timeout: 2000 });
+    }
     const khumsTitleColor = await page.locator('h3:has-text("Payment Tracker")').evaluate(el => getComputedStyle(el).color);
     if (khumsTitleColor === 'rgb(255, 255, 255)') {
       throw new Error(`Khums Light Mode contrast error: title is ${khumsTitleColor}`);
@@ -172,9 +184,11 @@ async function main() {
       await page.locator('button:has-text("Cancel")').first().click();
     }
 
-    // 10. Verify Frozen Auto-Calc + "Edit & Lock Manually" in TransactionModal
+    // 10. Verify Merged "Expense / Card", "+ Add New Category..." & Frozen Auto-Calc FX in TransactionModal
     await page.locator('button[title*="Add Account"]').first().click();
     await page.locator('button:has-text("Log Expense, Income, or Transfer")').first().click();
+    await page.locator('button:has-text("Expense / Card")').first().waitFor({ timeout: 2000 });
+    await page.locator('select:has(option[value="__ADD_NEW_CATEGORY__"])').first().waitFor({ timeout: 3000 });
     await page.locator('input[placeholder="e.g. 2500"]').first().fill('100');
     const currencySelect = page.locator('label:has-text("Currency")').locator('..').locator('select').first();
     if (await currencySelect.isVisible({ timeout: 2000 }).catch(() => false)) {
