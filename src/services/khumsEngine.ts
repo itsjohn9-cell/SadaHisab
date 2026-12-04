@@ -240,17 +240,46 @@ export async function generateKhumsDraftFromAccounts(year: number, forceRefresh 
 }
 
 /**
- * Lock any snapshot whose Nov 30 cutoff has passed and ensure the new cycle (e.g., 2027) has started.
+ * Sum all Khums payment transactions belonging to a given Khums cycle year.
+ */
+export function getKhumsTransactionsTotalPKR(transactions: Transaction[], year: number): number {
+  const yearStr = String(year);
+  return Math.round(
+    transactions
+      .filter(t => {
+        if (t.type === 'INCOME') return false;
+        const isKhums = Boolean(t.isKhumsPayment) || (t.category || '').toLowerCase() === 'khums';
+        if (!isKhums) return false;
+        if (typeof t.khumsCycleYear === 'number') return t.khumsCycleYear === year;
+        if (t.billingMonth && /^\d{4}$/.test(t.billingMonth)) {
+          return Number(t.billingMonth) === year;
+        }
+        return Boolean(t.billingMonth?.startsWith(yearStr) || t.date?.startsWith(yearStr));
+      })
+      .reduce((sum, t) => sum + Number(t.convertedAmountPKR || t.amount || 0), 0) * 100
+  ) / 100;
+}
+
+/**
+ * Lock any snapshot whose Nov 30 cutoff has passed, reconcile paid totals from actual Khums
+ * ledger transactions (without ever lowering a higher manual value), and ensure the new cycle has started.
  */
 export async function syncKhumsRolloverIfNeeded(): Promise<void> {
-  const snapshots = await db.khums_snapshots.toArray();
+  const [snapshots, txs] = await Promise.all([
+    db.khums_snapshots.toArray(),
+    db.transactions.toArray()
+  ]);
   const activeYear = getActiveKhumsYear();
 
   for (const snap of snapshots) {
-    if (isCutoffCrossed(snap.year) && !snap.isLocked) {
+    const shouldLock = isCutoffCrossed(snap.year) && !snap.isLocked;
+    const txPaidSum = getKhumsTransactionsTotalPKR(txs, snap.year);
+    const shouldReconcilePaid = txPaidSum > (snap.khumsPaidPKR || 0) + 0.5;
+    if (shouldLock || shouldReconcilePaid) {
       await db.khums_snapshots.put({
         ...snap,
-        isLocked: true,
+        khumsPaidPKR: shouldReconcilePaid ? txPaidSum : snap.khumsPaidPKR,
+        isLocked: snap.isLocked || isCutoffCrossed(snap.year),
         notes: snap.notes || `Locked automatically after Nov 30, ${snap.year}`
       });
     }

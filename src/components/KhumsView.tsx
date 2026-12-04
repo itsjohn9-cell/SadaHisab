@@ -256,13 +256,48 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
   const khumsPaymentLogs = useMemo(() => {
     return transactions
       .filter(t => {
+        if (t.type === 'INCOME') return false;
         const isKhums = Boolean(t.isKhumsPayment) || (t.category || '').toLowerCase() === 'khums';
         if (!isKhums) return false;
-        if (t.khumsCycleYear) return t.khumsCycleYear === selectedYear;
-        return t.billingMonth?.startsWith(String(selectedYear)) || t.date?.startsWith(String(selectedYear));
+        if (typeof t.khumsCycleYear === 'number') return t.khumsCycleYear === selectedYear;
+        if (t.billingMonth && /^\d{4}$/.test(t.billingMonth)) {
+          return Number(t.billingMonth) === selectedYear;
+        }
+        return Boolean(
+          t.billingMonth?.startsWith(String(selectedYear)) || t.date?.startsWith(String(selectedYear))
+        );
       })
       .sort(compareTransactionsDateTimeDesc);
   }, [transactions, selectedYear]);
+
+  const loggedPaidSumPKR = useMemo(
+    () =>
+      Math.round(
+        khumsPaymentLogs.reduce((s, t) => s + Number(t.convertedAmountPKR || t.amount || 0), 0) * 100
+      ) / 100,
+    [khumsPaymentLogs]
+  );
+
+  const handleSetPaidAmountAndSave = async (nextPaidPKR: number, successMsg: string) => {
+    const cleanPaid = Math.max(0, Math.round(nextPaidPKR * 100) / 100);
+    setKhumsPaidPKR(cleanPaid);
+    const updated = computeKhums({
+      ...currentCalculation,
+      khumsPaidPKR: cleanPaid,
+      isLocked: cutoffPassed ? true : isLocked
+    });
+    await saveKhumsSnapshot(updated);
+    if (selectedYear === 2026) {
+      const nextSnap = khumsSnapshots.find(s => s.year === 2027);
+      if (nextSnap && !nextSnap.isLocked) {
+        const refreshed2027 = await generateKhumsDraftFromAccounts(2027, true);
+        await saveKhumsSnapshot(refreshed2027);
+      }
+    }
+    setSaveSuccessMessage(successMsg);
+    setTimeout(() => setSaveSuccessMessage(null), 5000);
+    onRefreshData();
+  };
 
   const handleLockSnapshot = async (lockState: boolean) => {
     const snapshotToSave: KhumsSnapshot = {
@@ -500,6 +535,41 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
               </div>
             </div>
           </div>
+
+          {remainingPKR > 0 && (
+            <div className="pt-3 border-t border-slate-800 space-y-2">
+              {loggedPaidSumPKR > khumsPaidPKR + 1 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleSetPaidAmountAndSave(
+                      loggedPaidSumPKR,
+                      `Synced ${selectedYear} Khums paid total (${formatCurrency(loggedPaidSumPKR, 'PKR')}) from ledger logs.`
+                    )
+                  }
+                  className="w-full py-2 px-3 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/30 border border-cyan-500/40 text-cyan-200 text-xs font-bold transition flex items-center justify-center gap-1.5"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>
+                    Sync Paid from Ledger ({formatCurrencyMasked(loggedPaidSumPKR, 'PKR', isPrivacyMasked)})
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  handleSetPaidAmountAndSave(
+                    totalPayablePKR,
+                    `${selectedYear} Khums marked as Cleared (0 remaining).`
+                  )
+                }
+                className="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                <span>Mark {selectedYear} Khums Fully Paid (Cleared)</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Record Khums Payment & Subtract from Chosen Account */}

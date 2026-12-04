@@ -35,7 +35,7 @@ import {
   saveAccountCardLast4,
   saveReceiptAttachment
 } from '../db/db';
-import { applyKhumsPaymentToSnapshot } from '../services/khumsEngine';
+import { applyKhumsPaymentToSnapshot, getDefaultKhumsPaymentYear } from '../services/khumsEngine';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { DEFAULT_EXPENSE_CATEGORIES, DEFAULT_FX_RATES } from '../db/defaultData';
 import {
@@ -560,6 +560,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
       item.direction !== 'TRANSFER' &&
       item.direction !== 'INCOME' &&
       (Boolean(item.isKhumsPayment) || item.category.toLowerCase() === 'khums');
+    const targetKhumsYear = countsAsKhums ? await getDefaultKhumsPaymentYear() : undefined;
 
     const newTx: Transaction = {
       id: `sms-tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -586,7 +587,8 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
       receiptBlobId: item.attachments?.[0]?.id,
       status: 'CONFIRMED',
       sourceChannel: 'SMS',
-      isKhumsPayment: countsAsKhums || undefined
+      isKhumsPayment: countsAsKhums || undefined,
+      khumsCycleYear: targetKhumsYear
     };
 
     const existingTxs = await db.transactions.toArray();
@@ -614,7 +616,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
     await recalculateAllAccountBalances();
     pushTransactionToGoogleSheet(newTx, 'ADD').catch(() => {});
     if (countsAsKhums) {
-      await applyKhumsPaymentToSnapshot(finalPKR);
+      await applyKhumsPaymentToSnapshot(finalPKR, targetKhumsYear);
     }
 
     setStagedItems(removeStagedInboxItem(item.id));
@@ -651,6 +653,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
         item.direction !== 'TRANSFER' &&
         item.direction !== 'INCOME' &&
         (Boolean(item.isKhumsPayment) || item.category.toLowerCase() === 'khums');
+      const targetKhumsYear = countsAsKhums ? await getDefaultKhumsPaymentYear() : undefined;
       const newTx: Transaction = {
         id: `sms-bulk-${Date.now()}-${i}`,
         date: item.date,
@@ -673,7 +676,8 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
         description: `Magic Inbox batch: ${item.merchantOrRecipient}`,
         status: 'CONFIRMED',
         sourceChannel: 'SMS',
-        isKhumsPayment: countsAsKhums || undefined
+        isKhumsPayment: countsAsKhums || undefined,
+        khumsCycleYear: targetKhumsYear
       };
       const existingTxs = await db.transactions.toArray();
     const guard = validateTransactionSafeguard(newTx, existingTxs, accounts, { enforceBaselineCutoff: true });
@@ -723,7 +727,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
         });
       }
       if (countsAsKhums) {
-        await applyKhumsPaymentToSnapshot(converted.amountPKR);
+        await applyKhumsPaymentToSnapshot(finalPKR, targetKhumsYear);
       }
     }
 

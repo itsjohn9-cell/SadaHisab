@@ -1712,4 +1712,89 @@ Product number
     expect(updated2026?.khumsPaidPKR).toBe(200000);
     expect(getKhumsRemainingPKR(updated2026!)).toBe(1500000);
   });
+
+  it('reconciles Khums paid transactions to mark fully paid 2026 Khums as Cleared (0 remaining)', async () => {
+    const {
+      computeKhums,
+      saveKhumsSnapshot,
+      getKhumsTransactionsTotalPKR,
+      syncKhumsRolloverIfNeeded
+    } = await import('../khumsEngine');
+
+    await db.khums_snapshots.clear();
+    await db.transactions.clear();
+
+    // Seed 2026 snapshot with khumsPaidPKR stale at 400,000 while payable is 1,700,000
+    const snap2026 = computeKhums({
+      year: 2026,
+      cutoffDate: '2026-11-30',
+      totalSavingsPKR: 22634447,
+      unusedConsumables20PctPKR: 10000,
+      newUnusedItems25PctPKR: 20000,
+      householdLeftPKR: 30000,
+      loansGivenReceivablesPKR: 0,
+      wifeAndCustodialSubtractPKR: 0,
+      pendingLiabilitiesCCSubtractPKR: 0,
+      priorYearKhumsedCapitalPKR: 14242905.16,
+      extraVoluntaryPKR: 5000,
+      roundUpToNearestPKR: 10000,
+      khumsPaidPKR: 400000,
+      isLocked: true
+    });
+    await saveKhumsSnapshot(snap2026);
+
+    // Ledger has full 1,700,000 PKR paid across 2026 Khums transactions (including Dec 2026 without khumsCycleYear)
+    await db.transactions.bulkAdd([
+      {
+        id: 'khums-tx-1',
+        date: '2026-12-01',
+        billingMonth: '2026',
+        type: 'EXPENSE',
+        amount: 200000,
+        currency: 'PKR',
+        convertedAmountPKR: 200000,
+        fxRateUsed: 1,
+        category: 'Khums',
+        isKhumsPayment: true,
+        khumsCycleYear: 2026,
+        status: 'CONFIRMED'
+      },
+      {
+        id: 'khums-tx-2',
+        date: '2026-12-02',
+        billingMonth: '2026-12',
+        type: 'EXPENSE',
+        amount: 1500000,
+        currency: 'PKR',
+        convertedAmountPKR: 1500000,
+        fxRateUsed: 1,
+        category: 'Khums',
+        status: 'CONFIRMED'
+      },
+      {
+        id: 'khums-tx-2027',
+        date: '2027-01-05',
+        billingMonth: '2027',
+        type: 'EXPENSE',
+        amount: 50000,
+        currency: 'PKR',
+        convertedAmountPKR: 50000,
+        fxRateUsed: 1,
+        category: 'Khums',
+        isKhumsPayment: true,
+        khumsCycleYear: 2027,
+        status: 'CONFIRMED'
+      }
+    ]);
+
+    const allTxs = await db.transactions.toArray();
+    expect(getKhumsTransactionsTotalPKR(allTxs, 2026)).toBe(1700000);
+    expect(getKhumsTransactionsTotalPKR(allTxs, 2027)).toBe(50000);
+
+    await syncKhumsRolloverIfNeeded();
+
+    const reconciled2026 = await db.khums_snapshots.where('year').equals(2026).first();
+    expect(reconciled2026?.khumsPaidPKR).toBe(1700000);
+    expect(getKhumsRemainingPKR(reconciled2026!)).toBe(0);
+  });
 });

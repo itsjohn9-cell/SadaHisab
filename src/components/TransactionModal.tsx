@@ -468,6 +468,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         : (category === 'Others' || category === 'Misc / Others') && customCategory.trim()
         ? customCategory.trim()
         : category.trim() || 'Misc / Others';
+    const effectiveIsKhums =
+      isKhumsPayment || (type !== 'INCOME' && type !== 'TRANSFER' && resolvedCategory.toLowerCase() === 'khums');
 
     const resolvedSaveType: TransactionType =
       type === 'EXPENSE' && srcAcc?.type === 'CREDIT_CARD'
@@ -480,7 +482,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       ...(editingTransaction || {}),
       id: editingTransaction?.id || `tx-${Date.now()}`,
       date,
-      billingMonth: isKhumsPayment ? String(khumsCycleYear) : billingMonth || date.slice(0, 7),
+      billingMonth: effectiveIsKhums ? String(khumsCycleYear) : billingMonth || date.slice(0, 7),
       transactionTime: transactionTime.trim() || undefined,
       monthsCovered: monthsCovered > 1 ? monthsCovered : undefined,
       type: resolvedSaveType,
@@ -515,8 +517,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       receiptBlobId: attachments[0]?.id || editingTransaction?.receiptBlobId,
       status: editingTransaction?.status || 'CONFIRMED',
       sourceChannel: editingTransaction?.sourceChannel || 'MANUAL',
-      isKhumsPayment: isKhumsPayment || undefined,
-      khumsCycleYear: isKhumsPayment ? khumsCycleYear : undefined,
+      isKhumsPayment: effectiveIsKhums || undefined,
+      khumsCycleYear: effectiveIsKhums ? khumsCycleYear : undefined,
       createdAt: editingTransaction?.createdAt || new Date().toISOString()
     };
 
@@ -609,8 +611,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           ? Number(editingTransaction.billingMonth)
           : undefined);
       const oldPKR = oldWasKhums ? Number(editingTransaction.convertedAmountPKR || 0) : 0;
-      const newPKR = isKhumsPayment ? convertedPKR : 0;
-      if (oldWasKhums && isKhumsPayment && oldYear === khumsCycleYear) {
+      const newPKR = effectiveIsKhums ? convertedPKR : 0;
+      if (oldWasKhums && effectiveIsKhums && oldYear === khumsCycleYear) {
         await adjustKhumsPaymentDelta(newPKR - oldPKR, khumsCycleYear);
       } else {
         if (oldPKR > 0) await adjustKhumsPaymentDelta(-oldPKR, oldYear);
@@ -618,7 +620,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       }
     } else {
       await db.transactions.add(newTx);
-      if (isKhumsPayment) {
+      if (effectiveIsKhums) {
         await applyKhumsPaymentToSnapshot(convertedPKR, khumsCycleYear);
       }
     }
@@ -1175,7 +1177,12 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 ariaLabel="Category Picker"
                 value={category}
                 options={activeCategoryList.map(c => ({ value: c, label: c }))}
-                onChange={setCategory}
+                onChange={val => {
+                  setCategory(val);
+                  if (val.trim().toLowerCase() === 'khums') {
+                    setIsKhumsPayment(true);
+                  }
+                }}
                 allowAddNew
                 addNewLabel="Add new category"
                 onAddNew={async val => {
