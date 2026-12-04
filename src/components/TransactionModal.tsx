@@ -20,6 +20,7 @@ import {
 import { formatCurrency, getLocalISODate, getLocalTimeHHMM, getLocalYearMonth } from '../utils/formatters';
 import { createNewAccount, db, deleteReceiptBlob, recalculateAllAccountBalances, saveReceiptAttachment } from '../db/db';
 import { formatAccountDisplayName, sortAccountsAlphabetically } from '../services/accountDisplay';
+import { ModernPicker } from './ModernPicker';
 import {
   adjustKhumsPaymentDelta,
   applyKhumsPaymentToSnapshot,
@@ -1169,24 +1170,32 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   <span>{showCategoryManager ? 'Done' : 'Add/Remove'}</span>
                 </button>
               </div>
-              <select
+              <ModernPicker
+                title="Select Category"
+                ariaLabel="Category Picker"
                 value={category}
-                onChange={e => {
-                  if (e.target.value === '__ADD_NEW_CATEGORY__') {
-                    setShowCategoryManager(true);
-                    return;
-                  }
-                  setCategory(e.target.value);
+                options={activeCategoryList.map(c => ({ value: c, label: c }))}
+                onChange={setCategory}
+                allowAddNew
+                addNewLabel="Add new category"
+                onAddNew={async val => {
+                  const trimmed = val.trim();
+                  if (!trimmed) return;
+                  const isInc = type === 'INCOME';
+                  const next = {
+                    ...categorySettings,
+                    expenseCategories: isInc
+                      ? categorySettings.expenseCategories
+                      : Array.from(new Set([...categorySettings.expenseCategories, trimmed])),
+                    incomeCategories: isInc
+                      ? Array.from(new Set([...categorySettings.incomeCategories, trimmed]))
+                      : categorySettings.incomeCategories
+                  };
+                  setCategorySettings(next);
+                  await saveCategorySettings(next);
                 }}
-                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500"
-              >
-                {activeCategoryList.map(c => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-                <option value="__ADD_NEW_CATEGORY__">+ Add New Category...</option>
-              </select>
+                className="mt-1"
+              />
             </div>
             <div>
               <label className="text-xs text-slate-400">Sub-Category</label>

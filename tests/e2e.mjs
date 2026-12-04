@@ -184,11 +184,14 @@ async function main() {
       await page.locator('button:has-text("Cancel")').first().click();
     }
 
-    // 10. Verify Merged "Expense / Card", "+ Add New Category..." & Frozen Auto-Calc FX in TransactionModal
+    // 10. Verify Merged "Expense / Card", Modern Searchable Category Picker (+ Add "Sports") & Frozen Auto-Calc FX in TransactionModal
     await page.locator('button[title*="Add Account"]').first().click();
     await page.locator('button:has-text("Log Expense, Income, or Transfer")').first().click();
     await page.locator('button:has-text("Expense / Card")').first().waitFor({ timeout: 2000 });
-    await page.locator('select:has(option[value="__ADD_NEW_CATEGORY__"])').first().waitFor({ timeout: 3000 });
+    await page.locator('button[aria-label="Category Picker"]').first().click();
+    await page.locator('input[placeholder="Add new category..."]').fill('Sports');
+    await page.locator('input[placeholder="Add new category..."]').press('Enter');
+    await page.locator('button[aria-label="Category Picker"]:has-text("Sports")').waitFor({ timeout: 2000 });
     await page.locator('input[placeholder="e.g. 2500"]').first().fill('100');
     const currencySelect = page.locator('label:has-text("Currency")').locator('..').locator('select').first();
     if (await currencySelect.isVisible({ timeout: 2000 }).catch(() => false)) {

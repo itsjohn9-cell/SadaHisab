@@ -68,6 +68,13 @@ import {
 } from 'lucide-react';
 import { AndroidBridgeModal } from './AndroidBridgeModal';
 import { CardRegistryModal } from './CardRegistryModal';
+import { ModernPicker } from './ModernPicker';
+import {
+  CategorySettings,
+  DEFAULT_CATEGORY_SETTINGS,
+  loadCategorySettings,
+  saveCategorySettings
+} from '../services/categoryService';
 import { platformBridge } from '../services/platformBridge';
 
 interface MagicInboxViewProps {
@@ -111,6 +118,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
   const [coordinatorGroups, setCoordinatorGroups] = useState<CoordinatorGroup[]>([]);
   const [fxRates, setFxRates] = useState<FXRate[]>(DEFAULT_FX_RATES);
   const [dismissPromptId, setDismissPromptId] = useState<string | null>(null);
+  const [categorySettings, setCategorySettings] = useState<CategorySettings>(DEFAULT_CATEGORY_SETTINGS);
   const stagedSectionRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -151,21 +159,55 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
     loadBlockedCount();
     db.coordinator_groups.toArray().then(groups => setCoordinatorGroups(groups));
     getAllFXRates().then(setFxRates).catch(() => {});
+    loadCategorySettings().then(setCategorySettings).catch(() => {});
     void handleSyncNativeQueue(false);
 
+    const onCatUpdate = () => {
+      loadCategorySettings().then(setCategorySettings).catch(() => {});
+    };
     const onQueueChanged = () => syncQueueFromStorage();
     const onFocus = () => {
       setHasNotifPermission(platformBridge.hasNotificationAccess());
+      loadCategorySettings().then(setCategorySettings).catch(() => {});
       void handleSyncNativeQueue(false);
     };
 
+    window.addEventListener('sada-categories-updated', onCatUpdate);
     window.addEventListener(STAGED_QUEUE_EVENT, onQueueChanged);
     window.addEventListener('focus', onFocus);
     return () => {
+      window.removeEventListener('sada-categories-updated', onCatUpdate);
       window.removeEventListener(STAGED_QUEUE_EVENT, onQueueChanged);
       window.removeEventListener('focus', onFocus);
     };
   }, [handleSyncNativeQueue, syncQueueFromStorage]);
+
+  const dynamicInboxCategories = React.useMemo(() => {
+    return Array.from(
+      new Set([
+        ...categorySettings.expenseCategories,
+        ...categorySettings.incomeCategories,
+        ...INBOX_CATEGORIES
+      ])
+    );
+  }, [categorySettings]);
+
+  const handleAddInboxCategory = async (newCat: string, direction: StagedInboxItem['direction']) => {
+    const trimmed = newCat.trim();
+    if (!trimmed) return;
+    const isInc = direction === 'INCOME';
+    const next: CategorySettings = {
+      ...categorySettings,
+      expenseCategories: isInc
+        ? categorySettings.expenseCategories
+        : Array.from(new Set([...categorySettings.expenseCategories, trimmed])),
+      incomeCategories: isInc
+        ? Array.from(new Set([...categorySettings.incomeCategories, trimmed]))
+        : categorySettings.incomeCategories
+    };
+    setCategorySettings(next);
+    await saveCategorySettings(next);
+  };
 
   // Parse SMS text into the persistent temporary review queue
   const handleParseText = async (
@@ -1492,19 +1534,22 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                           </div>
                           <div>
                             <label className="text-[10px] text-slate-400 block mb-1">Category</label>
-                            <select
-                              value={
-                                INBOX_CATEGORIES.includes(item.category) ? item.category : 'Others'
-                              }
-                              onChange={e => handleUpdateField(item.id, { category: e.target.value })}
-                              className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
-                            >
-                              {INBOX_CATEGORIES.map(cat => (
-                                <option key={cat} value={cat}>
-                                  {cat}
-                                </option>
-                              ))}
-                            </select>
+                            <ModernPicker
+                              title="Select Category"
+                              ariaLabel="Category Picker"
+                              value={item.category || 'Misc / Others'}
+                              options={Array.from(
+                                new Set([
+                                  ...dynamicInboxCategories,
+                                  ...(item.category ? [item.category] : [])
+                                ])
+                              ).map(cat => ({ value: cat, label: cat }))}
+                              onChange={val => handleUpdateField(item.id, { category: val })}
+                              allowAddNew
+                              addNewLabel="Add new category"
+                              onAddNew={val => handleAddInboxCategory(val, item.direction)}
+                              className="!px-2 !py-1.5 !bg-slate-900 !border-slate-700 !rounded-lg"
+                            />
                           </div>
                         </div>
                       )}
