@@ -85,6 +85,10 @@ async function main() {
     if (khumsDefaultCount !== 0) {
       throw new Error('Expected Khums footer tab to be hidden by default when feature is OFF');
     }
+    const lastFooterBox = await page.locator('[data-mobile-nav="true"] button').last().boundingBox();
+    if (!lastFooterBox || lastFooterBox.x + lastFooterBox.width < 360) {
+      throw new Error(`Mobile 5-tab footer did not span full width: last tab ends at ${lastFooterBox ? lastFooterBox.x + lastFooterBox.width : 'null'}`);
+    }
     for (const label of ['Bills', 'Accts', 'Cards', 'More', 'Home']) {
       await page.locator(`[data-mobile-nav="true"] button:has-text("${label}")`).first().click();
       if (label === 'Accts') {

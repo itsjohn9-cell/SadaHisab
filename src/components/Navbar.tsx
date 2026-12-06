@@ -398,7 +398,11 @@ export const Navbar: React.FC<NavbarProps> = ({
       data-mobile-nav="true"
       className="fixed bottom-0 inset-x-0 z-40 lg:hidden bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl border-t border-slate-200 dark:border-slate-800/80 pb-[max(0.35rem,env(safe-area-inset-bottom,0px))] pt-1 px-2 shadow-[0_-4px_20px_rgba(15,23,42,0.06)] dark:shadow-none"
     >
-      <div className="grid grid-cols-6 gap-0.5 text-[10px]">
+      <div
+        className={`grid gap-0.5 text-[10px] ${
+          navItems.length === 6 ? 'grid-cols-6' : navItems.length === 5 ? 'grid-cols-5' : 'grid-cols-4'
+        }`}
+      >
         {navItems.map(item => (
           <button
             key={item.id}
