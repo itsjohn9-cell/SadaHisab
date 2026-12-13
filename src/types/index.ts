@@ -52,6 +52,8 @@ export interface Account {
   customCategoryLabel?: string; // Used when type is OTHER or custom tag
   dueDate?: string; // Optional expected repayment/maturity date
   cardLast4?: string; // Last 4 digits for SMS auto-matching (e.g. "4805")
+  linkedPointsAccountId?: string; // Optional link to a collective or card-specific POINTS account
+  minRedeemPoints?: number; // Optional minimum threshold before points/cashback can be redeemed
   availableLimit?: number; // Latest available credit limit captured from SMS or manual entry
   availableLimitCurrency?: Currency;
   limitUpdatedAt?: string;

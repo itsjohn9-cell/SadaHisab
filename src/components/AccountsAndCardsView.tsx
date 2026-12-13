@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { Account, Currency, DisplayCurrency, FXRate, AccountType } from '../types';
+import { Account, Currency, DisplayCurrency, FXRate, AccountType, Transaction } from '../types';
 import { formatAccountDisplayName, sortAccountsAlphabetically } from '../services/accountDisplay';
-import { convertCurrencySync } from '../services/fxService';
-import { formatCurrencyMasked } from '../utils/formatters';
-import { computeAccountTransactionDelta, createNewAccount, db } from '../db/db';
+import { convertCurrencySync, convertToPKR } from '../services/fxService';
+import { formatCurrencyMasked, getLocalISODate, getLocalTimeHHMM } from '../utils/formatters';
+import { computeAccountTransactionDelta, createNewAccount, db, recalculateAllAccountBalances } from '../db/db';
+import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { showAppToast } from '../services/uiFeedback';
 import {
   Landmark,
@@ -13,7 +14,9 @@ import {
   Edit3,
   ArrowRightLeft,
   Check,
-  X
+  X,
+  Gift,
+  Link2
 } from 'lucide-react';
 
 interface AccountsAndCardsViewProps {
@@ -47,6 +50,28 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
   const [newLast4, setNewLast4] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editBal, setEditBal] = useState('');
+
+  // Card <-> Points linking & 1-tap Redeem state
+  const [linkingCardId, setLinkingCardId] = useState<string | null>(null);
+  const [linkPointsId, setLinkPointsId] = useState<string>('');
+  const [linkNewPointsName, setLinkNewPointsName] = useState<string>('');
+  const [linkNewPointsBal, setLinkNewPointsBal] = useState<string>('');
+  const [linkMinRedeem, setLinkMinRedeem] = useState<string>('');
+
+  const [redeemingCardId, setRedeemingCardId] = useState<string | null>(null);
+  const [redeemAmount, setRedeemAmount] = useState<string>('');
+  const [redeemMode, setRedeemMode] = useState<'CARD_CREDIT' | 'CHECKOUT'>('CARD_CREDIT');
+  const [redeemMerchant, setRedeemMerchant] = useState<string>('');
+
+  const pointsAccounts = useMemo(
+    () => sortAccountsAlphabetically(accounts.filter(a => a.type === 'POINTS')),
+    [accounts]
+  );
+  const pointsMap = useMemo(() => {
+    const map = new Map<string, Account>();
+    pointsAccounts.forEach(p => map.set(p.id, p));
+    return map;
+  }, [pointsAccounts]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -109,6 +134,88 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
     });
     setEditingId(null);
     showAppToast(`Updated ${acc.name} balance.`, 'success');
+    onRefreshData();
+  };
+
+  const handleSavePointsLink = async (card: Account) => {
+    let targetPointsId = linkPointsId;
+    if (targetPointsId === '__CREATE_NEW__') {
+      const name = linkNewPointsName.trim() || `${card.name} Cashback`;
+      const created = await createNewAccount({
+        name,
+        type: 'POINTS',
+        currency: card.currency,
+        initialBalance: parseFloat(linkNewPointsBal) || 0,
+        isKhumsExempt: false
+      });
+      targetPointsId = created.id;
+    }
+    const minVal = parseFloat(linkMinRedeem);
+    await db.accounts.update(card.id, {
+      linkedPointsAccountId: targetPointsId || undefined,
+      minRedeemPoints: !Number.isNaN(minVal) && minVal > 0 ? minVal : undefined,
+      updatedAt: new Date().toISOString()
+    });
+    setLinkingCardId(null);
+    showAppToast(
+      targetPointsId ? `Linked cashback/points to ${card.name}.` : `Unlinked points from ${card.name}.`,
+      'success'
+    );
+    onRefreshData();
+  };
+
+  const handleExecuteRedeem = async (card: Account, pts: Account) => {
+    const amt = parseFloat(redeemAmount);
+    if (Number.isNaN(amt) || amt <= 0) return;
+    if (amt > (pts.currentBalance || 0) + 0.005) {
+      showAppToast(`Not enough points in ${pts.name}.`, 'warning');
+      return;
+    }
+    const conv = await convertToPKR(amt, pts.currency);
+    const nowIso = new Date().toISOString();
+    const tx: Transaction =
+      redeemMode === 'CARD_CREDIT'
+        ? {
+            id: `pts-redeem-${Date.now()}`,
+            date: getLocalISODate(),
+            transactionTime: getLocalTimeHHMM(),
+            type: 'CREDIT_CARD_PAYMENT',
+            amount: amt,
+            currency: pts.currency,
+            convertedAmountPKR: conv.amountPKR,
+            fxRateUsed: conv.fxRate,
+            category: 'Credit Card Payment',
+            merchantOrRecipient: `Cashback Redeem -> ${card.name}`,
+            sourceAccountId: pts.id,
+            destinationAccountId: card.id,
+            description: `Redeemed ${amt} ${pts.currency} from ${pts.name} to ${card.name}`,
+            status: 'CONFIRMED',
+            sourceChannel: 'MANUAL',
+            createdAt: nowIso
+          }
+        : {
+            id: `pts-spend-${Date.now()}`,
+            date: getLocalISODate(),
+            transactionTime: getLocalTimeHHMM(),
+            type: 'EXPENSE',
+            amount: amt,
+            currency: pts.currency,
+            convertedAmountPKR: conv.amountPKR,
+            fxRateUsed: conv.fxRate,
+            category: 'Misc / Others',
+            merchantOrRecipient: redeemMerchant.trim() || `${pts.name} Checkout`,
+            sourceAccountId: pts.id,
+            description: `Paid with ${pts.name} (${amt} ${pts.currency})`,
+            status: 'CONFIRMED',
+            sourceChannel: 'MANUAL',
+            createdAt: nowIso
+          };
+
+    await db.transactions.add(tx);
+    await recalculateAllAccountBalances();
+    pushTransactionToGoogleSheet(tx, 'ADD').catch(() => {});
+    setRedeemingCardId(null);
+    showAppToast(`Redeemed ${amt} ${pts.currency} from ${pts.name}!`, 'success');
     onRefreshData();
   };
 
@@ -243,16 +350,22 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
           const isCC = acc.type === 'CREDIT_CARD';
           const displayEquiv = convertCurrencySync(acc.currentBalance || 0, acc.currency, primaryCurrency, fxRates);
           const isEditing = editingId === acc.id;
+          const linkedPts = isCC && acc.linkedPointsAccountId ? pointsMap.get(acc.linkedPointsAccountId) : undefined;
+          const isLinkingThis = linkingCardId === acc.id;
+          const isRedeemingThis = redeemingCardId === acc.id;
+          const minThreshold = acc.minRedeemPoints || 0;
+          const ptsBal = linkedPts?.currentBalance || 0;
+          const meetsThreshold = linkedPts ? ptsBal >= minThreshold && ptsBal > 0 : false;
           return (
             <div
               key={acc.id}
               onClick={() => {
-                if (!isEditing && onOpenAccountStatement) {
+                if (!isEditing && !isLinkingThis && !isRedeemingThis && onOpenAccountStatement) {
                   onOpenAccountStatement(acc);
                 }
               }}
               className={`bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm flex flex-col justify-between gap-3 ${
-                !isEditing && onOpenAccountStatement ? 'cursor-pointer hover:border-emerald-500/50 transition' : ''
+                !isEditing && !isLinkingThis && !isRedeemingThis && onOpenAccountStatement ? 'cursor-pointer hover:border-emerald-500/50 transition' : ''
               }`}
             >
               <div className="flex items-start justify-between gap-2">
@@ -329,6 +442,157 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
                       Avail Limit: {formatCurrencyMasked(acc.availableLimit, acc.availableLimitCurrency || acc.currency, isPrivacyMasked)}
                     </div>
                   )}
+                  {isCC && linkedPts && (
+                    <div
+                      className="mt-2 px-2.5 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 flex items-center justify-between gap-2 text-[11px]"
+                      onClick={e => e.stopPropagation()}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1 font-semibold text-amber-800 dark:text-amber-300 truncate">
+                          <Gift className="h-3 w-3 shrink-0" />
+                          <span className="truncate">{linkedPts.name}</span>
+                        </div>
+                        <div className="font-mono font-bold text-slate-900 dark:text-white">
+                          {formatCurrencyMasked(ptsBal, linkedPts.currency, isPrivacyMasked)}
+                          {minThreshold > 0 && (
+                            <span className={`ml-1.5 text-[10px] ${meetsThreshold ? 'text-emerald-500' : 'text-slate-400'}`}>
+                              {meetsThreshold ? '• Ready' : `• Min ${minThreshold}`}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      {ptsBal > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRedeemingCardId(isRedeemingThis ? null : acc.id);
+                            setLinkingCardId(null);
+                            setRedeemAmount(String(ptsBal));
+                            setRedeemMode('CARD_CREDIT');
+                            setRedeemMerchant('');
+                          }}
+                          className="px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[10px] font-bold shrink-0"
+                        >
+                          Redeem
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {isCC && isRedeemingThis && linkedPts && (
+                <div
+                  className="bg-slate-950 border border-amber-700/60 rounded-xl p-2.5 space-y-2 text-xs"
+                  onClick={e => e.stopPropagation()}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-amber-300 text-[11px]">Redeem {linkedPts.name}</span>
+                    <button type="button" onClick={() => setRedeemingCardId(null)} className="text-slate-400 hover:text-white">
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setRedeemMode('CARD_CREDIT')}
+                      className={`py-1 rounded-lg font-semibold ${redeemMode === 'CARD_CREDIT' ? 'bg-amber-600 text-white' : 'bg-slate-900 text-slate-400'}`}
+                    >
+                      Credit to Card
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRedeemMode('CHECKOUT')}
+                      className={`py-1 rounded-lg font-semibold ${redeemMode === 'CHECKOUT' ? 'bg-amber-600 text-white' : 'bg-slate-900 text-slate-400'}`}
+                    >
+                      Spend at Store
+                    </button>
+                  </div>
+                  <input
+                    type="number"
+                    step="any"
+                    value={redeemAmount}
+                    onChange={e => setRedeemAmount(e.target.value)}
+                    placeholder={`Amount (${linkedPts.currency})`}
+                    className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white font-mono text-xs"
+                  />
+                  {redeemMode === 'CHECKOUT' && (
+                    <input
+                      type="text"
+                      value={redeemMerchant}
+                      onChange={e => setRedeemMerchant(e.target.value)}
+                      placeholder="Merchant (e.g. Carrefour, VOX)"
+                      className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white text-xs"
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleExecuteRedeem(acc, linkedPts)}
+                    className="w-full py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold"
+                  >
+                    Confirm Redeem
+                  </button>
+                </div>
+              )}
+
+              {isCC && isLinkingThis && (
+                <div
+                  className="bg-slate-950 border border-cyan-700/60 rounded-xl p-2.5 space-y-2 text-xs"
+                  onClick={e => e.stopPropagation()}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-cyan-300 text-[11px]">Link Points / Cashback</span>
+                    <button type="button" onClick={() => setLinkingCardId(null)} className="text-slate-400 hover:text-white">
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <select
+                    value={linkPointsId}
+                    onChange={e => setLinkPointsId(e.target.value)}
+                    className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white text-xs"
+                  >
+                    <option value="">None (Unlinked)</option>
+                    {pointsAccounts.map(p => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.currency})
+                      </option>
+                    ))}
+                    <option value="__CREATE_NEW__">+ Create New Cashback/Points Pool...</option>
+                  </select>
+                  {linkPointsId === '__CREATE_NEW__' && (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="text"
+                        value={linkNewPointsName}
+                        onChange={e => setLinkNewPointsName(e.target.value)}
+                        placeholder={`${acc.name} Cashback`}
+                        className="col-span-2 px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white text-xs"
+                      />
+                      <input
+                        type="number"
+                        step="any"
+                        value={linkNewPointsBal}
+                        onChange={e => setLinkNewPointsBal(e.target.value)}
+                        placeholder="Current Pts"
+                        className="col-span-2 px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white font-mono text-xs"
+                      />
+                    </div>
+                  )}
+                  <input
+                    type="number"
+                    step="any"
+                    value={linkMinRedeem}
+                    onChange={e => setLinkMinRedeem(e.target.value)}
+                    placeholder="Min Redeem Threshold (optional, e.g. 500)"
+                    className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white font-mono text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleSavePointsLink(acc)}
+                    className="w-full py-1.5 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg text-xs font-bold"
+                  >
+                    Save Points Link
+                  </button>
                 </div>
               )}
 
@@ -340,6 +604,23 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
                     className="flex-1 py-1.5 px-2.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold transition"
                   >
                     Statement
+                  </button>
+                )}
+                {isCC && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLinkingCardId(isLinkingThis ? null : acc.id);
+                      setRedeemingCardId(null);
+                      setLinkPointsId(acc.linkedPointsAccountId || '');
+                      setLinkNewPointsName(`${acc.name} Cashback`);
+                      setLinkNewPointsBal('');
+                      setLinkMinRedeem(acc.minRedeemPoints ? String(acc.minRedeemPoints) : '');
+                    }}
+                    className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-amber-500 transition"
+                    title={linkedPts ? 'Manage Linked Points / Threshold' : 'Track Cashback / Link Points'}
+                  >
+                    <Link2 className="h-3.5 w-3.5" />
                   </button>
                 )}
                 {isCC && onOpenPayCard && (

@@ -58,6 +58,7 @@ export const DEC_2026_NAYAB_HANDI_SLIP_KEY = 'dec_2026_nayab_handi_slip_v1';
 export const DEDUPE_KHUMS_200K_DEC_2026_KEY = 'dedupe_khums_200k_dec_2026_v1';
 export const FIX_SHEET_UTC_DATE_SHIFT_2026_12_V1 = 'fix_sheet_utc_date_shift_2026_12_v1';
 export const CATEGORY_AND_CARD_CONSOLIDATION_V1_KEY = 'category_and_card_consolidation_2026_12_v1';
+export const LINK_CARD_POINTS_V1_KEY = 'link_card_points_2026_12_v1';
 export const PUBLIC_ONBOARDING_COMPLETED_KEY = 'v2_onboarding_completed';
 
 export interface AppSetting {
@@ -1292,6 +1293,26 @@ export async function initializeDatabase(): Promise<{ needsOnboarding: boolean }
 
     await recalculateAllAccountBalances();
     await db.app_settings.put({ key: CATEGORY_AND_CARD_CONSOLIDATION_V1_KEY, value: nowIso });
+  }
+
+  // Link Credit Cards to collective or dedicated POINTS accounts (many-to-one)
+  const linkPointsDone = await db.app_settings.get(LINK_CARD_POINTS_V1_KEY);
+  if (!linkPointsDone) {
+    const nowIso = new Date().toISOString();
+    const defaultLinks: Record<string, string> = {
+      'adcb-lulu-credit-card-aed': 'adcb-touch-points-aed',
+      'adcb-touch-point-credit-card-aed': 'adcb-touch-points-aed',
+      'e-islamic-aed': 'e-islamic-cashback-aed',
+      'endb-share-card-aed': 'endb-share-cashback-aed'
+    };
+    for (const [cardId, pointsId] of Object.entries(defaultLinks)) {
+      const card = await db.accounts.get(cardId);
+      const pts = await db.accounts.get(pointsId);
+      if (card && pts && !card.linkedPointsAccountId) {
+        await db.accounts.update(cardId, { linkedPointsAccountId: pointsId, updatedAt: nowIso });
+      }
+    }
+    await db.app_settings.put({ key: LINK_CARD_POINTS_V1_KEY, value: nowIso });
   }
 
   // Initialize blocked OTP counter & settings

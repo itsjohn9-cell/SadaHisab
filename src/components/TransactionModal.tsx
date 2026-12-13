@@ -112,17 +112,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [quickAccCurrency, setQuickAccCurrency] = useState<Currency>('AED');
   const allModalAccounts = React.useMemo(() => {
     const merged = [...accounts, ...localAddedAccounts.filter(la => !accounts.some(a => a.id === la.id))];
-    const filtered =
-      type === 'TRANSFER'
-        ? merged
-        : merged.filter(
-            a =>
-              a.type !== 'POINTS' ||
-              a.id === sourceAccountId ||
-              a.id === destinationAccountId
-          );
-    return sortAccountsAlphabetically(filtered);
-  }, [accounts, localAddedAccounts, type, sourceAccountId, destinationAccountId]);
+    return sortAccountsAlphabetically(merged);
+  }, [accounts, localAddedAccounts]);
   const [splitRows, setSplitRows] = useState<
     { id: string; category: string; subCategory: string; amount: number; note: string }[]
   >([
@@ -865,22 +856,49 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   className="w-full mt-1 px-2.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
                 >
                   {type === 'CREDIT_CARD_PAYMENT' && <option value="">Optional (Card only)</option>}
-                  {(isLoanRepaidMode
-                    ? [
+                  {(() => {
+                    const renderOpt = (a: Account) => (
+                      <option key={a.id} value={a.id}>
+                        {formatAccountDisplayName(a)} ({a.currency}: {formatCurrency(a.currentBalance || 0, a.currency)})
+                      </option>
+                    );
+                    if (isLoanRepaidMode) {
+                      return [
                         ...allModalAccounts.filter(a => a.type === 'LOAN_RECEIVABLE'),
-                        ...allModalAccounts.filter(a => a.type !== 'LOAN_RECEIVABLE')
-                      ]
-                    : isGiveLoanMode
-                    ? [
-                        ...allModalAccounts.filter(a => a.type !== 'LOAN_RECEIVABLE' && a.type !== 'CREDIT_CARD'),
+                        ...allModalAccounts.filter(a => a.type !== 'LOAN_RECEIVABLE' && a.type !== 'POINTS')
+                      ].map(renderOpt);
+                    }
+                    if (isGiveLoanMode) {
+                      return [
+                        ...allModalAccounts.filter(a => a.type !== 'LOAN_RECEIVABLE' && a.type !== 'CREDIT_CARD' && a.type !== 'POINTS'),
                         ...allModalAccounts.filter(a => a.type === 'LOAN_RECEIVABLE' || a.type === 'CREDIT_CARD')
-                      ]
-                    : allModalAccounts
-                  ).map(a => (
-                    <option key={a.id} value={a.id}>
-                      {formatAccountDisplayName(a)} ({a.currency}: {formatCurrency(a.currentBalance || 0, a.currency)})
-                    </option>
-                  ))}
+                      ].map(renderOpt);
+                    }
+                    if (type === 'CREDIT_CARD_SWIPE') {
+                      const cards = allModalAccounts.filter(a => a.type === 'CREDIT_CARD');
+                      const others = allModalAccounts.filter(a => a.type !== 'CREDIT_CARD' && a.type !== 'POINTS');
+                      return (
+                        <>
+                          {cards.length > 0 && <optgroup label="Credit Cards [CC]">{cards.map(renderOpt)}</optgroup>}
+                          {others.length > 0 && <optgroup label="Other Accounts">{others.map(renderOpt)}</optgroup>}
+                        </>
+                      );
+                    }
+                    const banksAndWallets = allModalAccounts.filter(a => a.type !== 'CREDIT_CARD' && a.type !== 'POINTS');
+                    const cards = allModalAccounts.filter(a => a.type === 'CREDIT_CARD');
+                    const points = allModalAccounts.filter(a => a.type === 'POINTS');
+                    return (
+                      <>
+                        {banksAndWallets.length > 0 && <optgroup label="Bank Accounts & Wallets">{banksAndWallets.map(renderOpt)}</optgroup>}
+                        {cards.length > 0 && type !== 'CREDIT_CARD_PAYMENT' && (
+                          <optgroup label="Credit Cards [CC]">{cards.map(renderOpt)}</optgroup>
+                        )}
+                        {points.length > 0 && (
+                          <optgroup label="Reward Points & Cashback [Points]">{points.map(renderOpt)}</optgroup>
+                        )}
+                      </>
+                    );
+                  })()}
                   <option value={ADD_NEW_ACCOUNT_OPTION}>+ Add New Account / Card / Wallet...</option>
                 </select>
               </div>
@@ -913,22 +931,45 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   className="w-full mt-1 px-2.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
                 >
                   <option value="">Select Account...</option>
-                  {(isLoanRepaidMode
-                    ? [
-                        ...allModalAccounts.filter(a => a.type !== 'LOAN_RECEIVABLE' && a.type !== 'CREDIT_CARD'),
+                  {(() => {
+                    const renderOpt = (a: Account) => (
+                      <option key={a.id} value={a.id}>
+                        {formatAccountDisplayName(a)} ({a.currency}: {formatCurrency(a.currentBalance || 0, a.currency)})
+                      </option>
+                    );
+                    if (type === 'CREDIT_CARD_PAYMENT') {
+                      const cards = allModalAccounts.filter(a => a.type === 'CREDIT_CARD');
+                      const others = allModalAccounts.filter(a => a.type !== 'CREDIT_CARD' && a.type !== 'POINTS');
+                      return (
+                        <>
+                          {cards.length > 0 && <optgroup label="Credit Cards [CC]">{cards.map(renderOpt)}</optgroup>}
+                          {others.length > 0 && <optgroup label="Other Accounts">{others.map(renderOpt)}</optgroup>}
+                        </>
+                      );
+                    }
+                    if (isLoanRepaidMode) {
+                      return [
+                        ...allModalAccounts.filter(a => a.type !== 'LOAN_RECEIVABLE' && a.type !== 'CREDIT_CARD' && a.type !== 'POINTS'),
                         ...allModalAccounts.filter(a => a.type === 'LOAN_RECEIVABLE' || a.type === 'CREDIT_CARD')
-                      ]
-                    : isGiveLoanMode
-                    ? [
+                      ].map(renderOpt);
+                    }
+                    if (isGiveLoanMode) {
+                      return [
                         ...allModalAccounts.filter(a => a.type === 'LOAN_RECEIVABLE'),
-                        ...allModalAccounts.filter(a => a.type !== 'LOAN_RECEIVABLE')
-                      ]
-                    : allModalAccounts
-                  ).map(a => (
-                    <option key={a.id} value={a.id}>
-                      {formatAccountDisplayName(a)} ({a.currency}: {formatCurrency(a.currentBalance || 0, a.currency)})
-                    </option>
-                  ))}
+                        ...allModalAccounts.filter(a => a.type !== 'LOAN_RECEIVABLE' && a.type !== 'POINTS')
+                      ].map(renderOpt);
+                    }
+                    const banksAndWallets = allModalAccounts.filter(a => a.type !== 'CREDIT_CARD' && a.type !== 'POINTS');
+                    const cards = allModalAccounts.filter(a => a.type === 'CREDIT_CARD');
+                    const points = allModalAccounts.filter(a => a.type === 'POINTS');
+                    return (
+                      <>
+                        {banksAndWallets.length > 0 && <optgroup label="Bank Accounts & Wallets">{banksAndWallets.map(renderOpt)}</optgroup>}
+                        {cards.length > 0 && <optgroup label="Credit Cards [CC]">{cards.map(renderOpt)}</optgroup>}
+                        {points.length > 0 && <optgroup label="Reward Points & Cashback [Points]">{points.map(renderOpt)}</optgroup>}
+                      </>
+                    );
+                  })()}
                   <option value={ADD_NEW_ACCOUNT_OPTION}>+ Add New Account / Card / Wallet...</option>
                 </select>
               </div>

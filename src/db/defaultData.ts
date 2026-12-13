@@ -215,6 +215,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
     "isCustodial": false,
     "isKhumsExempt": true,
     "country": "AE",
+    "linkedPointsAccountId": "endb-share-cashback-aed",
     "notes": "Emirates NBD Share Visa (*3151)"
   },
   {
@@ -239,6 +240,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
     "isCustodial": false,
     "isKhumsExempt": true,
     "country": "AE",
+    "linkedPointsAccountId": "e-islamic-cashback-aed",
     "notes": "Combined Emirates Islamic (*2748, *1196)"
   },
   {
@@ -563,6 +565,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
     "isCustodial": false,
     "isKhumsExempt": true,
     "country": "AE",
+    "linkedPointsAccountId": "adcb-touch-points-aed",
     "notes": "Synced from Totals Row 46"
   },
   {
@@ -575,6 +578,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
     "isCustodial": false,
     "isKhumsExempt": true,
     "country": "AE",
+    "linkedPointsAccountId": "adcb-touch-points-aed",
     "notes": "Synced from Totals Row 47"
   },
   {
