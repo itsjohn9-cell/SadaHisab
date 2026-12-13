@@ -231,7 +231,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   },
   {
     "id": "e-islamic-aed",
-    "name": "Emirates Islamic Switch Cashback",
+    "name": "Emirates Islamic Cashback",
     "type": "CREDIT_CARD",
     "currency": "AED",
     "initialBalance": -4.0,
@@ -239,19 +239,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
     "isCustodial": false,
     "isKhumsExempt": true,
     "country": "AE",
-    "notes": "Synced from Totals Row 17"
-  },
-  {
-    "id": "e-islamic-amazon-aed",
-    "name": "Emirates Islamic Amazon",
-    "type": "CREDIT_CARD",
-    "currency": "AED",
-    "initialBalance": 0.0,
-    "currentBalance": 0.0,
-    "isCustodial": false,
-    "isKhumsExempt": true,
-    "country": "AE",
-    "notes": "Synced from Totals Row 18"
+    "notes": "Combined Emirates Islamic (*2748, *1196)"
   },
   {
     "id": "e-islamic-cashback-aed",
@@ -1034,8 +1022,8 @@ export const DEFAULT_MERCHANT_RULES: MerchantRule[] = [
   { id: 'rule-pso', keyword: 'pso', category: 'Petrol', subCategory: 'Fuel', defaultAccountId: 'al-habib-pkr', defaultCurrency: 'PKR' },
   { id: 'rule-green-island', keyword: 'green island', category: 'School', subCategory: 'Tuition Fee', defaultAccountId: 'al-habib-pkr', defaultCurrency: 'PKR' },
   { id: 'rule-asghar-van', keyword: 'asghar bhai', category: 'Van', subCategory: 'School Transport', defaultAccountId: 'spent-today-pkr', defaultCurrency: 'PKR' },
-  { id: 'rule-muhammadi', keyword: 'muhammadi welfare', category: 'Donation', subCategory: 'Trust', defaultAccountId: 'al-habib-pkr', defaultCurrency: 'PKR' },
-  { id: 'rule-qalbe-ali', keyword: 'qalbe ali', category: 'Donation', subCategory: 'Student Sponsorship', defaultAccountId: 'al-habib-pkr', defaultCurrency: 'PKR' },
+  { id: 'rule-muhammadi', keyword: 'muhammadi welfare', category: 'Donation & Welfare', subCategory: 'Trust', defaultAccountId: 'al-habib-pkr', defaultCurrency: 'PKR' },
+  { id: 'rule-qalbe-ali', keyword: 'qalbe ali', category: 'Donation & Welfare', subCategory: 'Student Sponsorship', defaultAccountId: 'al-habib-pkr', defaultCurrency: 'PKR' },
   { id: 'rule-adcb-cc', keyword: 'adcb cr.card', category: 'Credit Card Expense', subCategory: 'Swipe', defaultAccountId: 'adcb-lulu-credit-card-aed', defaultCurrency: 'AED' },
   { id: 'rule-dewa', keyword: 'dewa', category: 'Bill Payment', subCategory: 'Utilities', defaultAccountId: 'adcb-aed', defaultCurrency: 'AED' },
   { id: 'rule-etisalat', keyword: 'etisalat', category: 'Bill Payment', subCategory: 'Telecom', defaultAccountId: 'adcb-aed', defaultCurrency: 'AED' },
@@ -1144,7 +1132,7 @@ export const DEFAULT_ROSTER_ITEMS: RosterItem[] = [
   {
     id: 'roster-muhammadi-welfare',
     name: 'Muhammadi Welfare Trust - Noor Ali',
-    category: 'Donation',
+    category: 'Donation & Welfare',
     subCategory: 'Welfare Trust',
     defaultAmount: 30000,
     currency: 'PKR',
@@ -1157,7 +1145,7 @@ export const DEFAULT_ROSTER_ITEMS: RosterItem[] = [
   {
     id: 'roster-maulana-lutf',
     name: 'Maulana Lutf Latif',
-    category: 'Donation',
+    category: 'Donation & Welfare',
     subCategory: "Maulana's",
     defaultAmount: 9000,
     currency: 'PKR',
@@ -1170,7 +1158,7 @@ export const DEFAULT_ROSTER_ITEMS: RosterItem[] = [
   {
     id: 'roster-saima-naim',
     name: 'Saima - Naim Uncle',
-    category: 'Donation',
+    category: 'Donation & Welfare',
     subCategory: 'Family Support',
     defaultAmount: 9000,
     currency: 'PKR',
@@ -1183,7 +1171,7 @@ export const DEFAULT_ROSTER_ITEMS: RosterItem[] = [
   {
     id: 'roster-aga-ali-hasanain',
     name: 'Aga Ali Hasanain Noorani - Basit Bojani',
-    category: 'Donation',
+    category: 'Donation & Welfare',
     subCategory: 'Religious / Community',
     defaultAmount: 12000,
     currency: 'PKR',
@@ -1222,7 +1210,7 @@ export const DEFAULT_ROSTER_ITEMS: RosterItem[] = [
   {
     id: 'roster-muhammad-hani',
     name: 'Muhammad Hani Asadullah',
-    category: 'Donation',
+    category: 'Donation & Welfare',
     subCategory: 'Education Support',
     defaultAmount: 10500,
     currency: 'PKR',
@@ -1235,7 +1223,7 @@ export const DEFAULT_ROSTER_ITEMS: RosterItem[] = [
   {
     id: 'roster-hussain-abbas-hamza',
     name: 'Hussain Abbas s/o Maulana Ameer Hamza',
-    category: 'Donation',
+    category: 'Donation & Welfare',
     subCategory: 'School Fees',
     defaultAmount: 2500,
     currency: 'PKR',
@@ -1249,7 +1237,7 @@ export const DEFAULT_ROSTER_ITEMS: RosterItem[] = [
   {
     id: 'roster-sharafar-hussain',
     name: 'Sharafar Hussain',
-    category: 'Donation',
+    category: 'Donation & Welfare',
     subCategory: 'School Fees',
     defaultAmount: 3750,
     currency: 'PKR',
@@ -1265,7 +1253,7 @@ export const DEFAULT_ROSTER_ITEMS: RosterItem[] = [
   {
     id: 'roster-coord-qalbe-ali',
     name: 'Maulana Qalbe Ali - 10 Students Group',
-    category: 'Donation',
+    category: 'Donation & Welfare',
     subCategory: 'Student Sponsorship Roster',
     defaultAmount: 36950,
     currency: 'PKR',
@@ -1280,7 +1268,7 @@ export const DEFAULT_ROSTER_ITEMS: RosterItem[] = [
   {
     id: 'roster-coord-khatoon',
     name: 'Khatoon Khatoon - 3 Students Group',
-    category: 'Donation',
+    category: 'Donation & Welfare',
     subCategory: 'Student Sponsorship Roster',
     defaultAmount: 11200,
     currency: 'PKR',
@@ -1295,7 +1283,7 @@ export const DEFAULT_ROSTER_ITEMS: RosterItem[] = [
   {
     id: 'roster-coord-zaibun-nisa',
     name: 'Zaibun Nisa - 4 Students Group',
-    category: 'Donation',
+    category: 'Donation & Welfare',
     subCategory: 'Student Sponsorship Roster',
     defaultAmount: 11550,
     currency: 'PKR',
@@ -1310,7 +1298,7 @@ export const DEFAULT_ROSTER_ITEMS: RosterItem[] = [
   {
     id: 'roster-coord-shokat-ali',
     name: 'Shokat Ali - 2 Students Group',
-    category: 'Donation',
+    category: 'Donation & Welfare',
     subCategory: 'Student Sponsorship Roster',
     defaultAmount: 3500,
     currency: 'PKR',
@@ -1325,7 +1313,7 @@ export const DEFAULT_ROSTER_ITEMS: RosterItem[] = [
   {
     id: 'roster-coord-taha-uddin',
     name: 'Syed Taha-ud-din - 2 Students Group',
-    category: 'Donation',
+    category: 'Donation & Welfare',
     subCategory: 'Student Sponsorship Roster',
     defaultAmount: 7150,
     currency: 'PKR',
@@ -1340,7 +1328,7 @@ export const DEFAULT_ROSTER_ITEMS: RosterItem[] = [
   {
     id: 'roster-coord-muhammad-syed',
     name: 'Muhammad Syed - 2 Students Group',
-    category: 'Donation',
+    category: 'Donation & Welfare',
     subCategory: 'Student Sponsorship Roster',
     defaultAmount: 8000,
     currency: 'PKR',
@@ -1669,7 +1657,7 @@ export const DEFAULT_CARD_MAPPINGS: CardMapping[] = [
     cardKind: 'CREDIT',
     holderLabel: 'Primary',
     currency: 'AED',
-    accountId: 'e-islamic-amazon-aed',
+    accountId: 'e-islamic-aed',
     updatedAt: '2026-12-01T00:00:00.000Z'
   },
   {

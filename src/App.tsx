@@ -144,6 +144,7 @@ export const App: React.FC = () => {
   const [focusKhumsPay, setFocusKhumsPay] = useState(false);
   const [billsLedgerSubTab, setBillsLedgerSubTab] = useState<'bills' | 'ledger' | 'sponsorships'>('ledger');
   const [billsLedgerFilter, setBillsLedgerFilter] = useState<'ALL' | 'NEEDS_REVIEW' | 'KHUMS'>('ALL');
+  const [billsAccountFilter, setBillsAccountFilter] = useState<'ALL' | string>('ALL');
   const [pastedClipboardText, setPastedClipboardText] = useState('');
 
   // Display Currency (PKR | AED | USD)
@@ -691,6 +692,7 @@ export const App: React.FC = () => {
             onViewAllTransactions={() => {
               setBillsLedgerSubTab('ledger');
               setBillsLedgerFilter('ALL');
+              setBillsAccountFilter('ALL');
               setActiveTab('activity');
             }}
             isPrivacyMasked={isPrivacyMasked}
@@ -715,6 +717,7 @@ export const App: React.FC = () => {
             sponsorships={sponsorships}
             initialSubTab={activeTab === 'roster' ? 'bills' : activeTab === 'sponsorships' ? 'sponsorships' : billsLedgerSubTab}
             initialLedgerFilter={billsLedgerFilter}
+            initialAccountFilter={billsAccountFilter}
             onRefreshData={refreshAllData}
             onOpenAddTransaction={() => setIsAddModalOpen(true)}
             onOpenNewBill={() => openPlusMenu('NEW_BILL')}
@@ -731,9 +734,10 @@ export const App: React.FC = () => {
             primaryCurrency={primaryCurrency}
             isPrivacyMasked={isPrivacyMasked}
             onRefreshData={refreshAllData}
-            onOpenAccountStatement={() => {
+            onOpenAccountStatement={acc => {
               setBillsLedgerSubTab('ledger');
               setBillsLedgerFilter('ALL');
+              setBillsAccountFilter(acc.id);
               setActiveTab('activity');
             }}
           />
@@ -748,9 +752,10 @@ export const App: React.FC = () => {
             isPrivacyMasked={isPrivacyMasked}
             onRefreshData={refreshAllData}
             onOpenPayCard={cardId => openPlusMenu('ACCOUNT_AMOUNT', cardId)}
-            onOpenAccountStatement={() => {
+            onOpenAccountStatement={acc => {
               setBillsLedgerSubTab('ledger');
               setBillsLedgerFilter('ALL');
+              setBillsAccountFilter(acc.id);
               setActiveTab('activity');
             }}
           />
@@ -769,6 +774,7 @@ export const App: React.FC = () => {
             onViewKhumsTransactions={() => {
               setBillsLedgerSubTab('ledger');
               setBillsLedgerFilter('KHUMS');
+              setBillsAccountFilter('ALL');
               setActiveTab('activity');
             }}
           />

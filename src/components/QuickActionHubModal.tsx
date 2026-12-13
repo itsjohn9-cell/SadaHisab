@@ -23,6 +23,7 @@ import { applyKhumsPaymentToSnapshot } from '../services/khumsEngine';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { FeatureRegistryState } from '../services/featureFlags';
 import { formatCurrency } from '../utils/formatters';
+import { filterPaymentAccounts, formatAccountDisplayName, sortAccountsAlphabetically } from '../services/accountDisplay';
 
 export type PlusMenuMode = 'MENU' | 'ACCOUNT_AMOUNT' | 'NEW_ACCOUNT' | 'NEW_BILL';
 
@@ -560,9 +561,9 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
                 }}
                 className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white"
               >
-                {accounts.map(a => (
+                {sortAccountsAlphabetically(accounts).map(a => (
                   <option key={a.id} value={a.id}>
-                    {a.name}
+                    {formatAccountDisplayName(a)}
                     {a.cardLast4 ? ` (*${a.cardLast4})` : ''}
                     {a.subAccountName ? ` • ${a.subAccountName}` : ''} ({a.currency})
                   </option>
@@ -1207,9 +1208,9 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
                 onChange={e => setBillAccountId(e.target.value)}
                 className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
               >
-                {accounts.map(a => (
+                {sortAccountsAlphabetically(filterPaymentAccounts(accounts)).map(a => (
                   <option key={a.id} value={a.id}>
-                    {a.name} ({a.currency})
+                    {formatAccountDisplayName(a)} ({a.currency})
                   </option>
                 ))}
               </select>

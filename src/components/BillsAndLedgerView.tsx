@@ -11,6 +11,7 @@ interface BillsAndLedgerViewProps {
   sponsorships: Sponsorship[];
   initialSubTab?: 'bills' | 'ledger' | 'sponsorships';
   initialLedgerFilter?: 'ALL' | 'NEEDS_REVIEW' | 'KHUMS';
+  initialAccountFilter?: 'ALL' | string;
   onRefreshData: () => void;
   onOpenAddTransaction: () => void;
   onOpenNewBill: () => void;
@@ -24,6 +25,7 @@ export const BillsAndLedgerView: React.FC<BillsAndLedgerViewProps> = ({
   sponsorships,
   initialSubTab = 'ledger',
   initialLedgerFilter = 'ALL',
+  initialAccountFilter = 'ALL',
   onRefreshData,
   onOpenAddTransaction,
   onOpenNewBill,
@@ -106,6 +108,7 @@ export const BillsAndLedgerView: React.FC<BillsAndLedgerViewProps> = ({
           transactions={transactions}
           accounts={accounts}
           initialFilterTab={initialLedgerFilter}
+          initialAccountFilter={initialAccountFilter}
           onOpenAddModal={onOpenAddTransaction}
           onRefreshData={onRefreshData}
           isPrivacyMasked={isPrivacyMasked}

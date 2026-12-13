@@ -10,8 +10,21 @@ export function formatAccountDisplayName(acc: Pick<Account, 'name' | 'type'>): s
     if (!/\bCC\b/i.test(rawName) && !/credit\s*card/i.test(rawName)) {
       return `${rawName} [CC]`;
     }
+  } else if (acc.type === 'POINTS') {
+    if (!/\bpoints\b/i.test(rawName)) {
+      return `${rawName} [Points]`;
+    }
   }
   return rawName;
+}
+
+/**
+ * Excludes non-payment reward/points accounts from payment & card pickers so
+ * accounts like "Emirates NBD Share Cashback" (POINTS) do not duplicate the
+ * actual credit card ("Emirates NBD Share Visa Credit Card") in dropdowns.
+ */
+export function filterPaymentAccounts<T extends Pick<Account, 'type'>>(accounts: T[]): T[] {
+  return accounts.filter(a => a.type !== 'POINTS');
 }
 
 /**

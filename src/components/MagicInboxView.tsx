@@ -73,8 +73,12 @@ import {
   CategorySettings,
   DEFAULT_CATEGORY_SETTINGS,
   loadCategorySettings,
-  saveCategorySettings
+  saveCategorySettings,
+  normalizeCategoryName
 } from '../services/categoryService';
+import {
+  filterPaymentAccounts
+} from '../services/accountDisplay';
 import { platformBridge } from '../services/platformBridge';
 
 interface MagicInboxViewProps {
@@ -574,7 +578,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
       convertedAmountPKR: finalPKR,
       fxRateUsed: finalFxRate,
       fxLocked: item.fxLocked || undefined,
-      category: countsAsKhums ? 'Khums' : resolved.category,
+      category: countsAsKhums ? 'Khums' : normalizeCategoryName(resolved.category),
       subCategory: item.subCategory,
       merchantOrRecipient: item.merchantOrRecipient,
       sourceAccountId: resolved.sourceAccountId,
@@ -584,6 +588,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
       paymentChannel: item.paymentChannel,
       fuelDetails: item.fuelDetails,
       description: `Magic Inbox: ${item.rawText.slice(0, 60)}`,
+      rawSms: item.rawText,
       itemizedList: item.itemizedList?.trim() || undefined,
       attachments: item.attachments && item.attachments.length > 0 ? item.attachments : undefined,
       receiptBlobId: item.attachments?.[0]?.id,
@@ -666,7 +671,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
         convertedAmountPKR: finalPKR,
         fxRateUsed: finalFxRate,
         fxLocked: item.fxLocked || undefined,
-        category: countsAsKhums ? 'Khums' : resolved.category,
+        category: countsAsKhums ? 'Khums' : normalizeCategoryName(resolved.category),
         subCategory: item.subCategory,
         merchantOrRecipient: item.merchantOrRecipient,
         sourceAccountId: resolved.sourceAccountId,
@@ -676,6 +681,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
         paymentChannel: item.paymentChannel,
         fuelDetails: item.fuelDetails,
         description: `Magic Inbox batch: ${item.merchantOrRecipient}`,
+        rawSms: item.rawText,
         status: 'CONFIRMED',
         sourceChannel: 'SMS',
         isKhumsPayment: countsAsKhums || undefined,
@@ -1524,18 +1530,22 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                               }}
                               className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
                             >
-                              {(item.direction === 'CREDIT_CARD_SWIPE'
-                                ? [
-                                    ...accounts.filter(a => a.type === 'CREDIT_CARD'),
-                                    ...accounts.filter(a => a.type !== 'CREDIT_CARD')
-                                  ]
-                                : accounts
-                              ).map(acc => (
-                                <option key={acc.id} value={acc.id}>
-                                  {acc.name}
-                                  {acc.cardLast4 ? ` (*${acc.cardLast4})` : ''} ({acc.currency})
-                                </option>
-                              ))}
+                              {(() => {
+                                const sortedPay = sortAccountsAlphabetically(filterPaymentAccounts(accounts));
+                                const ordered =
+                                  item.direction === 'CREDIT_CARD_SWIPE'
+                                    ? [
+                                        ...sortedPay.filter(a => a.type === 'CREDIT_CARD'),
+                                        ...sortedPay.filter(a => a.type !== 'CREDIT_CARD')
+                                      ]
+                                    : sortedPay;
+                                return ordered.map(acc => (
+                                  <option key={acc.id} value={acc.id}>
+                                    {formatAccountDisplayName(acc)}
+                                    {acc.cardLast4 ? ` (*${acc.cardLast4})` : ''} ({acc.currency})
+                                  </option>
+                                ));
+                              })()}
                             </select>
                           </div>
                           <div>

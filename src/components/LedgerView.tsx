@@ -10,6 +10,7 @@ import {
 import { DEFAULT_FX_RATES } from '../db/defaultData';
 import { getEffectiveTransactionPKR } from '../services/fxService';
 import { formatAccountDisplayName, sortAccountsAlphabetically } from '../services/accountDisplay';
+import { normalizeCategoryName } from '../services/categoryService';
 import {
   formatCurrency,
   formatDatePretty,
@@ -38,7 +39,8 @@ import {
   Paperclip,
   ListChecks,
   X,
-  Scale
+  Scale,
+  MessageSquareText
 } from 'lucide-react';
 import { db, deleteReceiptBlob, getReceiptBlob, ReceiptBlobRecord, recalculateAllAccountBalances } from '../db/db';
 import { MerchantAvatar } from './MerchantAvatar';
@@ -52,6 +54,7 @@ interface LedgerViewProps {
   accounts: Account[];
   fxRates?: FXRate[];
   initialFilterTab?: 'ALL' | 'NEEDS_REVIEW' | 'KHUMS';
+  initialAccountFilter?: 'ALL' | string;
   onOpenAddModal: () => void;
   onRefreshData: () => void;
   isPrivacyMasked?: boolean;
@@ -62,6 +65,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   accounts,
   fxRates = DEFAULT_FX_RATES,
   initialFilterTab = 'ALL',
+  initialAccountFilter = 'ALL',
   onOpenAddModal,
   onRefreshData,
   isPrivacyMasked = false
@@ -75,7 +79,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     initialFilterTab === 'KHUMS' ? 'Khums' : 'ALL'
   );
   const [currencyFilter, setCurrencyFilter] = useState<'ALL' | Currency>('ALL');
-  const [accountFilter, setAccountFilter] = useState<'ALL' | string>('ALL');
+  const [accountFilter, setAccountFilter] = useState<'ALL' | string>(initialAccountFilter);
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
   const [onlyWithReceipt, setOnlyWithReceipt] = useState<boolean>(false);
@@ -98,6 +102,10 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
       setStatusFilter('NEEDS_REVIEW');
     }
   }, [initialFilterTab]);
+
+  useEffect(() => {
+    setAccountFilter(initialAccountFilter || 'ALL');
+  }, [initialAccountFilter]);
 
   useEffect(() => {
     let cancelled = false;
@@ -131,9 +139,9 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   }, [accounts]);
 
   const availableCategories = useMemo(() => {
-    const set = new Set<string>(['Khums', 'Grocery', 'Household', 'Donation', 'Bill Payment']);
+    const set = new Set<string>(['Khums', 'Grocery', 'Household & Family', 'Donation & Welfare', 'Bills & Utilities']);
     transactions.forEach(t => {
-      if (t.category) set.add(t.category);
+      if (t.category) set.add(normalizeCategoryName(t.category));
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [transactions]);
@@ -153,7 +161,10 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             Boolean(t.isKhumsPayment) || (t.category || '').toLowerCase() === 'khums';
           if (categoryFilter === 'Khums') {
             if (!isKhumsTx) return false;
-          } else if ((t.category || '').toLowerCase() !== categoryFilter.toLowerCase()) {
+          } else if (
+            normalizeCategoryName(t.category).toLowerCase() !== categoryFilter.toLowerCase() &&
+            (t.category || '').toLowerCase() !== categoryFilter.toLowerCase()
+          ) {
             return false;
           }
         }
@@ -236,12 +247,21 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   const summaryPKR = useMemo(() => {
     let income = 0;
     let expense = 0;
+    const catTotals = new Map<string, number>();
     for (const t of filteredTransactions) {
       const pkr = getEffectiveTransactionPKR(t, fxRates);
-      if (t.type === 'INCOME') income += pkr;
-      else if (t.type === 'EXPENSE' || t.type === 'CREDIT_CARD_SWIPE') expense += pkr;
+      if (t.type === 'INCOME') {
+        income += pkr;
+      } else if (t.type === 'EXPENSE' || t.type === 'CREDIT_CARD_SWIPE') {
+        expense += pkr;
+        const cat = normalizeCategoryName(t.category);
+        catTotals.set(cat, (catTotals.get(cat) || 0) + pkr);
+      }
     }
-    return { income, expense, net: income - expense };
+    const categories = Array.from(catTotals.entries())
+      .map(([category, totalPKR]) => ({ category, totalPKR }))
+      .sort((a, b) => b.totalPKR - a.totalPKR);
+    return { income, expense, net: income - expense, categories };
   }, [filteredTransactions, fxRates]);
 
   const hasActiveFilters =
@@ -728,6 +748,36 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             </span>
           </div>
         </div>
+
+        {summaryPKR.categories.length > 0 && (
+          <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mr-1">
+              Categories:
+            </span>
+            {summaryPKR.categories.map(item => {
+              const isSelected = categoryFilter === item.category;
+              return (
+                <button
+                  key={item.category}
+                  type="button"
+                  onClick={() =>
+                    setCategoryFilter(prev => (prev === item.category ? 'ALL' : item.category))
+                  }
+                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[11px] font-medium border transition ${
+                    isSelected
+                      ? 'bg-emerald-600/20 border-emerald-500 text-emerald-300'
+                      : 'bg-slate-950/70 border-slate-800 text-slate-300 hover:border-slate-600'
+                  }`}
+                >
+                  <span>{item.category}</span>
+                  <span className="font-mono text-[10px] text-slate-400">
+                    {formatCurrencyMasked(item.totalPKR, 'PKR', isPrivacyMasked)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Transactions Feed: ADCB Mobile Card List (< md) + Full Table (md+) */}
@@ -788,6 +838,17 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                             >
                               <Paperclip className="h-2.5 w-2.5" />
                               <span>{attCount > 0 ? `${attCount} File` : 'Receipt'}</span>
+                            </button>
+                          )}
+                          {tx.rawSms && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewTx(tx)}
+                              className="inline-flex items-center space-x-1 text-[10px] px-1.5 py-0.5 rounded bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-700/60 font-semibold"
+                              title="View original SMS / notification"
+                            >
+                              <MessageSquareText className="h-2.5 w-2.5" />
+                              <span>SMS</span>
                             </button>
                           )}
                           {tx.receiptAmount !== undefined && Math.abs(tx.amount - tx.receiptAmount) > 0.005 && (
@@ -970,6 +1031,17 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                                 </span>
                               </button>
                             )}
+                            {tx.rawSms && (
+                              <button
+                                type="button"
+                                onClick={() => setPreviewTx(tx)}
+                                className="inline-flex items-center space-x-1 text-[10px] text-cyan-300 bg-cyan-950/60 hover:bg-cyan-900/60 px-1.5 py-0.5 rounded border border-cyan-700/60 transition"
+                                title="View original SMS / notification"
+                              >
+                                <MessageSquareText className="h-2.5 w-2.5" />
+                                <span>SMS</span>
+                              </button>
+                            )}
                             {tx.receiptAmount !== undefined && Math.abs(tx.amount - tx.receiptAmount) > 0.005 && (
                               <span className="inline-flex items-center text-[10px] text-amber-300 bg-amber-950/80 px-1.5 py-0.5 rounded border border-amber-700/70 font-mono font-semibold">
                                 Slip {tx.receiptAmount} {tx.amount > tx.receiptAmount ? `+ Tip ${Math.round((tx.amount - tx.receiptAmount) * 100) / 100}` : `(${Math.round((tx.amount - tx.receiptAmount) * 100) / 100})`}
@@ -1149,6 +1221,17 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                     <span className="text-slate-400">Total Paid: </span>
                     <span className="font-mono font-bold text-emerald-300">{previewTx.amount} {previewTx.currency}</span>
                   </div>
+                </div>
+              )}
+              {previewTx.rawSms && (
+                <div className="bg-slate-950 border border-cyan-800/50 rounded-xl p-3 space-y-1">
+                  <div className="text-[11px] font-bold text-cyan-400 flex items-center space-x-1.5">
+                    <MessageSquareText className="h-3.5 w-3.5" />
+                    <span>Original SMS / Notification</span>
+                  </div>
+                  <pre className="whitespace-pre-wrap font-mono text-[11px] text-slate-200 leading-relaxed">
+                    {previewTx.rawSms}
+                  </pre>
                 </div>
               )}
               {previewTx.itemizedList && (

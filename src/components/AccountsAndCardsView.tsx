@@ -3,7 +3,7 @@ import { Account, Currency, DisplayCurrency, FXRate, AccountType } from '../type
 import { formatAccountDisplayName, sortAccountsAlphabetically } from '../services/accountDisplay';
 import { convertCurrencySync } from '../services/fxService';
 import { formatCurrencyMasked } from '../utils/formatters';
-import { createNewAccount, db } from '../db/db';
+import { computeAccountTransactionDelta, createNewAccount, db } from '../db/db';
 import { showAppToast } from '../services/uiFeedback';
 import {
   Landmark,
@@ -99,8 +99,12 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
   const handleSaveBalance = async (acc: Account) => {
     const val = parseFloat(editBal);
     if (Number.isNaN(val)) return;
+    const txs = await db.transactions.toArray();
+    const txDelta = computeAccountTransactionDelta(acc, txs);
+    const roundedTarget = Math.round(val * 100) / 100;
     await db.accounts.update(acc.id, {
-      currentBalance: Math.round(val * 100) / 100,
+      initialBalance: Math.round((roundedTarget - txDelta) * 100) / 100,
+      currentBalance: roundedTarget,
       updatedAt: new Date().toISOString()
     });
     setEditingId(null);
@@ -242,7 +246,14 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
           return (
             <div
               key={acc.id}
-              className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm flex flex-col justify-between gap-3"
+              onClick={() => {
+                if (!isEditing && onOpenAccountStatement) {
+                  onOpenAccountStatement(acc);
+                }
+              }}
+              className={`bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm flex flex-col justify-between gap-3 ${
+                !isEditing && onOpenAccountStatement ? 'cursor-pointer hover:border-emerald-500/50 transition' : ''
+              }`}
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -263,7 +274,8 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={e => {
+                    e.stopPropagation();
                     if (isEditing) {
                       setEditingId(null);
                     } else {
@@ -279,7 +291,7 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
               </div>
 
               {isEditing ? (
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
                   <input
                     type="number"
                     step="any"
@@ -320,7 +332,7 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
                 </div>
               )}
 
-              <div className="flex items-center gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-2 pt-2 border-t border-slate-200 dark:border-slate-800" onClick={e => e.stopPropagation()}>
                 {onOpenAccountStatement && (
                   <button
                     type="button"

@@ -79,6 +79,7 @@ export interface Transaction {
   beneficiaryPhone?: string; // e.g. 03120976573
   paymentChannel?: string; // Easypaisa, JazzCash, NayaPay, Raast, IBFT
   description?: string;
+  rawSms?: string; // Original SMS or notification text when captured via SMS/Notification
   status: TransactionStatus;
   isSampleData?: boolean;
   healingNotes?: string[];

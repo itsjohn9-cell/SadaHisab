@@ -22,7 +22,19 @@ import {
 } from '../db/db';
 import { applyKhumsPaymentToSnapshot } from '../services/khumsEngine';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
-import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
+import {
+  CategorySettings,
+  DEFAULT_CATEGORY_SETTINGS,
+  loadCategorySettings,
+  saveCategorySettings,
+  normalizeCategoryName
+} from '../services/categoryService';
+import {
+  filterPaymentAccounts,
+  formatAccountDisplayName,
+  sortAccountsAlphabetically
+} from '../services/accountDisplay';
+import { ModernPicker } from './ModernPicker';
 import { convertBetweenCurrencies, convertToPKR, getSupportedEntryCurrencies } from '../services/fxService';
 import { formatCurrency, getLocalISODate, getLocalTimeHHMM } from '../utils/formatters';
 import {
@@ -52,18 +64,6 @@ interface QuickPasteModalProps {
   onSuccess: (msg?: string) => void;
 }
 
-const MODAL_CATEGORIES = Array.from(
-  new Set([
-    ...DEFAULT_EXPENSE_CATEGORIES,
-    'Credit Card Payment',
-    'Credit Card Expense',
-    'Transport',
-    'Salary',
-    'Refund',
-    'Income'
-  ])
-);
-
 export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
   isOpen,
   onClose,
@@ -83,10 +83,24 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
   const [quickDestAmount, setQuickDestAmount] = useState('');
   const [isQuickDestManual, setIsQuickDestManual] = useState(false);
   const [clipboardHint, setClipboardHint] = useState<string | null>(null);
+  const [categorySettings, setCategorySettings] = useState<CategorySettings>(DEFAULT_CATEGORY_SETTINGS);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lastParsedTextRef = useRef<string>('');
 
   const supportedCurrencies = getSupportedEntryCurrencies();
+  const paymentAccounts = React.useMemo(
+    () => sortAccountsAlphabetically(filterPaymentAccounts(accounts)),
+    [accounts]
+  );
+
+  useEffect(() => {
+    loadCategorySettings().then(setCategorySettings).catch(() => {});
+    const onCatsUpdated = () => {
+      loadCategorySettings().then(setCategorySettings).catch(() => {});
+    };
+    window.addEventListener('sada-categories-updated', onCatsUpdated);
+    return () => window.removeEventListener('sada-categories-updated', onCatsUpdated);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -299,7 +313,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
         currency: parsed.currency,
         convertedAmountPKR: converted.amountPKR,
         fxRateUsed: converted.fxRate,
-        category: countsAsKhums ? 'Khums' : parsed.category,
+        category: countsAsKhums ? 'Khums' : normalizeCategoryName(parsed.category),
         subCategory: parsed.subCategory,
         merchantOrRecipient: parsed.merchantOrRecipient,
         sourceAccountId,
@@ -309,6 +323,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
         paymentChannel: parsed.paymentChannel,
         fuelDetails: parsed.fuelDetails,
         description: `Quick paste from SMS: ${parsed.merchantOrRecipient}`,
+        rawSms: parsed.rawText,
         itemizedList: parsed.itemizedList?.trim() || undefined,
         attachments: parsed.attachments && parsed.attachments.length > 0 ? parsed.attachments : undefined,
         receiptBlobId: parsed.attachments?.[0]?.id,
@@ -495,7 +510,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                         </select>
                       </div>
                       <select
-                        value={item.inferredAccountId || accounts[0]?.id || ''}
+                        value={item.inferredAccountId || paymentAccounts[0]?.id || ''}
                         onChange={e =>
                           setMultiItems(prev =>
                             prev.map((m, i) => (i === idx ? { ...m, inferredAccountId: e.target.value } : m))
@@ -503,8 +518,10 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                         }
                         className="px-1.5 py-1 bg-slate-950 border border-slate-800 rounded text-[11px] text-white"
                       >
-                        {accounts.map(a => (
-                          <option key={a.id} value={a.id}>{a.name}</option>
+                        {paymentAccounts.map(a => (
+                          <option key={a.id} value={a.id}>
+                            {formatAccountDisplayName(a)} ({a.currency})
+                          </option>
                         ))}
                       </select>
                       {(item.direction === 'CREDIT_CARD_PAYMENT' || item.direction === 'TRANSFER') && (
@@ -520,11 +537,11 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                           <option value="">
                             {item.direction === 'CREDIT_CARD_PAYMENT' ? 'To Credit Card...' : 'To Destination Account...'}
                           </option>
-                          {accounts
+                          {paymentAccounts
                             .filter(a => a.id !== item.inferredAccountId)
                             .map(a => (
                               <option key={a.id} value={a.id}>
-                                → {a.name} ({a.currency})
+                                → {formatAccountDisplayName(a)} ({a.currency})
                               </option>
                             ))}
                         </select>
@@ -576,12 +593,13 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                           ? 'Credit Card Payment'
                           : item.direction === 'TRANSFER'
                           ? 'Transfer'
-                          : item.category || 'Misc',
+                          : normalizeCategoryName(item.category),
                       subCategory: item.subCategory,
                       merchantOrRecipient: item.merchantOrRecipient || 'Quick Entry',
                       sourceAccountId: item.direction === 'INCOME' ? undefined : accId,
                       destinationAccountId: destId,
                       description: `Smart Text Entry: ${item.rawText}`,
+                      rawSms: item.rawText,
                       status: 'CONFIRMED',
                       sourceChannel: 'SMS'
                     };
@@ -746,54 +764,92 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                         ? 'Deposited Into Account'
                         : 'Account / Card'}
                     </label>
-                    <select
+                    <ModernPicker
+                      title={
+                        parsed.direction === 'TRANSFER'
+                          ? 'From Source Account'
+                          : parsed.direction === 'CREDIT_CARD_PAYMENT'
+                          ? 'Credit Card Paid (To)'
+                          : parsed.direction === 'INCOME'
+                          ? 'Deposited Into Account'
+                          : 'Select Account / Card'
+                      }
+                      ariaLabel="Account or Card Picker"
                       value={parsed.inferredAccountId || ''}
-                      onChange={e => {
-                        setParsed({ ...parsed, inferredAccountId: e.target.value });
+                      options={(parsed.direction === 'CREDIT_CARD_SWIPE' || parsed.direction === 'CREDIT_CARD_PAYMENT'
+                        ? [
+                            ...paymentAccounts.filter(a => a.type === 'CREDIT_CARD'),
+                            ...paymentAccounts.filter(a => a.type !== 'CREDIT_CARD')
+                          ]
+                        : paymentAccounts
+                      ).map(a => ({
+                        value: a.id,
+                        label: `${formatAccountDisplayName(a)}${a.cardLast4 ? ` (*${a.cardLast4})` : ''} (${a.currency})`
+                      }))}
+                      onChange={val => {
+                        setParsed({ ...parsed, inferredAccountId: val });
                         if (parsed.cardLast4) setRememberCardLast4(true);
                       }}
-                      className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
-                    >
-                      {accounts.map(a => (
-                        <option key={a.id} value={a.id}>
-                          {a.name}
-                          {a.cardLast4 ? ` (*${a.cardLast4})` : ''} ({a.currency})
-                        </option>
-                      ))}
-                    </select>
+                      className="!px-2 !py-1.5 !bg-slate-900 !border-slate-700 !rounded-lg"
+                    />
                   </div>
                   {(parsed.direction === 'TRANSFER' || parsed.direction === 'CREDIT_CARD_PAYMENT') ? (
                     <div>
                       <label className="text-[10px] text-slate-400 block mb-1">
                         {parsed.direction === 'TRANSFER' ? 'To Destination Account' : 'Paid From Bank (Optional)'}
                       </label>
-                      <select
+                      <ModernPicker
+                        title={parsed.direction === 'TRANSFER' ? 'To Destination Account' : 'Paid From Bank'}
+                        ariaLabel="Counterparty Account Picker"
                         value={quickCounterpartyAccountId}
-                        onChange={e => setQuickCounterpartyAccountId(e.target.value)}
-                        className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
-                      >
-                        <option value="">Select Account...</option>
-                        {accounts.map(a => (
-                          <option key={a.id} value={a.id}>
-                            {a.name} ({a.currency})
-                          </option>
-                        ))}
-                      </select>
+                        placeholder="Select Account..."
+                        options={[
+                          { value: '', label: 'Select Account...' },
+                          ...paymentAccounts.map(a => ({
+                            value: a.id,
+                            label: `${formatAccountDisplayName(a)} (${a.currency})`
+                          }))
+                        ]}
+                        onChange={val => setQuickCounterpartyAccountId(val)}
+                        className="!px-2 !py-1.5 !bg-slate-900 !border-slate-700 !rounded-lg"
+                      />
                     </div>
                   ) : (
                     <div>
                       <label className="text-[10px] text-slate-400 block mb-1">Category</label>
-                      <select
-                        value={MODAL_CATEGORIES.includes(parsed.category) ? parsed.category : 'Others'}
-                        onChange={e => setParsed({ ...parsed, category: e.target.value })}
-                        className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
-                      >
-                        {MODAL_CATEGORIES.map(cat => (
-                          <option key={cat} value={cat}>
-                            {cat}
-                          </option>
-                        ))}
-                      </select>
+                      <ModernPicker
+                        title="Select Category"
+                        ariaLabel="Category Picker"
+                        value={normalizeCategoryName(parsed.category)}
+                        options={Array.from(
+                          new Set([
+                            ...(parsed.direction === 'INCOME'
+                              ? categorySettings.incomeCategories
+                              : categorySettings.expenseCategories),
+                            ...(parsed.category ? [normalizeCategoryName(parsed.category)] : [])
+                          ])
+                        ).map(cat => ({ value: cat, label: cat }))}
+                        onChange={val => setParsed({ ...parsed, category: val })}
+                        allowAddNew
+                        addNewLabel="Add new category"
+                        onAddNew={async val => {
+                          const trimmed = normalizeCategoryName(val);
+                          if (!trimmed) return;
+                          const isInc = parsed.direction === 'INCOME';
+                          const next: CategorySettings = {
+                            ...categorySettings,
+                            expenseCategories: isInc
+                              ? categorySettings.expenseCategories
+                              : Array.from(new Set([...categorySettings.expenseCategories, trimmed])),
+                            incomeCategories: isInc
+                              ? Array.from(new Set([...categorySettings.incomeCategories, trimmed]))
+                              : categorySettings.incomeCategories
+                          };
+                          setCategorySettings(next);
+                          await saveCategorySettings(next);
+                        }}
+                        className="!px-2 !py-1.5 !bg-slate-900 !border-slate-700 !rounded-lg"
+                      />
                     </div>
                   )}
                 </div>

@@ -66,16 +66,76 @@ export const ACCOUNT_CATEGORY_OPTIONS: { type: AccountType; label: string; hint:
   { type: 'OTHER', label: 'Other Accounts', hint: 'Custom & miscellaneous accounts' }
 ];
 
+export const CATEGORY_ALIAS_MAP: Record<string, string> = {
+  donation: 'Donation & Welfare',
+  'donations': 'Donation & Welfare',
+  charity: 'Donation & Welfare',
+  'charity & donation': 'Donation & Welfare',
+  'donation & welfare': 'Donation & Welfare',
+  'eat out': 'Food & Dining',
+  'eat-out': 'Food & Dining',
+  dining: 'Food & Dining',
+  'food and dining': 'Food & Dining',
+  'food & dining': 'Food & Dining',
+  groceries: 'Grocery',
+  grocery: 'Grocery',
+  utilities: 'Bills & Utilities',
+  'bill payment': 'Bills & Utilities',
+  'bills & utilities': 'Bills & Utilities',
+  petrol: 'Transport & Fuel',
+  transport: 'Transport & Fuel',
+  'transport & fuel': 'Transport & Fuel',
+  household: 'Household & Family',
+  family: 'Household & Family',
+  'household & family': 'Household & Family',
+  'health / medicine': 'Health & Medical',
+  health: 'Health & Medical',
+  medical: 'Health & Medical',
+  'health & medical': 'Health & Medical',
+  'rent & housing': 'Rent & Housing',
+  others: 'Misc / Others',
+  misc: 'Misc / Others',
+  other: 'Misc / Others',
+  'misc / others': 'Misc / Others',
+  salary: 'Salary / Paycheck',
+  'salary / paycheck': 'Salary / Paycheck',
+  refund: 'Refund & Reversal',
+  'refund & reversal': 'Refund & Reversal',
+  income: 'Misc Income',
+  'misc income': 'Misc Income'
+};
+
+export function normalizeCategoryName(category: string | undefined | null): string {
+  const trimmed = (category || '').trim();
+  if (!trimmed) return 'Misc / Others';
+  const mapped = CATEGORY_ALIAS_MAP[trimmed.toLowerCase()];
+  return mapped || trimmed;
+}
+
+export function deduplicateCategories(list: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of list) {
+    const normalized = normalizeCategoryName(item);
+    const key = normalized.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(normalized);
+    }
+  }
+  return result;
+}
+
 export async function loadCategorySettings(): Promise<CategorySettings> {
   const row = await db.app_settings.get(CUSTOM_CATEGORIES_KEY);
   if (!row || !row.value) return DEFAULT_CATEGORY_SETTINGS;
   const val = row.value as Partial<CategorySettings>;
   return {
     expenseCategories: Array.isArray(val.expenseCategories) && val.expenseCategories.length > 0
-      ? val.expenseCategories
+      ? deduplicateCategories(val.expenseCategories)
       : [...DEFAULT_EXPENSE_CATEGORIES],
     incomeCategories: Array.isArray(val.incomeCategories) && val.incomeCategories.length > 0
-      ? val.incomeCategories
+      ? deduplicateCategories(val.incomeCategories)
       : [...DEFAULT_INCOME_CATEGORIES],
     subCategoriesMap: {
       ...DEFAULT_SUBCATEGORIES_MAP,

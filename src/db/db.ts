@@ -32,6 +32,11 @@ import {
 import { convertBetweenCurrencies, convertToPKR } from '../services/fxService';
 import { syncKhumsRolloverIfNeeded } from '../services/khumsEngine';
 import { getLocalISODate } from '../utils/formatters';
+import {
+  CUSTOM_CATEGORIES_KEY,
+  deduplicateCategories,
+  normalizeCategoryName
+} from '../services/categoryService';
 
 export const SHEET_BASELINE_MIGRATION_KEY = 'sheet_baseline_2026_11_30_v1';
 export const HARIS_LOAN_PATCH_KEY = 'sheet_patch_haris_loan_2026_12_01_v1';
@@ -52,6 +57,7 @@ export const DEC_2026_LEDGER_CLEANUP_KEY = 'dec_2026_ledger_cleanup_v1';
 export const DEC_2026_NAYAB_HANDI_SLIP_KEY = 'dec_2026_nayab_handi_slip_v1';
 export const DEDUPE_KHUMS_200K_DEC_2026_KEY = 'dedupe_khums_200k_dec_2026_v1';
 export const FIX_SHEET_UTC_DATE_SHIFT_2026_12_V1 = 'fix_sheet_utc_date_shift_2026_12_v1';
+export const CATEGORY_AND_CARD_CONSOLIDATION_V1_KEY = 'category_and_card_consolidation_2026_12_v1';
 export const PUBLIC_ONBOARDING_COMPLETED_KEY = 'v2_onboarding_completed';
 
 export interface AppSetting {
@@ -1164,6 +1170,128 @@ export async function initializeDatabase(): Promise<{ needsOnboarding: boolean }
       await recalculateAllAccountBalances();
     }
     await db.app_settings.put({ key: FIX_SHEET_UTC_DATE_SHIFT_2026_12_V1, value: nowIso });
+  }
+
+  // Consolidate duplicate Emirates Islamic cards & normalize duplicate categories (Donation, Food & Dining / Eat Out, etc.)
+  const consolidationDone = await db.app_settings.get(CATEGORY_AND_CARD_CONSOLIDATION_V1_KEY);
+  if (!consolidationDone) {
+    const nowIso = new Date().toISOString();
+
+    // 1. Merge e-islamic-amazon-aed into e-islamic-aed
+    const eiPrimary = await db.accounts.get('e-islamic-aed');
+    const eiAmazon = await db.accounts.get('e-islamic-amazon-aed');
+    if (eiAmazon) {
+      const allTxs = await db.transactions.toArray();
+      for (const tx of allTxs) {
+        const txPatch: Partial<Transaction> = {};
+        if (tx.sourceAccountId === 'e-islamic-amazon-aed') txPatch.sourceAccountId = 'e-islamic-aed';
+        if (tx.destinationAccountId === 'e-islamic-amazon-aed') txPatch.destinationAccountId = 'e-islamic-aed';
+        if (Object.keys(txPatch).length > 0) {
+          await db.transactions.update(tx.id, txPatch);
+        }
+      }
+      const allCards = await db.card_mappings.toArray();
+      for (const cm of allCards) {
+        if (cm.accountId === 'e-islamic-amazon-aed') {
+          await db.card_mappings.update(cm.id, { accountId: 'e-islamic-aed', updatedAt: nowIso });
+        }
+      }
+      if (eiPrimary) {
+        await db.accounts.update('e-islamic-aed', {
+          name: 'Emirates Islamic Cashback',
+          initialBalance: Math.round(((eiPrimary.initialBalance || 0) + (eiAmazon.initialBalance || 0)) * 100) / 100,
+          notes: 'Combined Emirates Islamic (*2748, *1196)',
+          updatedAt: nowIso
+        });
+        await db.accounts.delete('e-islamic-amazon-aed');
+      } else {
+        await db.accounts.update('e-islamic-amazon-aed', {
+          name: 'Emirates Islamic Cashback',
+          updatedAt: nowIso
+        });
+      }
+    }
+
+    // 1b. Merge any duplicate Emirates NBD Share CREDIT_CARD accounts into endb-share-card-aed
+    const sharePrimary = await db.accounts.get('endb-share-card-aed');
+    if (sharePrimary) {
+      const allAccsNow = await db.accounts.toArray();
+      const dupShares = allAccsNow.filter(
+        a =>
+          a.id !== 'endb-share-card-aed' &&
+          a.type === 'CREDIT_CARD' &&
+          /emirates\s*nbd\s*share|enbd\s*share/i.test(a.name || '')
+      );
+      if (dupShares.length > 0) {
+        const allTxs = await db.transactions.toArray();
+        const allCards = await db.card_mappings.toArray();
+        let extraInitial = 0;
+        for (const dup of dupShares) {
+          for (const tx of allTxs) {
+            const txPatch: Partial<Transaction> = {};
+            if (tx.sourceAccountId === dup.id) txPatch.sourceAccountId = 'endb-share-card-aed';
+            if (tx.destinationAccountId === dup.id) txPatch.destinationAccountId = 'endb-share-card-aed';
+            if (Object.keys(txPatch).length > 0) {
+              await db.transactions.update(tx.id, txPatch);
+            }
+          }
+          for (const cm of allCards) {
+            if (cm.accountId === dup.id) {
+              await db.card_mappings.update(cm.id, { accountId: 'endb-share-card-aed', updatedAt: nowIso });
+            }
+          }
+          extraInitial += Number(dup.initialBalance || 0);
+          await db.accounts.delete(dup.id);
+        }
+        await db.accounts.update('endb-share-card-aed', {
+          initialBalance: Math.round(((sharePrimary.initialBalance || 0) + extraInitial) * 100) / 100,
+          updatedAt: nowIso
+        });
+      }
+    }
+
+    // 2. Normalize duplicate categories across transactions, roster_items, merchant_rules, and app_settings
+    const txsForCat = await db.transactions.toArray();
+    for (const tx of txsForCat) {
+      if (tx.type === 'TRANSFER' || tx.type === 'CREDIT_CARD_PAYMENT') continue;
+      const norm = normalizeCategoryName(tx.category);
+      if (norm !== tx.category) {
+        await db.transactions.update(tx.id, { category: norm });
+      }
+    }
+    const rosterForCat = await db.roster_items.toArray();
+    for (const item of rosterForCat) {
+      const norm = normalizeCategoryName(item.category);
+      if (norm !== item.category) {
+        await db.roster_items.update(item.id, { category: norm });
+      }
+    }
+    const rulesForCat = await db.merchant_rules.toArray();
+    for (const rule of rulesForCat) {
+      const norm = normalizeCategoryName(rule.category);
+      if (norm !== rule.category) {
+        await db.merchant_rules.update(rule.id, { category: norm });
+      }
+    }
+    const catSettingsRow = await db.app_settings.get(CUSTOM_CATEGORIES_KEY);
+    if (catSettingsRow?.value) {
+      const val = catSettingsRow.value;
+      await db.app_settings.put({
+        key: CUSTOM_CATEGORIES_KEY,
+        value: {
+          ...val,
+          expenseCategories: Array.isArray(val.expenseCategories)
+            ? deduplicateCategories(val.expenseCategories)
+            : undefined,
+          incomeCategories: Array.isArray(val.incomeCategories)
+            ? deduplicateCategories(val.incomeCategories)
+            : undefined
+        }
+      });
+    }
+
+    await recalculateAllAccountBalances();
+    await db.app_settings.put({ key: CATEGORY_AND_CARD_CONSOLIDATION_V1_KEY, value: nowIso });
   }
 
   // Initialize blocked OTP counter & settings

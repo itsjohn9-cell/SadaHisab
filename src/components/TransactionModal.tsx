@@ -110,10 +110,19 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [quickAccName, setQuickAccName] = useState<string>('');
   const [quickAccType, setQuickAccType] = useState<AccountType>('DIGITAL_WALLET');
   const [quickAccCurrency, setQuickAccCurrency] = useState<Currency>('AED');
-  const allModalAccounts = React.useMemo(
-    () => sortAccountsAlphabetically([...accounts, ...localAddedAccounts.filter(la => !accounts.some(a => a.id === la.id))]),
-    [accounts, localAddedAccounts]
-  );
+  const allModalAccounts = React.useMemo(() => {
+    const merged = [...accounts, ...localAddedAccounts.filter(la => !accounts.some(a => a.id === la.id))];
+    const filtered =
+      type === 'TRANSFER'
+        ? merged
+        : merged.filter(
+            a =>
+              a.type !== 'POINTS' ||
+              a.id === sourceAccountId ||
+              a.id === destinationAccountId
+          );
+    return sortAccountsAlphabetically(filtered);
+  }, [accounts, localAddedAccounts, type, sourceAccountId, destinationAccountId]);
   const [splitRows, setSplitRows] = useState<
     { id: string; category: string; subCategory: string; amount: number; note: string }[]
   >([
@@ -506,6 +515,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       beneficiaryPhone: beneficiaryPhone.trim() || undefined,
       paymentChannel: paymentChannel.trim() || undefined,
       description: `${description.trim()}${noteSuffix}`.trim() || undefined,
+      rawSms: editingTransaction?.rawSms,
       itemizedList: itemizedList.trim() || undefined,
       receiptAmount:
         receiptAmountStr.trim() && !Number.isNaN(parseFloat(receiptAmountStr))
@@ -1526,6 +1536,17 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               />
             </div>
           </div>
+
+          {editingTransaction?.rawSms && (
+            <div className="bg-slate-950/80 border border-cyan-800/40 rounded-xl p-2.5 space-y-1">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-cyan-300">
+                Original SMS / Notification
+              </div>
+              <pre className="text-[11px] text-slate-300 font-mono whitespace-pre-wrap break-words max-h-28 overflow-y-auto">
+                {editingTransaction.rawSms}
+              </pre>
+            </div>
+          )}
 
           {/* Grocery List / Itemized Notes & Invoice / Receipt Attachments */}
           <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2.5">

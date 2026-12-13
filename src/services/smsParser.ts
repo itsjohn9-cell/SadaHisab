@@ -245,7 +245,7 @@ export async function parseSMSMessage(
   let direction: TransactionType = 'EXPENSE';
   let inferredAccountId = 'al-habib-pkr';
   let merchant = 'Unknown Merchant';
-  let category = 'Misc';
+  let category = 'Misc / Others';
   let subCategory: string | undefined;
   let ruleApplied = 'Generic Heuristic';
   let confidence: 'HIGH' | 'MEDIUM' | 'LOW' = 'LOW';
@@ -405,9 +405,10 @@ export async function parseSMSMessage(
     confidence = 'HIGH';
     ruleApplied = 'UAE_EISLAMIC_PARSER';
     currency = 'AED';
-    if (lower.includes('amazon')) inferredAccountId = 'e-islamic-amazon-aed';
+    const hasAmazonAccount = !availableAccounts || availableAccounts.some(a => a.id === 'e-islamic-amazon-aed');
+    if (lower.includes('amazon')) inferredAccountId = hasAmazonAccount ? 'e-islamic-amazon-aed' : 'e-islamic-aed';
     else if (lower.includes('switch')) inferredAccountId = 'e-islamic-aed';
-    else if (lower.includes('cashback')) inferredAccountId = 'e-islamic-cashback-aed';
+    else if (lower.includes('cashback') && !lower.includes('card')) inferredAccountId = 'e-islamic-cashback-aed';
     else inferredAccountId = 'e-islamic-aed';
     if (lower.includes('card') || lower.includes('switch')) direction = 'CREDIT_CARD_SWIPE';
     const found = extractAfterPreposition(/(?:at|to)\s+([A-Za-z0-9\s.&\-+]+?)(?:\s+on|\.|\,|$)/i);

@@ -30,6 +30,7 @@ import {
 import { db, recalculateAllAccountBalances } from '../db/db';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { convertToPKR, getSupportedEntryCurrencies } from '../services/fxService';
+import { filterPaymentAccounts, formatAccountDisplayName, sortAccountsAlphabetically } from '../services/accountDisplay';
 import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
 import { formatCurrency, getLocalISODate } from '../utils/formatters';
 import { 
@@ -573,8 +574,8 @@ export const BillScannerModal: React.FC<BillScannerModalProps> = ({
                   onChange={(e) => setTargetAccount(e.target.value)}
                   className="w-full mt-0.5 px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-white focus:border-emerald-500 focus:outline-none"
                 >
-                  {accounts.map(a => (
-                    <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>
+                  {sortAccountsAlphabetically(filterPaymentAccounts(accounts)).map(a => (
+                    <option key={a.id} value={a.id}>{formatAccountDisplayName(a)} ({a.currency})</option>
                   ))}
                 </select>
               </div>
