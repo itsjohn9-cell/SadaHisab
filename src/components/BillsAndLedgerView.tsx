@@ -12,6 +12,7 @@ interface BillsAndLedgerViewProps {
   initialSubTab?: 'bills' | 'ledger' | 'sponsorships';
   initialLedgerFilter?: 'ALL' | 'NEEDS_REVIEW' | 'KHUMS';
   initialAccountFilter?: 'ALL' | string;
+  initialCardLast4Filter?: 'ALL' | string;
   onRefreshData: () => void;
   onOpenAddTransaction: () => void;
   onOpenNewBill: () => void;
@@ -26,6 +27,7 @@ export const BillsAndLedgerView: React.FC<BillsAndLedgerViewProps> = ({
   initialSubTab = 'ledger',
   initialLedgerFilter = 'ALL',
   initialAccountFilter = 'ALL',
+  initialCardLast4Filter = 'ALL',
   onRefreshData,
   onOpenAddTransaction,
   onOpenNewBill,
@@ -109,6 +111,7 @@ export const BillsAndLedgerView: React.FC<BillsAndLedgerViewProps> = ({
           accounts={accounts}
           initialFilterTab={initialLedgerFilter}
           initialAccountFilter={initialAccountFilter}
+          initialCardLast4Filter={initialCardLast4Filter}
           onOpenAddModal={onOpenAddTransaction}
           onRefreshData={onRefreshData}
           isPrivacyMasked={isPrivacyMasked}

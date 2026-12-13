@@ -80,6 +80,7 @@ export interface Transaction {
   destinationAmount?: number; // Converted amount credited to destinationAccountId when currencies differ
   beneficiaryPhone?: string; // e.g. 03120976573
   paymentChannel?: string; // Easypaisa, JazzCash, NayaPay, Raast, IBFT
+  cardLast4?: string; // Last 4 digits of primary/secondary card used (e.g. "0468")
   description?: string;
   rawSms?: string; // Original SMS or notification text when captured via SMS/Notification
   status: TransactionStatus;

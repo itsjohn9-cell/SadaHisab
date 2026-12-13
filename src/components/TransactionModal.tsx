@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   Account,
   AccountType,
+  CardMapping,
   Currency,
   TransactionType,
   Transaction,
@@ -106,6 +107,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [beneficiarySuggestions, setBeneficiarySuggestions] = useState<string[]>([]);
   const [isSplitMode, setIsSplitMode] = useState<boolean>(false);
   const [localAddedAccounts, setLocalAddedAccounts] = useState<Account[]>([]);
+  const [cardMappings, setCardMappings] = useState<CardMapping[]>([]);
+  const [cardLast4, setCardLast4] = useState<string>('');
   const [quickAddTarget, setQuickAddTarget] = useState<'SOURCE' | 'DEST' | null>(null);
   const [quickAccName, setQuickAccName] = useState<string>('');
   const [quickAccType, setQuickAccType] = useState<AccountType>('DIGITAL_WALLET');
@@ -134,6 +137,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     loadCategorySettings().then(setCategorySettings);
+    db.card_mappings.toArray().then(setCardMappings).catch(() => {});
     Promise.all([db.transactions.toArray(), loadMasterLists()]).then(([allTx, master]) => {
       const subSet = new Set<string>();
       const chSet = new Set<string>(master.paymentChannels);
@@ -505,6 +509,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       fxLocked: isDestAmountManuallyEdited || isManualPKRLocked || undefined,
       beneficiaryPhone: beneficiaryPhone.trim() || undefined,
       paymentChannel: paymentChannel.trim() || undefined,
+      cardLast4: cardLast4.trim() || editingTransaction?.cardLast4 || undefined,
       description: `${description.trim()}${noteSuffix}`.trim() || undefined,
       rawSms: editingTransaction?.rawSms,
       itemizedList: itemizedList.trim() || undefined,
@@ -899,6 +904,29 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   }}
                   className="mt-1"
                 />
+                {(() => {
+                  const linkedCards = cardMappings.filter(c => c.accountId === sourceAccountId);
+                  if (linkedCards.length <= 1) return null;
+                  return (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                      <span className="text-[10px] text-slate-400 font-semibold mr-0.5">Card:</span>
+                      {linkedCards.map(c => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => setCardLast4(prev => (prev === c.last4 ? '' : c.last4))}
+                          className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold border transition ${
+                            cardLast4 === c.last4
+                              ? 'bg-emerald-600/20 border-emerald-500 text-emerald-300'
+                              : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {c.holderLabel || 'Card'} (*{c.last4})
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
               </div>
             )}
 

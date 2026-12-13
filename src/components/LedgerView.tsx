@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import {
   Transaction,
   Account,
+  CardMapping,
   Currency,
   FXRate,
   TransactionType,
@@ -55,6 +56,7 @@ interface LedgerViewProps {
   fxRates?: FXRate[];
   initialFilterTab?: 'ALL' | 'NEEDS_REVIEW' | 'KHUMS';
   initialAccountFilter?: 'ALL' | string;
+  initialCardLast4Filter?: 'ALL' | string;
   onOpenAddModal: () => void;
   onRefreshData: () => void;
   isPrivacyMasked?: boolean;
@@ -66,6 +68,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   fxRates = DEFAULT_FX_RATES,
   initialFilterTab = 'ALL',
   initialAccountFilter = 'ALL',
+  initialCardLast4Filter = 'ALL',
   onOpenAddModal,
   onRefreshData,
   isPrivacyMasked = false
@@ -80,6 +83,8 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   );
   const [currencyFilter, setCurrencyFilter] = useState<'ALL' | Currency>('ALL');
   const [accountFilter, setAccountFilter] = useState<'ALL' | string>(initialAccountFilter);
+  const [cardLast4Filter, setCardLast4Filter] = useState<'ALL' | string>(initialCardLast4Filter);
+  const [cardMappings, setCardMappings] = useState<CardMapping[]>([]);
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
   const [onlyWithReceipt, setOnlyWithReceipt] = useState<boolean>(false);
@@ -106,6 +111,22 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   useEffect(() => {
     setAccountFilter(initialAccountFilter || 'ALL');
   }, [initialAccountFilter]);
+
+  useEffect(() => {
+    setCardLast4Filter(initialCardLast4Filter || 'ALL');
+  }, [initialCardLast4Filter]);
+
+  useEffect(() => {
+    db.card_mappings.toArray().then(setCardMappings).catch(() => {});
+  }, [transactions.length]);
+
+  const cardHolderByLast4 = useMemo(() => {
+    const map = new Map<string, string>();
+    cardMappings.forEach(c => {
+      if (c.last4) map.set(c.last4, c.holderLabel || 'Card');
+    });
+    return map;
+  }, [cardMappings]);
 
   useEffect(() => {
     let cancelled = false;
@@ -174,6 +195,11 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             return false;
           }
         }
+        if (cardLast4Filter !== 'ALL') {
+          if (t.cardLast4 !== cardLast4Filter) {
+            return false;
+          }
+        }
         if (dateFrom && t.date < dateFrom) return false;
         if (dateTo && t.date > dateTo) return false;
         if (onlyWithReceipt && !t.receiptBlobId && (!t.attachments || t.attachments.length === 0)) {
@@ -237,6 +263,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     categoryFilter,
     currencyFilter,
     accountFilter,
+    cardLast4Filter,
     dateFrom,
     dateTo,
     onlyWithReceipt,
@@ -248,6 +275,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     let income = 0;
     let expense = 0;
     const catTotals = new Map<string, number>();
+    const cardTotals = new Map<string, number>();
     for (const t of filteredTransactions) {
       const pkr = getEffectiveTransactionPKR(t, fxRates);
       if (t.type === 'INCOME') {
@@ -256,13 +284,23 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
         expense += pkr;
         const cat = normalizeCategoryName(t.category);
         catTotals.set(cat, (catTotals.get(cat) || 0) + pkr);
+        if (t.cardLast4) {
+          cardTotals.set(t.cardLast4, (cardTotals.get(t.cardLast4) || 0) + pkr);
+        }
       }
     }
     const categories = Array.from(catTotals.entries())
       .map(([category, totalPKR]) => ({ category, totalPKR }))
       .sort((a, b) => b.totalPKR - a.totalPKR);
-    return { income, expense, net: income - expense, categories };
-  }, [filteredTransactions, fxRates]);
+    const cards = Array.from(cardTotals.entries())
+      .map(([last4, totalPKR]) => ({
+        last4,
+        holder: cardHolderByLast4.get(last4) || 'Card',
+        totalPKR
+      }))
+      .sort((a, b) => b.totalPKR - a.totalPKR);
+    return { income, expense, net: income - expense, categories, cards };
+  }, [filteredTransactions, fxRates, cardHolderByLast4]);
 
   const hasActiveFilters =
     searchTerm.trim() !== '' ||
@@ -271,6 +309,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     categoryFilter !== 'ALL' ||
     currencyFilter !== 'ALL' ||
     accountFilter !== 'ALL' ||
+    cardLast4Filter !== 'ALL' ||
     dateFrom !== '' ||
     dateTo !== '';
 
@@ -281,6 +320,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     setCategoryFilter('ALL');
     setCurrencyFilter('ALL');
     setAccountFilter('ALL');
+    setCardLast4Filter('ALL');
     setDateFrom('');
     setDateTo('');
   };
@@ -778,6 +818,36 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             })}
           </div>
         )}
+
+        {summaryPKR.cards.length > 0 && (
+          <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mr-1">
+              Cards:
+            </span>
+            {summaryPKR.cards.map(c => {
+              const isSelected = cardLast4Filter === c.last4;
+              return (
+                <button
+                  key={c.last4}
+                  type="button"
+                  onClick={() =>
+                    setCardLast4Filter(prev => (prev === c.last4 ? 'ALL' : c.last4))
+                  }
+                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[11px] font-medium border transition ${
+                    isSelected
+                      ? 'bg-cyan-600/20 border-cyan-500 text-cyan-300'
+                      : 'bg-slate-950/70 border-slate-800 text-slate-300 hover:border-slate-600'
+                  }`}
+                >
+                  <span>{c.holder} (*{c.last4})</span>
+                  <span className="font-mono text-[10px] text-slate-400">
+                    {formatCurrencyMasked(c.totalPKR, 'PKR', isPrivacyMasked)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Transactions Feed: ADCB Mobile Card List (< md) + Full Table (md+) */}
@@ -825,6 +895,11 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium truncate max-w-[140px]">
                             {(sourceAcc || destAcc)?.name || 'Direct'}
                           </span>
+                          {tx.cardLast4 && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-800/50 font-mono">
+                              *{tx.cardLast4} • {cardHolderByLast4.get(tx.cardLast4) || 'Card'}
+                            </span>
+                          )}
                           {tx.status === 'NEEDS_REVIEW' && (
                             <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 font-bold">
                               Review

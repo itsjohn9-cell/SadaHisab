@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Account, Currency, DisplayCurrency, FXRate, AccountType, Transaction } from '../types';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Account, CardMapping, Currency, DisplayCurrency, FXRate, AccountType, Transaction } from '../types';
 import { formatAccountDisplayName, sortAccountsAlphabetically } from '../services/accountDisplay';
 import { convertCurrencySync, convertToPKR } from '../services/fxService';
 import { formatCurrencyMasked, getLocalISODate, getLocalTimeHHMM } from '../utils/formatters';
@@ -16,24 +16,31 @@ import {
   Check,
   X,
   Gift,
-  Link2
+  Link2,
+  ChevronDown,
+  ChevronUp,
+  Users
 } from 'lucide-react';
 
 interface AccountsAndCardsViewProps {
   mode: 'ACCOUNTS' | 'CARDS';
   accounts: Account[];
+  transactions?: Transaction[];
+  cardMappings?: CardMapping[];
   fxRates: FXRate[];
   primaryCurrency: DisplayCurrency;
   isPrivacyMasked: boolean;
   onRefreshData: () => void;
   onOpenPayCard?: (cardId: string) => void;
-  onOpenAccountStatement?: (account: Account) => void;
+  onOpenAccountStatement?: (account: Account, cardLast4?: string) => void;
   onOpenManagement?: (tab: 'ACCOUNTS') => void;
 }
 
 export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
   mode,
   accounts,
+  transactions = [],
+  cardMappings: cardMappingsProp,
   fxRates,
   primaryCurrency,
   isPrivacyMasked,
@@ -41,6 +48,13 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
   onOpenPayCard,
   onOpenAccountStatement
 }) => {
+  const [localCardMappings, setLocalCardMappings] = useState<CardMapping[]>([]);
+  const cardMappings = cardMappingsProp ?? localCardMappings;
+
+  useEffect(() => {
+    if (cardMappingsProp) return;
+    db.card_mappings.toArray().then(setLocalCardMappings).catch(() => {});
+  }, [cardMappingsProp, accounts.length, transactions.length]);
   const [search, setSearch] = useState('');
   const [showAdd, setShowAdd] = useState(false);
   const [newName, setNewName] = useState('');
@@ -69,6 +83,12 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
   const [redeemAmount, setRedeemAmount] = useState<string>('');
   const [redeemMode, setRedeemMode] = useState<'CARD_CREDIT' | 'CHECKOUT'>('CARD_CREDIT');
   const [redeemMerchant, setRedeemMerchant] = useState<string>('');
+
+  // Primary + Secondary Cards expandable state
+  const [expandedCardsId, setExpandedCardsId] = useState<string | null>(null);
+  const [addingSecondaryForId, setAddingSecondaryForId] = useState<string | null>(null);
+  const [secLast4, setSecLast4] = useState('');
+  const [secHolderLabel, setSecHolderLabel] = useState('');
 
   const pointsAccounts = useMemo(
     () => sortAccountsAlphabetically(accounts.filter(a => a.type === 'POINTS')),
@@ -223,6 +243,46 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
     pushTransactionToGoogleSheet(tx, 'ADD').catch(() => {});
     setRedeemingCardId(null);
     showAppToast(`Redeemed ${amt} ${pts.currency} from ${pts.name}!`, 'success');
+    onRefreshData();
+  };
+
+  const handleAddSecondaryCard = async (card: Account) => {
+    const cleanLast4 = secLast4.replace(/\D/g, '').slice(-4);
+    if (cleanLast4.length !== 4) {
+      showAppToast('Enter exact 4 digits for the secondary card.', 'warning');
+      return;
+    }
+    const label = secHolderLabel.trim() || 'Secondary';
+    const existing = cardMappings.find(c => c.last4 === cleanLast4);
+    const nowIso = new Date().toISOString();
+    if (existing) {
+      await db.card_mappings.update(existing.id, {
+        accountId: card.id,
+        holderLabel: label,
+        cardName: card.name,
+        updatedAt: nowIso
+      });
+    } else {
+      await db.card_mappings.add({
+        id: `card-${cleanLast4}`,
+        last4: cleanLast4,
+        cardName: card.name,
+        bankName: card.name.split(' ')[0] || 'Bank',
+        network: /master/i.test(card.name) ? 'MASTERCARD' : 'VISA',
+        cardKind: card.type === 'CREDIT_CARD' ? 'CREDIT' : 'DEBIT',
+        holderLabel: label,
+        currency: card.currency,
+        accountId: card.id,
+        updatedAt: nowIso
+      });
+    }
+    setSecLast4('');
+    setSecHolderLabel('');
+    setAddingSecondaryForId(null);
+    if (!cardMappingsProp) {
+      db.card_mappings.toArray().then(setLocalCardMappings).catch(() => {});
+    }
+    showAppToast(`Linked *${cleanLast4} (${label}) to ${card.name}.`, 'success');
     onRefreshData();
   };
 
@@ -385,6 +445,16 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
           const minThreshold = acc.minRedeemPoints || 0;
           const ptsBal = linkedPts?.currentBalance || 0;
           const meetsThreshold = linkedPts ? ptsBal >= minThreshold && ptsBal > 0 : false;
+          const linkedSubCards = mode === 'CARDS'
+            ? cardMappings
+                .filter(cm => cm.accountId === acc.id)
+                .sort((a, b) => {
+                  const aPri = (a.holderLabel || '').toLowerCase().includes('primary') ? 0 : 1;
+                  const bPri = (b.holderLabel || '').toLowerCase().includes('primary') ? 0 : 1;
+                  return aPri - bPri || (a.holderLabel || '').localeCompare(b.holderLabel || '');
+                })
+            : [];
+          const isCardsExpanded = expandedCardsId === acc.id;
           return (
             <div
               key={acc.id}
@@ -469,6 +539,113 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
                   {isCC && acc.availableLimit !== undefined && (
                     <div className="text-[11px] text-cyan-600 dark:text-cyan-400 font-mono mt-0.5">
                       Avail Limit: {formatCurrencyMasked(acc.availableLimit, acc.availableLimitCurrency || acc.currency, isPrivacyMasked)}
+                    </div>
+                  )}
+                  {mode === 'CARDS' && isCC && (
+                    <div className="mt-2" onClick={e => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        onClick={() => setExpandedCardsId(isCardsExpanded ? null : acc.id)}
+                        className="w-full px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 hover:border-cyan-500/50 flex items-center justify-between text-[11px] text-slate-700 dark:text-slate-300 font-medium transition"
+                      >
+                        <span className="flex items-center gap-1.5 truncate">
+                          <Users className="h-3 w-3 text-cyan-500 shrink-0" />
+                          <span className="truncate">
+                            {linkedSubCards.length > 1
+                              ? `${linkedSubCards.length} Linked Cards (1 Primary + ${linkedSubCards.length - 1} Secondary)`
+                              : linkedSubCards.length === 1
+                              ? `Card *${linkedSubCards[0].last4} (${linkedSubCards[0].holderLabel || 'Primary'})`
+                              : 'Link Primary / Secondary Cards'}
+                          </span>
+                        </span>
+                        {isCardsExpanded ? <ChevronUp className="h-3.5 w-3.5 shrink-0" /> : <ChevronDown className="h-3.5 w-3.5 shrink-0" />}
+                      </button>
+
+                      {isCardsExpanded && (
+                        <div className="mt-1.5 bg-slate-950 border border-slate-800 rounded-xl p-2.5 space-y-1.5 text-[11px]">
+                          {linkedSubCards.map(sub => {
+                            const subSpend = transactions
+                              .filter(t => t.sourceAccountId === acc.id && t.cardLast4 === sub.last4 && (t.type === 'EXPENSE' || t.type === 'CREDIT_CARD_SWIPE'))
+                              .reduce((sum, t) => sum + Number(t.amount || 0), 0);
+                            return (
+                              <div
+                                key={sub.id}
+                                className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-slate-900/90 border border-slate-800/80"
+                              >
+                                <div className="min-w-0">
+                                  <div className="font-semibold text-slate-200 truncate">
+                                    {sub.holderLabel || 'Primary'} <span className="font-mono text-cyan-400">*{sub.last4}</span>
+                                  </div>
+                                  {subSpend > 0 && (
+                                    <div className="text-[10px] text-slate-400 font-mono">
+                                      Tagged Spend: {formatCurrencyMasked(subSpend, acc.currency, isPrivacyMasked)}
+                                    </div>
+                                  )}
+                                </div>
+                                {onOpenAccountStatement && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenAccountStatement(acc, sub.last4)}
+                                    className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 text-[10px] font-semibold shrink-0"
+                                  >
+                                    Bills
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+
+                          {addingSecondaryForId === acc.id ? (
+                            <div className="pt-1.5 border-t border-slate-800 space-y-1.5">
+                              <div className="grid grid-cols-3 gap-1.5">
+                                <input
+                                  type="text"
+                                  maxLength={4}
+                                  placeholder="Last 4"
+                                  value={secLast4}
+                                  onChange={e => setSecLast4(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                                  className="px-2 py-1 bg-slate-900 border border-slate-700 rounded-lg text-white font-mono text-[11px]"
+                                />
+                                <input
+                                  type="text"
+                                  placeholder="Holder (e.g. Secondary - Wife)"
+                                  value={secHolderLabel}
+                                  onChange={e => setSecHolderLabel(e.target.value)}
+                                  className="col-span-2 px-2 py-1 bg-slate-900 border border-slate-700 rounded-lg text-white text-[11px]"
+                                />
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleAddSecondaryCard(acc)}
+                                  className="flex-1 py-1 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg text-[11px] font-bold"
+                                >
+                                  Save Card
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setAddingSecondaryForId(null)}
+                                  className="px-2 py-1 bg-slate-800 text-slate-300 rounded-lg text-[11px]"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAddingSecondaryForId(acc.id);
+                                setSecLast4('');
+                                setSecHolderLabel('');
+                              }}
+                              className="w-full py-1 rounded-lg border border-dashed border-slate-700 hover:border-cyan-500 text-cyan-400 text-[10px] font-semibold"
+                            >
+                              + Add Secondary / Supplementary Card
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
                   {isCC && showCardPoints && linkedPts && (
