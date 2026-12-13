@@ -22,7 +22,45 @@ export async function getActiveRosterItems(): Promise<RosterItem[]> {
     });
 }
 
+export async function syncActiveSponsorshipsToRoster(): Promise<void> {
+  const [sponsorships, existingRoster] = await Promise.all([
+    db.sponsorships.toArray(),
+    db.roster_items.toArray()
+  ]);
+  const existingIds = new Set(existingRoster.map(r => r.id));
+  const existingNames = new Set(existingRoster.map(r => (r.name || '').trim().toLowerCase()));
+
+  for (const sp of sponsorships) {
+    if (!sp.active) continue;
+    const spName = (sp.beneficiaryName || sp.name || '').trim();
+    if (!spName) continue;
+    const syncId = `spons-${sp.id}`;
+    if (existingIds.has(syncId) || existingNames.has(spName.toLowerCase())) continue;
+
+    await db.roster_items.put({
+      id: syncId,
+      name: spName,
+      category: 'Donation & Welfare',
+      subCategory: sp.subCategory || sp.category,
+      defaultAmount: Number(sp.monthlyAmount || 0),
+      currency: sp.currency || 'PKR',
+      sourceAccountId: sp.preferredAccountId || 'al-habib-pkr',
+      beneficiaryPhone: sp.recipientPhone || sp.contactPhone,
+      paymentChannel: sp.preferredChannel || sp.paymentChannel,
+      defaultDay: sp.dueDay || 1,
+      notes: sp.notes || `Recurring Sponsorship (${sp.category})`,
+      isActive: true,
+      isBillReminder: true,
+      reminderType: 'SADAQAH_ROSTER',
+      coordinatorGroupId: sp.coordinatorGroupId
+    });
+    existingIds.add(syncId);
+    existingNames.add(spName.toLowerCase());
+  }
+}
+
 export async function generateMonthlyRosterDraft(monthStr: string): Promise<RosterBatchDraftItem[]> {
+  await syncActiveSponsorshipsToRoster();
   const [allItems, allTxs] = await Promise.all([
     db.roster_items.toArray(),
     db.transactions.toArray()

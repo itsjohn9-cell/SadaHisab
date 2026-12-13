@@ -27,6 +27,7 @@ import {
   RosterItem
 } from '../types';
 import { findMatchingRosterItemsForTransaction } from '../services/rosterMatcher';
+import { syncActiveSponsorshipsToRoster } from '../services/rosterEngine';
 import {
   db,
   deleteReceiptBlob,
@@ -177,7 +178,10 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
   useEffect(() => {
     loadBlockedCount();
     db.coordinator_groups.toArray().then(groups => setCoordinatorGroups(groups));
-    db.roster_items.toArray().then(r => setRosterItems(r.filter(x => x.isActive))).catch(() => {});
+    syncActiveSponsorshipsToRoster()
+      .then(() => db.roster_items.toArray())
+      .then(r => setRosterItems(r.filter(x => x.isActive)))
+      .catch(() => {});
     getAllFXRates().then(setFxRates).catch(() => {});
     loadCategorySettings().then(setCategorySettings).catch(() => {});
     void handleSyncNativeQueue(false);

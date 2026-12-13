@@ -30,6 +30,7 @@ import {
 } from '../services/khumsEngine';
 import { validateTransactionSafeguard, pushAppNotification } from '../services/syncGuard';
 import { deleteTransactionWithHistory, recordTransactionRevision } from '../services/transactionLifecycle';
+import { syncActiveSponsorshipsToRoster } from '../services/rosterEngine';
 import {
   DEFAULT_CATEGORY_SETTINGS,
   CategorySettings,
@@ -141,7 +142,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    db.roster_items.toArray().then(all => {
+    syncActiveSponsorshipsToRoster().then(() => db.roster_items.toArray()).then(all => {
       const active = all.filter(r => r.isActive);
       setRosterItems(active);
       if (editingTransaction) {
