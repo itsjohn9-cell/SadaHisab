@@ -24,6 +24,7 @@ import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { FeatureRegistryState } from '../services/featureFlags';
 import { formatCurrency } from '../utils/formatters';
 import { filterPaymentAccounts, formatAccountDisplayName, sortAccountsAlphabetically } from '../services/accountDisplay';
+import { ModernPicker } from './ModernPicker';
 
 export type PlusMenuMode = 'MENU' | 'ACCOUNT_AMOUNT' | 'NEW_ACCOUNT' | 'NEW_BILL';
 
@@ -551,24 +552,27 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
                   <span>+ New Account / Others</span>
                 </button>
               </div>
-              <select
+              <ModernPicker
+                title="Select Account or Credit Card"
+                ariaLabel="Account or Card Picker"
                 value={selectedAccountId}
-                onChange={e => {
-                  const id = e.target.value;
+                options={sortAccountsAlphabetically(accounts).map(a => ({
+                  value: a.id,
+                  label: `${formatAccountDisplayName(a)}${a.cardLast4 ? ` (*${a.cardLast4})` : ''}${a.subAccountName ? ` • ${a.subAccountName}` : ''} (${a.currency})`,
+                  subtitle: `${a.type === 'CREDIT_CARD' ? 'Credit Card [CC]' : a.type === 'POINTS' ? 'Reward Points & Cashback [Points]' : a.type.replace(/_/g, ' ')} • Bal: ${formatCurrency(a.currentBalance || 0, a.currency)}`
+                }))}
+                onChange={id => {
                   setSelectedAccountId(id);
                   const found = accounts.find(a => a.id === id);
                   if (found) setEditCardLast4(found.cardLast4 || '');
                 }}
-                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white"
-              >
-                {sortAccountsAlphabetically(accounts).map(a => (
-                  <option key={a.id} value={a.id}>
-                    {formatAccountDisplayName(a)}
-                    {a.cardLast4 ? ` (*${a.cardLast4})` : ''}
-                    {a.subAccountName ? ` • ${a.subAccountName}` : ''} ({a.currency})
-                  </option>
-                ))}
-              </select>
+                actionLabel="Add New Credit Card / Account"
+                onActionClick={() => {
+                  setPreviousMode('ACCOUNT_AMOUNT');
+                  setMode('NEW_ACCOUNT');
+                }}
+                className="mt-1 !py-2 !text-sm"
+              />
               {(selectedAccount?.type === 'CREDIT_CARD' || selectedAccount?.type === 'BANK') && (
                 <div className="mt-2 flex items-center gap-2">
                   <input
@@ -1203,17 +1207,23 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
 
             <div>
               <label className="text-xs text-slate-400">Default Paid From Account</label>
-              <select
+              <ModernPicker
+                title="Default Paid From Account"
+                ariaLabel="Default Bill Account Picker"
                 value={billAccountId}
-                onChange={e => setBillAccountId(e.target.value)}
-                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
-              >
-                {sortAccountsAlphabetically(filterPaymentAccounts(accounts)).map(a => (
-                  <option key={a.id} value={a.id}>
-                    {formatAccountDisplayName(a)} ({a.currency})
-                  </option>
-                ))}
-              </select>
+                options={sortAccountsAlphabetically(filterPaymentAccounts(accounts)).map(a => ({
+                  value: a.id,
+                  label: `${formatAccountDisplayName(a)} (${a.currency})`,
+                  subtitle: a.type === 'CREDIT_CARD' ? 'Credit Card [CC]' : a.type.replace(/_/g, ' ')
+                }))}
+                onChange={val => setBillAccountId(val)}
+                actionLabel="Add New Credit Card / Account"
+                onActionClick={() => {
+                  setPreviousMode('NEW_BILL');
+                  setMode('NEW_ACCOUNT');
+                }}
+                className="mt-1"
+              />
             </div>
 
             <div>

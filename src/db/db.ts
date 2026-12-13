@@ -59,6 +59,7 @@ export const DEDUPE_KHUMS_200K_DEC_2026_KEY = 'dedupe_khums_200k_dec_2026_v1';
 export const FIX_SHEET_UTC_DATE_SHIFT_2026_12_V1 = 'fix_sheet_utc_date_shift_2026_12_v1';
 export const CATEGORY_AND_CARD_CONSOLIDATION_V1_KEY = 'category_and_card_consolidation_2026_12_v1';
 export const LINK_CARD_POINTS_V1_KEY = 'link_card_points_2026_12_v1';
+export const RESTORE_EI_AMAZON_CARD_V1_KEY = 'restore_ei_amazon_card_2026_12_v1';
 export const PUBLIC_ONBOARDING_COMPLETED_KEY = 'v2_onboarding_completed';
 
 export interface AppSetting {
@@ -1313,6 +1314,54 @@ export async function initializeDatabase(): Promise<{ needsOnboarding: boolean }
       }
     }
     await db.app_settings.put({ key: LINK_CARD_POINTS_V1_KEY, value: nowIso });
+  }
+
+  // Restore Emirates Islamic Amazon Credit Card - World Mastercard (*1196) if merged earlier
+  const eiAmazonRestored = await db.app_settings.get(RESTORE_EI_AMAZON_CARD_V1_KEY);
+  if (!eiAmazonRestored) {
+    const nowIso = new Date().toISOString();
+    const eiPrimary = await db.accounts.get('e-islamic-aed');
+    if (eiPrimary) {
+      await db.accounts.update('e-islamic-aed', {
+        name: 'Emirates Islamic Switch Cashback',
+        linkedPointsAccountId: 'e-islamic-cashback-aed',
+        notes: 'Emirates Islamic Switch Cashback (*2748)',
+        updatedAt: nowIso
+      });
+    }
+    const eiAmazon = await db.accounts.get('e-islamic-amazon-aed');
+    if (!eiAmazon) {
+      await db.accounts.add({
+        id: 'e-islamic-amazon-aed',
+        name: 'Emirates Islamic Amazon Credit Card - World Mastercard',
+        type: 'CREDIT_CARD',
+        currency: 'AED',
+        initialBalance: 0,
+        currentBalance: 0,
+        isCustodial: false,
+        isKhumsExempt: true,
+        country: 'AE',
+        linkedPointsAccountId: 'e-islamic-cashback-aed',
+        notes: 'Emirates Islamic Amazon World Mastercard (*1196)',
+        updatedAt: nowIso
+      });
+    } else {
+      await db.accounts.update('e-islamic-amazon-aed', {
+        name: 'Emirates Islamic Amazon Credit Card - World Mastercard',
+        linkedPointsAccountId: 'e-islamic-cashback-aed',
+        updatedAt: nowIso
+      });
+    }
+    const card1196 = await db.card_mappings.get('card-1196');
+    if (card1196) {
+      await db.card_mappings.update('card-1196', {
+        cardName: 'Emirates Islamic Amazon Credit Card - World Mastercard',
+        accountId: 'e-islamic-amazon-aed',
+        updatedAt: nowIso
+      });
+    }
+    await recalculateAllAccountBalances();
+    await db.app_settings.put({ key: RESTORE_EI_AMAZON_CARD_V1_KEY, value: nowIso });
   }
 
   // Initialize blocked OTP counter & settings

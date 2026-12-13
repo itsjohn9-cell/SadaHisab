@@ -232,7 +232,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   },
   {
     "id": "e-islamic-aed",
-    "name": "Emirates Islamic Cashback",
+    "name": "Emirates Islamic Switch Cashback",
     "type": "CREDIT_CARD",
     "currency": "AED",
     "initialBalance": -4.0,
@@ -241,7 +241,20 @@ export const DEFAULT_ACCOUNTS: Account[] = [
     "isKhumsExempt": true,
     "country": "AE",
     "linkedPointsAccountId": "e-islamic-cashback-aed",
-    "notes": "Combined Emirates Islamic (*2748, *1196)"
+    "notes": "Emirates Islamic Switch Cashback (*2748)"
+  },
+  {
+    "id": "e-islamic-amazon-aed",
+    "name": "Emirates Islamic Amazon Credit Card - World Mastercard",
+    "type": "CREDIT_CARD",
+    "currency": "AED",
+    "initialBalance": 0.0,
+    "currentBalance": 0.0,
+    "isCustodial": false,
+    "isKhumsExempt": true,
+    "country": "AE",
+    "linkedPointsAccountId": "e-islamic-cashback-aed",
+    "notes": "Emirates Islamic Amazon World Mastercard (*1196)"
   },
   {
     "id": "e-islamic-cashback-aed",
@@ -1655,13 +1668,13 @@ export const DEFAULT_CARD_MAPPINGS: CardMapping[] = [
   {
     id: 'card-1196',
     last4: '1196',
-    cardName: 'Emirates Islamic Amazon Mastercard',
+    cardName: 'Emirates Islamic Amazon Credit Card - World Mastercard',
     bankName: 'Emirates Islamic',
     network: 'MASTERCARD',
     cardKind: 'CREDIT',
     holderLabel: 'Primary',
     currency: 'AED',
-    accountId: 'e-islamic-aed',
+    accountId: 'e-islamic-amazon-aed',
     updatedAt: '2026-12-01T00:00:00.000Z'
   },
   {

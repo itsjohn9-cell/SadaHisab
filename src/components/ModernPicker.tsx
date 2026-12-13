@@ -16,6 +16,8 @@ interface ModernPickerProps {
   allowAddNew?: boolean;
   addNewLabel?: string;
   onAddNew?: (newLabel: string) => Promise<void> | void;
+  actionLabel?: string;
+  onActionClick?: () => void;
   className?: string;
   ariaLabel?: string;
 }
@@ -29,6 +31,8 @@ export const ModernPicker: React.FC<ModernPickerProps> = ({
   allowAddNew = false,
   addNewLabel = 'Add New',
   onAddNew,
+  actionLabel,
+  onActionClick,
   className = '',
   ariaLabel
 }) => {
@@ -162,6 +166,22 @@ export const ModernPicker: React.FC<ModernPickerProps> = ({
                 </div>
               )}
             </div>
+
+            {actionLabel && onActionClick && (
+              <div className="pt-2 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsOpen(false);
+                    onActionClick();
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-300 text-xs font-bold transition"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>{actionLabel}</span>
+                </button>
+              </div>
+            )}
 
             {allowAddNew && onAddNew && (
               <div className="pt-2 border-t border-slate-800 flex items-center gap-2">

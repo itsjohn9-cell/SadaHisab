@@ -1520,17 +1520,17 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                                 ? 'Credit Card'
                                 : 'Pay From Account'}
                             </label>
-                            <select
+                            <ModernPicker
+                              title={
+                                item.direction === 'CREDIT_CARD_SWIPE'
+                                  ? 'Select Credit Card'
+                                  : item.direction === 'INCOME'
+                                  ? 'Deposited Into Account'
+                                  : 'Pay From Account'
+                              }
+                              ariaLabel="Inbox Account Picker"
                               value={item.inferredAccountId || ''}
-                              onChange={e => {
-                                handleUpdateField(item.id, { inferredAccountId: e.target.value });
-                                if (item.cardLast4) {
-                                  setRememberCardIds(prev => ({ ...prev, [item.id]: true }));
-                                }
-                              }}
-                              className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
-                            >
-                              {(() => {
+                              options={(() => {
                                 const sortedPay = sortAccountsAlphabetically(filterPaymentAccounts(accounts));
                                 const ordered =
                                   item.direction === 'CREDIT_CARD_SWIPE'
@@ -1539,14 +1539,20 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                                         ...sortedPay.filter(a => a.type !== 'CREDIT_CARD')
                                       ]
                                     : sortedPay;
-                                return ordered.map(acc => (
-                                  <option key={acc.id} value={acc.id}>
-                                    {formatAccountDisplayName(acc)}
-                                    {acc.cardLast4 ? ` (*${acc.cardLast4})` : ''} ({acc.currency})
-                                  </option>
-                                ));
+                                return ordered.map(acc => ({
+                                  value: acc.id,
+                                  label: `${formatAccountDisplayName(acc)}${acc.cardLast4 ? ` (*${acc.cardLast4})` : ''} (${acc.currency})`,
+                                  subtitle: acc.type === 'CREDIT_CARD' ? 'Credit Card [CC]' : acc.type.replace(/_/g, ' ')
+                                }));
                               })()}
-                            </select>
+                              onChange={val => {
+                                handleUpdateField(item.id, { inferredAccountId: val });
+                                if (item.cardLast4) {
+                                  setRememberCardIds(prev => ({ ...prev, [item.id]: true }));
+                                }
+                              }}
+                              className="!px-2 !py-1.5 !bg-slate-900 !border-slate-700 !rounded-lg"
+                            />
                           </div>
                           <div>
                             <label className="text-[10px] text-slate-400 block mb-1">Category</label>
