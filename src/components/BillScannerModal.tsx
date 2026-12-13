@@ -11,7 +11,8 @@ import {
   Camera, 
   Table, 
   FileSpreadsheet,
-  Link2
+  Link2,
+  Edit3
 } from 'lucide-react';
 import { 
   extractTextFromPDF, 
@@ -27,16 +28,24 @@ import {
   mergeWithExistingTransaction, 
   computeTransactionDedupeHash 
 } from '../services/deduplicationEngine';
-import { db, recalculateAllAccountBalances } from '../db/db';
+import { db, recalculateAllAccountBalances, saveReceiptAttachment } from '../db/db';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { convertToPKR, getSupportedEntryCurrencies } from '../services/fxService';
 import { filterPaymentAccounts, formatAccountDisplayName, sortAccountsAlphabetically } from '../services/accountDisplay';
-import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
+import {
+  CategorySettings,
+  DEFAULT_CATEGORY_SETTINGS,
+  loadCategorySettings,
+  saveCategorySettings
+} from '../services/categoryService';
+import { ModernPicker } from './ModernPicker';
+import { TransactionModal } from './TransactionModal';
 import { formatCurrency, getLocalISODate } from '../utils/formatters';
 import { 
   Account, 
   Currency, 
   Transaction, 
+  TransactionAttachment,
   TransactionType,
   ExtractedBillData, 
   StatementRowDraft, 
@@ -67,8 +76,17 @@ export const BillScannerModal: React.FC<BillScannerModalProps> = ({
   // Extracted Single Bill State
   const [extractedBill, setExtractedBill] = useState<ExtractedBillData | null>(null);
   const [thumbnailUrl, setThumbnailUrl] = useState<string>('');
+  const [scannedAttachments, setScannedAttachments] = useState<TransactionAttachment[]>([]);
   const [targetAccount, setTargetAccount] = useState<string>('al-habib-pkr');
   const [duplicateCollision, setDuplicateCollision] = useState<PotentialDuplicateMatch | null>(null);
+  const [categorySettings, setCategorySettings] = useState<CategorySettings>(DEFAULT_CATEGORY_SETTINGS);
+  const [fullEditSeedTx, setFullEditSeedTx] = useState<Transaction | null>(null);
+
+  React.useEffect(() => {
+    if (isOpen) {
+      loadCategorySettings().then(setCategorySettings).catch(() => {});
+    }
+  }, [isOpen]);
 
   // Multi-Row Statement Staging State
   const [isStatementMode, setIsStatementMode] = useState<boolean>(false);
@@ -86,8 +104,12 @@ export const BillScannerModal: React.FC<BillScannerModalProps> = ({
     setOcrStatus('Generating thumbnail and preparing document...');
 
     try {
-      const thumb = await createCompressedThumbnail(file);
+      const [thumb, att] = await Promise.all([
+        createCompressedThumbnail(file),
+        saveReceiptAttachment(file).catch(() => null)
+      ]);
       setThumbnailUrl(thumb);
+      setScannedAttachments(att ? [att] : []);
 
       let extractedData: ExtractedBillData;
 
@@ -223,21 +245,27 @@ export const BillScannerModal: React.FC<BillScannerModalProps> = ({
     );
 
     const converted = await convertToPKR(billAmount, billCurrency);
+    const chosenAcc = accounts.find(a => a.id === targetAccount);
+    const resolvedType: TransactionType =
+      billType === 'EXPENSE' && chosenAcc?.type === 'CREDIT_CARD' ? 'CREDIT_CARD_SWIPE' : billType;
 
     const tx: Transaction = {
       id: `bill-${Date.now()}`,
       date: billDate,
-      type: billType,
+      type: resolvedType,
       amount: billAmount,
       currency: billCurrency,
       convertedAmountPKR: converted.amountPKR,
       fxRateUsed: converted.fxRate,
-      category: extractedBill.category || 'General Expense',
+      category: extractedBill.category || 'Misc / Others',
       subCategory: extractedBill.subCategory,
       merchantOrRecipient: extractedBill.merchant || 'Vendor',
-      sourceAccountId: billType === 'EXPENSE' ? targetAccount : undefined,
-      destinationAccountId: billType === 'INCOME' ? targetAccount : undefined,
+      sourceAccountId: resolvedType !== 'INCOME' ? targetAccount : undefined,
+      destinationAccountId: resolvedType === 'INCOME' ? targetAccount : undefined,
       description: extractedBill.billReferenceNumber ? `Invoice Ref: ${extractedBill.billReferenceNumber}` : 'Scanned receipt entry',
+      itemizedList: extractedBill.lineItems?.map(li => `${li.description}: ${li.amount}`).join('\n') || undefined,
+      attachments: scannedAttachments.length > 0 ? scannedAttachments : undefined,
+      receiptBlobId: scannedAttachments[0]?.id,
       status: 'CONFIRMED',
       sourceChannel: 'OCR',
       receiptThumbnail: thumbnailUrl || undefined,
@@ -556,28 +584,47 @@ export const BillScannerModal: React.FC<BillScannerModalProps> = ({
                 />
               </div>
               <div>
-                <label className="text-[10px] text-slate-400 font-semibold">Category</label>
-                <select
-                  value={extractedBill.category || 'Household'}
-                  onChange={(e) => setExtractedBill({ ...extractedBill, category: e.target.value })}
-                  className="w-full mt-0.5 px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-white focus:border-emerald-500 focus:outline-none"
-                >
-                  {[...new Set([extractedBill.category || 'Household', ...DEFAULT_EXPENSE_CATEGORIES, 'Income', 'Salary', 'Utilities', 'Petrol', 'Groceries', 'Household'])].map(cat => (
-                    <option key={cat} value={cat}>{cat}</option>
-                  ))}
-                </select>
+                <label className="text-[10px] text-slate-400 font-semibold block mb-0.5">Category</label>
+                <ModernPicker
+                  title="Select Category"
+                  ariaLabel="Scanned Bill Category"
+                  value={extractedBill.category || categorySettings.expenseCategories[0] || 'Misc / Others'}
+                  options={Array.from(
+                    new Set([
+                      ...(extractedBill.category ? [extractedBill.category] : []),
+                      ...(billType === 'INCOME'
+                        ? categorySettings.incomeCategories
+                        : categorySettings.expenseCategories)
+                    ])
+                  ).map(cat => ({ value: cat, label: cat }))}
+                  onChange={val => setExtractedBill({ ...extractedBill, category: val })}
+                  allowAddNew
+                  addNewLabel="Add new category"
+                  onAddNew={async val => {
+                    const trimmed = val.trim();
+                    if (!trimmed) return;
+                    const next: CategorySettings =
+                      billType === 'INCOME'
+                        ? { ...categorySettings, incomeCategories: Array.from(new Set([...categorySettings.incomeCategories, trimmed])) }
+                        : { ...categorySettings, expenseCategories: Array.from(new Set([...categorySettings.expenseCategories, trimmed])) };
+                    setCategorySettings(next);
+                    await saveCategorySettings(next);
+                  }}
+                />
               </div>
               <div>
-                <label className="text-[10px] text-slate-400 font-semibold">Payment Account</label>
-                <select
+                <label className="text-[10px] text-slate-400 font-semibold block mb-0.5">Payment Account</label>
+                <ModernPicker
+                  title="Select Payment Account"
+                  ariaLabel="Scanned Bill Account"
                   value={targetAccount}
-                  onChange={(e) => setTargetAccount(e.target.value)}
-                  className="w-full mt-0.5 px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-white focus:border-emerald-500 focus:outline-none"
-                >
-                  {sortAccountsAlphabetically(filterPaymentAccounts(accounts)).map(a => (
-                    <option key={a.id} value={a.id}>{formatAccountDisplayName(a)} ({a.currency})</option>
-                  ))}
-                </select>
+                  options={sortAccountsAlphabetically(filterPaymentAccounts(accounts)).map(a => ({
+                    value: a.id,
+                    label: `${formatAccountDisplayName(a)} (${a.currency})`,
+                    subtitle: a.type === 'CREDIT_CARD' ? 'Credit Card [CC]' : a.type.replace(/_/g, ' ')
+                  }))}
+                  onChange={val => setTargetAccount(val)}
+                />
               </div>
             </div>
 
@@ -624,20 +671,61 @@ export const BillScannerModal: React.FC<BillScannerModalProps> = ({
               </div>
             )}
 
-            <div className="flex justify-between items-center pt-2 border-t border-slate-800">
+            <div className="flex flex-wrap justify-between items-center gap-2 pt-2 border-t border-slate-800">
               <button
+                type="button"
                 onClick={() => setExtractedBill(null)}
                 className="text-xs text-slate-400 hover:text-white"
               >
                 Scan Another
               </button>
-              <button
-                onClick={handleCommitSingleBill}
-                className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-md flex items-center space-x-1"
-              >
-                <Check className="h-4 w-4" />
-                <span>Save to Ledger</span>
-              </button>
+              <div className="flex items-center space-x-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!extractedBill) return;
+                    const billDate = extractedBill.date || getLocalISODate();
+                    const billAmount = extractedBill.totalAmount || 0;
+                    const billCurrency = extractedBill.currency || 'AED';
+                    const converted = await convertToPKR(billAmount, billCurrency);
+                    const chosenAcc = accounts.find(a => a.id === targetAccount);
+                    const resolvedType: TransactionType =
+                      billType === 'EXPENSE' && chosenAcc?.type === 'CREDIT_CARD' ? 'CREDIT_CARD_SWIPE' : billType;
+                    setFullEditSeedTx({
+                      id: '',
+                      date: billDate,
+                      type: resolvedType,
+                      amount: billAmount,
+                      currency: billCurrency,
+                      convertedAmountPKR: converted.amountPKR,
+                      fxRateUsed: converted.fxRate,
+                      category: extractedBill.category || 'Misc / Others',
+                      subCategory: extractedBill.subCategory,
+                      merchantOrRecipient: extractedBill.merchant || '',
+                      sourceAccountId: resolvedType !== 'INCOME' ? targetAccount : undefined,
+                      destinationAccountId: resolvedType === 'INCOME' ? targetAccount : undefined,
+                      description: extractedBill.billReferenceNumber ? `Invoice Ref: ${extractedBill.billReferenceNumber}` : 'Scanned receipt entry',
+                      itemizedList: extractedBill.lineItems?.map(li => `${li.description}: ${li.amount}`).join('\n') || undefined,
+                      attachments: scannedAttachments.length > 0 ? scannedAttachments : undefined,
+                      receiptBlobId: scannedAttachments[0]?.id,
+                      status: 'CONFIRMED',
+                      sourceChannel: 'OCR'
+                    });
+                  }}
+                  className="px-3.5 py-2 bg-cyan-950/80 hover:bg-cyan-900 text-cyan-200 border border-cyan-700/60 rounded-xl text-xs font-semibold flex items-center space-x-1.5"
+                >
+                  <Edit3 className="h-3.5 w-3.5" />
+                  <span>Full Edit</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCommitSingleBill}
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-md flex items-center space-x-1"
+                >
+                  <Check className="h-4 w-4" />
+                  <span>Save to Ledger</span>
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -707,6 +795,18 @@ export const BillScannerModal: React.FC<BillScannerModalProps> = ({
         )}
 
       </div>
+
+      <TransactionModal
+        isOpen={Boolean(fullEditSeedTx)}
+        onClose={() => setFullEditSeedTx(null)}
+        accounts={accounts}
+        duplicateFrom={fullEditSeedTx}
+        onSuccess={() => {
+          setFullEditSeedTx(null);
+          onSuccess();
+          onClose();
+        }}
+      />
     </div>
   );
 };

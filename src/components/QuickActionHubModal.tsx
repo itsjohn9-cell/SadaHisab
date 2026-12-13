@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { Account, AccountCountry, AccountType, Currency, FXRate, RosterItem, TransactionAttachment } from '../types';
 import { adjustAccountBalance, createNewAccount, db, deleteReceiptBlob, saveAccountCardLast4, saveReceiptAttachment } from '../db/db';
-import { DEFAULT_EXPENSE_CATEGORIES } from '../db/defaultData';
+import { CategorySettings, DEFAULT_CATEGORY_SETTINGS, loadCategorySettings, saveCategorySettings } from '../services/categoryService';
 import { convertBetweenCurrencies, convertToPKR, getSupportedEntryCurrencies } from '../services/fxService';
 import { applyKhumsPaymentToSnapshot } from '../services/khumsEngine';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
@@ -104,10 +104,12 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
   const [billAccountId, setBillAccountId] = useState<string>('al-habib-pkr');
   const [billDay, setBillDay] = useState<number>(1);
   const [billNotes, setBillNotes] = useState<string>('');
+  const [categorySettings, setCategorySettings] = useState<CategorySettings>(DEFAULT_CATEGORY_SETTINGS);
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
+    loadCategorySettings().then(setCategorySettings).catch(() => {});
     setMode(initialMode);
     const target =
       accounts.find(a => a.id === initialAccountId) ||
@@ -610,9 +612,21 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
                     value={balCategory}
                     options={[
                       { value: 'Balance Update', label: 'Balance Update (General)' },
-                      ...DEFAULT_EXPENSE_CATEGORIES.map(c => ({ value: c, label: c }))
+                      ...categorySettings.expenseCategories.map(c => ({ value: c, label: c }))
                     ]}
                     onChange={val => setBalCategory(val)}
+                    allowAddNew
+                    addNewLabel="Add new category"
+                    onAddNew={async val => {
+                      const trimmed = val.trim();
+                      if (!trimmed) return;
+                      const next: CategorySettings = {
+                        ...categorySettings,
+                        expenseCategories: Array.from(new Set([...categorySettings.expenseCategories, trimmed]))
+                      };
+                      setCategorySettings(next);
+                      await saveCategorySettings(next);
+                    }}
                     className="mt-1"
                   />
                 </div>
@@ -1169,8 +1183,20 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
                   title="Bill Category"
                   ariaLabel="New Bill Category Picker"
                   value={billCategory}
-                  options={DEFAULT_EXPENSE_CATEGORIES.map(c => ({ value: c, label: c }))}
+                  options={categorySettings.expenseCategories.map(c => ({ value: c, label: c }))}
                   onChange={val => setBillCategory(val)}
+                  allowAddNew
+                  addNewLabel="Add new category"
+                  onAddNew={async val => {
+                    const trimmed = val.trim();
+                    if (!trimmed) return;
+                    const next: CategorySettings = {
+                      ...categorySettings,
+                      expenseCategories: Array.from(new Set([...categorySettings.expenseCategories, trimmed]))
+                    };
+                    setCategorySettings(next);
+                    await saveCategorySettings(next);
+                  }}
                   className="mt-1"
                 />
               </div>

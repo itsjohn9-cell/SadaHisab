@@ -41,7 +41,7 @@ import {
 } from '../services/categoryService';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { X, Phone, CreditCard, Scale, Paperclip, Trash2, ListChecks, Settings2, Plus, RotateCcw, ArrowLeftRight, Split, Camera } from 'lucide-react';
-import { requestAppConfirm } from '../services/uiFeedback';
+import { requestAppConfirm, showAppToast } from '../services/uiFeedback';
 
 interface TransactionModalProps {
   isOpen: boolean;
@@ -459,10 +459,13 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (amount <= 0) return;
+    if (amount <= 0) {
+      showAppToast('Please enter a valid amount greater than 0.', 'warning');
+      return;
+    }
 
-    const srcAcc = accounts.find(a => a.id === sourceAccountId);
-    const dstAcc = accounts.find(a => a.id === destinationAccountId);
+    const srcAcc = allModalAccounts.find(a => a.id === sourceAccountId);
+    const dstAcc = allModalAccounts.find(a => a.id === destinationAccountId);
     const isTwoSided = type === 'TRANSFER' || type === 'CREDIT_CARD_PAYMENT';
 
     let finalAmount = Number(amount);
@@ -558,8 +561,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       createdAt: editingTransaction?.createdAt || new Date().toISOString()
     };
 
-    const existingTxs = await db.transactions.toArray();
-    const guard = validateTransactionSafeguard(newTx, existingTxs, accounts, {
+    const existingTxs = (await db.transactions.toArray()).filter(
+      t => !editingTransaction || t.id !== editingTransaction.id
+    );
+    const guard = validateTransactionSafeguard(newTx, existingTxs, allModalAccounts, {
       enforceBaselineCutoff: true
     });
     const combinedWarnings = [
@@ -568,6 +573,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     ];
     if (combinedWarnings.length > 0 && !safeguardConfirmed) {
       setSafeguardWarnings(combinedWarnings);
+      showAppToast(combinedWarnings[0], 'warning');
       return;
     }
     if (combinedWarnings.length > 0) {
