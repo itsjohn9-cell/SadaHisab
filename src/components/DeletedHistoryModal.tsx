@@ -14,7 +14,7 @@ import { authenticateWithBiometrics, verifyPin } from '../services/cryptoSecurit
 import { formatCurrencyMasked, formatDatePretty } from '../utils/formatters';
 import { formatAccountDisplayName } from '../services/accountDisplay';
 import { requestAppConfirm, showAppToast } from '../services/uiFeedback';
-import { Fingerprint, History, Lock, RotateCcw, ShieldCheck, Trash2, X } from 'lucide-react';
+import { Eye, EyeOff, Fingerprint, History, Lock, RotateCcw, ShieldCheck, Trash2, X } from 'lucide-react';
 
 interface DeletedHistoryModalProps {
   isOpen: boolean;
@@ -41,6 +41,7 @@ export const DeletedHistoryModal: React.FC<DeletedHistoryModalProps> = ({
   // PIN / Biometric security gate for sensitive history actions
   const [securitySettings, setSecuritySettings] = useState<AppSecuritySettings | null>(null);
   const [isUnlocked, setIsUnlocked] = useState(false);
+  const [localShowAmounts, setLocalShowAmounts] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
 
@@ -70,9 +71,11 @@ export const DeletedHistoryModal: React.FC<DeletedHistoryModalProps> = ({
     if (isOpen) {
       setPinInput('');
       setPinError('');
+      setLocalShowAmounts(false);
       void loadData();
     } else {
       setIsUnlocked(false);
+      setLocalShowAmounts(false);
     }
   }, [isOpen]);
 
@@ -80,16 +83,19 @@ export const DeletedHistoryModal: React.FC<DeletedHistoryModalProps> = ({
 
   const accountMap = new Map(accounts.map(a => [a.id, a]));
   const requiresAuth = Boolean(securitySettings?.isAppLockEnabled && securitySettings?.pinHash && !isUnlocked);
+  const effectiveMasked = isPrivacyMasked && !localShowAmounts;
 
   const handleVerifyPin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!securitySettings?.pinHash) {
       setIsUnlocked(true);
+      setLocalShowAmounts(true);
       return;
     }
     const ok = await verifyPin(pinInput, securitySettings.pinHash, securitySettings.pinSalt || '');
     if (ok) {
       setIsUnlocked(true);
+      setLocalShowAmounts(true);
       setPinError('');
       setPinInput('');
     } else {
@@ -102,6 +108,7 @@ export const DeletedHistoryModal: React.FC<DeletedHistoryModalProps> = ({
     const ok = await authenticateWithBiometrics(securitySettings.biometricCredentialId);
     if (ok) {
       setIsUnlocked(true);
+      setLocalShowAmounts(true);
       setPinError('');
     } else {
       setPinError('Biometric verification failed.');
@@ -219,6 +226,24 @@ export const DeletedHistoryModal: React.FC<DeletedHistoryModalProps> = ({
             </div>
           </div>
           <div className="flex items-center space-x-2">
+            {isPrivacyMasked && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!localShowAmounts && !ensureAuthorized()) return;
+                  setLocalShowAmounts(v => !v);
+                }}
+                className={`flex items-center space-x-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition ${
+                  localShowAmounts
+                    ? 'bg-emerald-950/60 border-emerald-700/60 text-emerald-300'
+                    : 'bg-slate-800 border-slate-700 text-amber-300 hover:bg-slate-700'
+                }`}
+                title={localShowAmounts ? 'Hide amounts' : 'Reveal amounts in Version History'}
+              >
+                {localShowAmounts ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                <span>{localShowAmounts ? 'Hide' : 'Show'}</span>
+              </button>
+            )}
             {activeTab === 'DELETED' && items.length > 0 && (
               <>
                 <button
@@ -389,11 +414,11 @@ export const DeletedHistoryModal: React.FC<DeletedHistoryModalProps> = ({
                           }`}
                         >
                           {tx.type === 'INCOME' ? '+' : '-'}
-                          {formatCurrencyMasked(tx.amount, tx.currency, isPrivacyMasked)}
+                          {formatCurrencyMasked(tx.amount, tx.currency, effectiveMasked)}
                         </div>
                         {tx.currency !== 'PKR' && tx.convertedAmountPKR > 0 && (
                           <div className="text-[10px] text-slate-500">
-                            ≈ {formatCurrencyMasked(tx.convertedAmountPKR, 'PKR', isPrivacyMasked)}
+                            ≈ {formatCurrencyMasked(tx.convertedAmountPKR, 'PKR', effectiveMasked)}
                           </div>
                         )}
                       </div>
