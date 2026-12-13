@@ -48,7 +48,9 @@ import { MerchantAvatar } from './MerchantAvatar';
 import { adjustKhumsPaymentDelta } from '../services/khumsEngine';
 import { getGoogleSheetConfig, pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { TransactionModal } from './TransactionModal';
+import { DeletedHistoryModal } from './DeletedHistoryModal';
 import { requestAppConfirm } from '../services/uiFeedback';
+import { deleteTransactionWithHistory } from '../services/transactionLifecycle';
 
 interface LedgerViewProps {
   transactions: Transaction[];
@@ -97,6 +99,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   const [duplicatingTx, setDuplicatingTx] = useState<Transaction | null>(null);
   const [previewTx, setPreviewTx] = useState<Transaction | null>(null);
   const [previewBlobs, setPreviewBlobs] = useState<Record<string, ReceiptBlobRecord>>({});
+  const [showDeletedHistory, setShowDeletedHistory] = useState(false);
 
   useEffect(() => {
     if (initialFilterTab === 'KHUMS') {
@@ -339,22 +342,8 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   };
 
   const handleDeleteRow = async (tx: Transaction) => {
-    if (!(await requestAppConfirm('Are you sure you want to delete this transaction record?'))) return;
-    await db.transactions.delete(tx.id);
-    if (tx.receiptBlobId) await deleteReceiptBlob(tx.receiptBlobId);
-    for (const att of tx.attachments || []) {
-      await deleteReceiptBlob(att.id);
-    }
-    const wasKhums =
-      Boolean(tx.isKhumsPayment) || (tx.category || '').toLowerCase() === 'khums';
-    if (wasKhums && tx.convertedAmountPKR > 0) {
-      const year =
-        tx.khumsCycleYear ||
-        (tx.billingMonth && /^\d{4}$/.test(tx.billingMonth) ? Number(tx.billingMonth) : undefined);
-      await adjustKhumsPaymentDelta(-Number(tx.convertedAmountPKR), year);
-    }
-    await recalculateAllAccountBalances();
-    pushTransactionToGoogleSheet(tx, 'DELETE').catch(() => {});
+    if (!(await requestAppConfirm('Move this transaction to Deleted History and recalculate all balances?'))) return;
+    await deleteTransactionWithHistory(tx, 'Bills Ledger');
     onRefreshData();
   };
 
@@ -619,6 +608,13 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
           </div>
 
           <div className="flex items-center space-x-3 text-xs text-slate-400">
+            <button
+              type="button"
+              onClick={() => setShowDeletedHistory(true)}
+              className="flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-amber-950/50 hover:bg-amber-900/60 border border-amber-800/50 text-amber-300 font-semibold transition"
+            >
+              <span>Deleted History</span>
+            </button>
             <span>
               Showing <span className="text-white font-mono font-semibold">{filteredTransactions.length}</span> of {transactions.length}
             </span>
@@ -1378,6 +1374,13 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
           </div>
         </div>
       )}
+      <DeletedHistoryModal
+        isOpen={showDeletedHistory}
+        onClose={() => setShowDeletedHistory(false)}
+        accounts={accounts}
+        onRefreshData={onRefreshData}
+        isPrivacyMasked={isPrivacyMasked}
+      />
     </div>
   );
 };

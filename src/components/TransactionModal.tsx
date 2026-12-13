@@ -28,6 +28,7 @@ import {
   getDefaultKhumsPaymentYear
 } from '../services/khumsEngine';
 import { validateTransactionSafeguard, pushAppNotification } from '../services/syncGuard';
+import { deleteTransactionWithHistory } from '../services/transactionLifecycle';
 import {
   DEFAULT_CATEGORY_SETTINGS,
   CategorySettings,
@@ -1787,25 +1788,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               <button
                 type="button"
                 onClick={async () => {
-                  if (!(await requestAppConfirm('Delete this transaction and recalculate account balances?'))) return;
-                  await db.transactions.delete(editingTransaction.id);
-                  if (editingTransaction.receiptBlobId) await deleteReceiptBlob(editingTransaction.receiptBlobId);
-                  for (const att of editingTransaction.attachments || []) {
-                    await deleteReceiptBlob(att.id);
-                  }
-                  const wasKhums =
-                    Boolean(editingTransaction.isKhumsPayment) ||
-                    (editingTransaction.category || '').toLowerCase() === 'khums';
-                  if (wasKhums && editingTransaction.convertedAmountPKR > 0) {
-                    const yr =
-                      editingTransaction.khumsCycleYear ||
-                      (editingTransaction.billingMonth && /^\d{4}$/.test(editingTransaction.billingMonth)
-                        ? Number(editingTransaction.billingMonth)
-                        : undefined);
-                    await adjustKhumsPaymentDelta(-Number(editingTransaction.convertedAmountPKR), yr);
-                  }
-                  await recalculateAllAccountBalances();
-                  pushTransactionToGoogleSheet(editingTransaction, 'DELETE').catch(() => {});
+                  if (!(await requestAppConfirm('Move this transaction to Deleted History and recalculate all account & Khums balances?'))) return;
+                  await deleteTransactionWithHistory(editingTransaction, 'Edit Modal');
                   onSuccess();
                   onClose();
                 }}

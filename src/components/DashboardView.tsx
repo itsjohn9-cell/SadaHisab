@@ -27,6 +27,7 @@ import { TransferModal } from './TransferModal';
 import { flushSheetOutbox, getGoogleSheetConfig, getSheetOutboxCount } from '../services/googleSheetSync';
 import { formatCurrency, formatCurrencyMasked, compareTransactionsDateTimeDesc } from '../utils/formatters';
 import { LedgerView } from './LedgerView';
+import { deleteTransactionWithHistory } from '../services/transactionLifecycle';
 import {
   convertCurrencySync,
   getEffectiveTransactionPKR,
@@ -2301,8 +2302,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           <button
                             type="button"
                             onClick={async () => {
-                              await db.transactions.delete(tx.id);
-                              await recalculateAllAccountBalances();
+                              await deleteTransactionWithHistory(tx, 'Account Statement');
                               onRefreshData?.();
                             }}
                             className="px-2 py-0.5 rounded bg-rose-50 dark:bg-rose-950/70 hover:bg-rose-100 dark:hover:bg-rose-900 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60 text-[10px] font-semibold"

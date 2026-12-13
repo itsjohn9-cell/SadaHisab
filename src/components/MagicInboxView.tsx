@@ -37,6 +37,7 @@ import {
 } from '../db/db';
 import { applyKhumsPaymentToSnapshot, getDefaultKhumsPaymentYear } from '../services/khumsEngine';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
+import { requestAppConfirm } from '../services/uiFeedback';
 import { DEFAULT_EXPENSE_CATEGORIES, DEFAULT_FX_RATES } from '../db/defaultData';
 import {
   convertBetweenCurrencies,
@@ -369,20 +370,30 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
 
   // 1-Click Auto-Split Coordinator Transfer into Student Rows & Copy WhatsApp
   const handleAutoSplitCoordinator = async (item: StagedInboxItem, group: CoordinatorGroup) => {
+    if (!group.subItems || group.subItems.length === 0) {
+      notifyStatus(`Coordinator "${group.coordinatorName}" has no student split items configured.`);
+      return;
+    }
+    const sourceAccId = item.inferredAccountId || group.defaultAccountId || 'al-habib-pkr';
+    const accLabel = accounts.find(a => a.id === sourceAccId)?.name || sourceAccId;
+    const confirmed = await requestAppConfirm(
+      `Split ${group.coordinatorName} into ${group.subItems.length} student entries (Rs. ${group.totalMonthlyCommitment.toLocaleString()} from ${accLabel}) and remove this SMS from Inbox?`
+    );
+    if (!confirmed) return;
+
     const parentTransferId = `coord-split-sms-${Date.now()}`;
     const todayISO = item.date || getLocalISODate();
     const billingMonth = todayISO.substring(0, 7);
-    const sourceAccId = item.inferredAccountId || group.defaultAccountId || 'al-habib-pkr';
 
-    const childTransactions: Transaction[] = group.subItems.map(sub => ({
-      id: `tx-split-${sub.id}-${Date.now()}`,
+    const childTransactions: Transaction[] = group.subItems.map((sub, idx) => ({
+      id: `tx-split-${sub.id}-${Date.now()}-${idx}`,
       date: todayISO,
       type: 'EXPENSE',
       amount: sub.defaultAmount,
       currency: 'PKR',
       convertedAmountPKR: sub.defaultAmount,
       fxRateUsed: 1.0,
-      category: 'Donation',
+      category: 'Donation & Welfare',
       subCategory: sub.subCategory || 'School Fees',
       merchantOrRecipient: `${group.coordinatorName} -> ${sub.studentName}`,
       subBeneficiary: sub.studentName,
@@ -397,6 +408,9 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
     }));
 
     await db.transactions.bulkAdd(childTransactions);
+    for (const ctx of childTransactions) {
+      pushTransactionToGoogleSheet(ctx, 'ADD').catch(() => {});
+    }
 
     const [year, monthNum] = billingMonth.split('-');
     const dateObj = new Date(parseInt(year), parseInt(monthNum) - 1, 1);

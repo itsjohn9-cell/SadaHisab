@@ -547,3 +547,15 @@ export interface CustomParserRule {
   createdAt: string;
 }
 
+export interface DeletedTransaction {
+  id: string;
+  originalTxId: string;
+  deletedAt: string;
+  deletedFrom: string;
+  fingerprint: string;
+  category: string;
+  sourceAccountId?: string;
+  purged?: boolean;
+  transaction: Transaction;
+}
+

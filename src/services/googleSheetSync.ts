@@ -10,6 +10,7 @@ import { checkExactDuplicate, checkFuzzyDuplicate } from './deduplicationEngine'
 import { convertToPKR, convertCurrencySync, getSyncFXRate } from './fxService';
 import { loadCategoryBudgets } from './categoryService';
 import { getKhumsPayablePKR, getKhumsRemainingPKR } from './khumsEngine';
+import { buildTransactionFingerprint } from './transactionLifecycle';
 import { validateTransactionSafeguard, pushAppNotification } from './syncGuard';
 import {
   createSadaHisabGoogleSheet,
@@ -816,12 +817,41 @@ function doPost(e) {
       }
       if (!updated) sheet.appendRow(payload.row);
     } else if (payload.action === "DELETE_TRANSACTION" && payload.txId) {
-      var delData = sheet.getDataRange().getValues();
-      var delIdCol = delData.length > 0 ? delData[0].indexOf("Tx ID") : -1;
-      if (delIdCol >= 0) {
-        for (var dr = delData.length - 1; dr >= 1; dr--) {
-          if (String(delData[dr][delIdCol]) === String(payload.txId)) {
-            sheet.deleteRow(dr + 1);
+      var targetSheets = [sheet];
+      var txSheet = ss.getSheetByName("Transactions");
+      if (txSheet && txSheet.getName() !== sheet.getName()) targetSheets.push(txSheet);
+      for (var ts = 0; ts < targetSheets.length; ts++) {
+        var curSheet = targetSheets[ts];
+        var delData = curSheet.getDataRange().getValues();
+        if (delData.length === 0) continue;
+        var hdr = delData[0].map(function(h) { return String(h).trim().toLowerCase(); });
+        var delIdCol = hdr.indexOf("tx id");
+        var delDateCol = hdr.indexOf("date");
+        var delAmtCol = hdr.indexOf("amount");
+        var delCurCol = hdr.indexOf("currency");
+        var deletedAnyInSheet = false;
+        if (delIdCol >= 0) {
+          for (var dr = delData.length - 1; dr >= 1; dr--) {
+            if (String(delData[dr][delIdCol]).trim() === String(payload.txId).trim()) {
+              curSheet.deleteRow(dr + 1);
+              deletedAnyInSheet = true;
+            }
+          }
+        }
+        if (!deletedAnyInSheet && payload.date && payload.amount !== undefined && payload.currency && delDateCol >= 0 && delAmtCol >= 0 && delCurCol >= 0) {
+          var targetAmt = Number(payload.amount);
+          var targetCur = String(payload.currency).trim().toUpperCase();
+          var targetDate = String(payload.date).trim().slice(0, 10);
+          for (var dr2 = delData.length - 1; dr2 >= 1; dr2--) {
+            var rDate = delData[dr2][delDateCol] instanceof Date
+              ? Utilities.formatDate(delData[dr2][delDateCol], Session.getScriptTimeZone(), "yyyy-MM-dd")
+              : String(delData[dr2][delDateCol]).trim().slice(0, 10);
+            var rAmt = parseFloat(String(delData[dr2][delAmtCol]).replace(/[^0-9.-]/g, ""));
+            var rCur = String(delData[dr2][delCurCol]).trim().toUpperCase();
+            if (rDate === targetDate && !isNaN(rAmt) && Math.abs(rAmt - targetAmt) < 0.01 && rCur === targetCur) {
+              curSheet.deleteRow(dr2 + 1);
+              break;
+            }
           }
         }
       }
@@ -1161,6 +1191,9 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
   const existingTx = await db.transactions.toArray();
   const existingById = new Map<string, Transaction>();
   for (const t of existingTx) existingById.set(t.id, t);
+  const deletedRows = await db.deleted_transactions.toArray();
+  const deletedTxIds = new Set<string>(deletedRows.map(d => d.originalTxId));
+  const deletedFingerprints = new Set<string>(deletedRows.map(d => d.fingerprint));
   const pendingOutboxTxIds = getPendingOutboxTxIds();
   const accounts = await db.accounts.toArray();
   let importedCount = 0;
@@ -1277,6 +1310,20 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
 
     const accountId = mapAccountNameToId(rawAccountName, accounts, currency);
     const destAccountId = rawDestAccountName ? mapAccountNameToId(rawDestAccountName, accounts, currency) : undefined;
+
+    // Tombstone guard: never resurrect locally deleted transactions on refresh/pull
+    const rowFingerprint = buildTransactionFingerprint({
+      date,
+      amount,
+      currency,
+      type: txType,
+      sourceAccountId: txType === 'INCOME' ? undefined : accountId,
+      destinationAccountId: txType === 'INCOME' ? accountId : destAccountId
+    });
+    if ((rowTxId && deletedTxIds.has(rowTxId)) || deletedFingerprints.has(rowFingerprint)) {
+      duplicateCount++;
+      continue;
+    }
 
     if (rowTxId && existingById.has(rowTxId)) {
       const existing = existingById.get(rowTxId)!;
@@ -1787,7 +1834,14 @@ export async function pushTransactionToGoogleSheet(
 
   const payload =
     action === 'DELETE'
-      ? { action: 'DELETE_TRANSACTION', txId: tx.id }
+      ? {
+          action: 'DELETE_TRANSACTION',
+          txId: tx.id,
+          date: tx.date,
+          amount: tx.amount,
+          currency: tx.currency,
+          fingerprint: buildTransactionFingerprint(tx)
+        }
       : {
           action: action === 'UPDATE' ? 'UPSERT_TRANSACTION' : 'ADD_TRANSACTION',
           txId: tx.id,

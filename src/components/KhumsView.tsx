@@ -32,6 +32,7 @@ import {
   BookOpen
 } from 'lucide-react';
 import { TransactionModal } from './TransactionModal';
+import { DeletedHistoryModal } from './DeletedHistoryModal';
 
 interface KhumsViewProps {
   khumsSnapshots: KhumsSnapshot[];
@@ -93,6 +94,7 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
   const [payManualPKR, setPayManualPKR] = useState<string>('');
   const [isPayManualPKRLocked, setIsPayManualPKRLocked] = useState<boolean>(false);
   const [isPaying, setIsPaying] = useState<boolean>(false);
+  const [showDeletedHistory, setShowDeletedHistory] = useState<boolean>(false);
 
   const supportedCurrencies = useMemo(() => getSupportedEntryCurrencies(), []);
 
@@ -536,9 +538,9 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
             </div>
           </div>
 
-          {remainingPKR > 0 && (
+          {(remainingPKR > 0 || (selectedYear >= 2026 && Math.abs(loggedPaidSumPKR - khumsPaidPKR) > 1)) && (
             <div className="pt-3 border-t border-slate-800 space-y-2">
-              {loggedPaidSumPKR > khumsPaidPKR + 1 && (
+              {selectedYear >= 2026 && Math.abs(loggedPaidSumPKR - khumsPaidPKR) > 1 && (
                 <button
                   type="button"
                   onClick={() =>
@@ -740,16 +742,26 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
             <h4 className="text-sm font-bold text-white">
               {selectedYear} Khums Payments Logged ({khumsPaymentLogs.length})
             </h4>
-            {onViewKhumsTransactions && (
+            <div className="flex items-center space-x-3">
               <button
                 type="button"
-                onClick={onViewKhumsTransactions}
-                className="flex items-center space-x-1 text-xs font-semibold text-cyan-400 hover:text-cyan-300"
+                onClick={() => setShowDeletedHistory(true)}
+                className="flex items-center space-x-1 text-xs font-semibold text-amber-400 hover:text-amber-300"
               >
-                <BookOpen className="h-3.5 w-3.5" />
-                <span>View All in Transactions</span>
+                <History className="h-3.5 w-3.5" />
+                <span>Deleted History</span>
               </button>
-            )}
+              {onViewKhumsTransactions && (
+                <button
+                  type="button"
+                  onClick={onViewKhumsTransactions}
+                  className="flex items-center space-x-1 text-xs font-semibold text-cyan-400 hover:text-cyan-300"
+                >
+                  <BookOpen className="h-3.5 w-3.5" />
+                  <span>View All in Transactions</span>
+                </button>
+              )}
+            </div>
           </div>
           <div className="divide-y divide-slate-800/60 text-xs">
             {khumsPaymentLogs.map(tx => {
@@ -1133,6 +1145,13 @@ export const KhumsView: React.FC<KhumsViewProps> = ({
           setEditingKhumsTx(null);
           onRefreshData();
         }}
+      />
+      <DeletedHistoryModal
+        isOpen={showDeletedHistory}
+        onClose={() => setShowDeletedHistory(false)}
+        accounts={accounts}
+        onRefreshData={onRefreshData}
+        isPrivacyMasked={isPrivacyMasked}
       />
     </div>
   );
