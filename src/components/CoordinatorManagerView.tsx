@@ -20,6 +20,8 @@ import {
 } from 'lucide-react';
 import { showAppToast } from '../services/uiFeedback';
 import { getLocalISODate } from '../utils/formatters';
+import { filterPaymentAccounts, formatAccountDisplayName, sortAccountsAlphabetically } from '../services/accountDisplay';
+import { ModernPicker } from './ModernPicker';
 
 export const CoordinatorManagerView: React.FC = () => {
   const [groups, setGroups] = useState<CoordinatorGroup[]>([]);
@@ -304,17 +306,17 @@ export const CoordinatorManagerView: React.FC = () => {
 
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Deduct from Account</label>
-                    <select
+                    <ModernPicker
+                      title="Deduct from Account"
+                      ariaLabel="Coordinator Split Account Picker"
                       value={splitAccountId}
-                      onChange={e => setSplitAccountId(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800"
-                    >
-                      {accounts.map(acc => (
-                        <option key={acc.id} value={acc.id}>
-                          {acc.name} ({acc.currency})
-                        </option>
-                      ))}
-                    </select>
+                      options={sortAccountsAlphabetically(filterPaymentAccounts(accounts)).map(acc => ({
+                        value: acc.id,
+                        label: `${formatAccountDisplayName(acc)} (${acc.currency})`,
+                        subtitle: acc.type === 'CREDIT_CARD' ? 'Credit Card [CC]' : acc.type.replace(/_/g, ' ')
+                      }))}
+                      onChange={val => setSplitAccountId(val)}
+                    />
                   </div>
                 </div>
 

@@ -181,7 +181,7 @@ export function parseExtractedReceiptText(rawText: string, engine: 'LOCAL_PDF' |
   let date = getLocalISODate();
   let totalAmount = 0;
   let currency: Currency = 'PKR';
-  let category = 'Household';
+  let category = 'Household & Family';
   let subCategory: string | undefined;
   let billRef: string | undefined;
   const lineItems: Array<{ description: string; amount: number }> = [];
@@ -216,33 +216,33 @@ export function parseExtractedReceiptText(rawText: string, engine: 'LOCAL_PDF' |
     currency = 'AED';
   } else if (lower.includes('pso') || lower.includes('petrol') || lower.includes('pakistan state oil')) {
     merchant = 'PSO Petrol Station';
-    category = 'Petrol';
+    category = 'Transport & Fuel';
     subCategory = 'Fuel';
   } else if (lower.includes('shell')) {
     merchant = 'Shell Fuel Station';
-    category = 'Petrol';
+    category = 'Transport & Fuel';
     subCategory = 'Fuel';
   } else if (lower.includes('green island')) {
     merchant = 'Green Island School';
-    category = 'School';
+    category = 'Education';
     subCategory = 'Tuition Fee';
     totalAmount = 12525;
   } else if (lower.includes('asghar') && lower.includes('van')) {
     merchant = 'Asghar Bhai Van';
-    category = 'Van';
+    category = 'Education';
     subCategory = 'School Transport';
     totalAmount = 3500;
   } else if (lower.includes('stromfiber')) {
     merchant = 'StromFiber Internet';
-    category = 'Bill Payment';
+    category = 'Bills & Utilities';
     subCategory = 'Internet';
   } else if (lower.includes('dewa')) {
     merchant = 'DEWA Dubai Electricity & Water';
-    category = 'Utilities';
+    category = 'Bills & Utilities';
     currency = 'AED';
   } else if (lower.includes('addc')) {
     merchant = 'ADDC Abu Dhabi Distribution';
-    category = 'Utilities';
+    category = 'Bills & Utilities';
     currency = 'AED';
   } else if (lower.includes('muhammadi')) {
     merchant = 'Muhammadi Welfare Trust';
