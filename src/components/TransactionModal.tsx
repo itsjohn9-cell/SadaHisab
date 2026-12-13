@@ -30,7 +30,7 @@ import {
 } from '../services/khumsEngine';
 import { validateTransactionSafeguard, pushAppNotification } from '../services/syncGuard';
 import { deleteTransactionWithHistory, recordTransactionRevision } from '../services/transactionLifecycle';
-import { syncActiveSponsorshipsToRoster } from '../services/rosterEngine';
+import { promoteTransactionToMonthlyRoster, syncActiveSponsorshipsToRoster } from '../services/rosterEngine';
 import {
   DEFAULT_CATEGORY_SETTINGS,
   CategorySettings,
@@ -115,6 +115,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [rosterItems, setRosterItems] = useState<RosterItem[]>([]);
   const [linkedRosterIds, setLinkedRosterIds] = useState<string[]>([]);
   const [showRosterPicker, setShowRosterPicker] = useState<boolean>(false);
+  const [markAsMonthlyRecurring, setMarkAsMonthlyRecurring] = useState<boolean>(false);
   const [quickAddTarget, setQuickAddTarget] = useState<'SOURCE' | 'DEST' | null>(null);
   const [quickAccName, setQuickAccName] = useState<string>('');
   const [quickAccType, setQuickAccType] = useState<AccountType>('DIGITAL_WALLET');
@@ -155,8 +156,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           )
           .map(r => r.id);
         setLinkedRosterIds(pre);
+        setMarkAsMonthlyRecurring(pre.length > 0 || Boolean(editingTransaction.rosterItemId));
       } else {
         setLinkedRosterIds([]);
+        setMarkAsMonthlyRecurring(false);
       }
       setShowRosterPicker(false);
     }).catch(() => {});
@@ -695,6 +698,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       if (linkedRosterIds.length === 1) {
         await db.transactions.update(newTx.id, { rosterItemId: linkedRosterIds[0] });
       }
+    }
+    if (markAsMonthlyRecurring && type !== 'INCOME' && linkedRosterIds.length === 0) {
+      await promoteTransactionToMonthlyRoster(newTx);
     }
     pushTransactionToGoogleSheet(newTx, editingTransaction ? 'UPDATE' : 'ADD').catch(() => {});
     setAmount(0);
@@ -1825,9 +1831,20 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             </div>
           )}
 
-          {type !== 'INCOME' && rosterItems.length > 0 && (
+          {type !== 'INCOME' && (
             <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2">
-              <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center space-x-2 text-xs font-semibold text-cyan-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={markAsMonthlyRecurring}
+                  onChange={e => setMarkAsMonthlyRecurring(e.target.checked)}
+                  className="rounded border-slate-600 text-cyan-500"
+                />
+                <span>Mark as Monthly / Recurring Expense (track &amp; compare in Monthly Roster)</span>
+              </label>
+              {rosterItems.length > 0 && (
+              <>
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/80">
                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
                   <span className="font-semibold text-slate-300">Planned Schedules:</span>
                   {linkedRosterIds.length === 0 ? (
@@ -1887,6 +1904,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     );
                   })}
                 </div>
+              )}
+              </>
               )}
             </div>
           )}

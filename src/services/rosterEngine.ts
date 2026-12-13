@@ -194,3 +194,55 @@ export async function updateRosterItem(id: string, updates: Partial<RosterItem>)
 export async function deleteRosterItem(id: string): Promise<void> {
   await db.roster_items.delete(id);
 }
+
+/**
+ * Promote any transaction into a Monthly/Recurring Roster item (or link to an existing
+ * matching one) so future months auto-track it and Monthly Report compares it month-over-month.
+ */
+export async function promoteTransactionToMonthlyRoster(tx: Transaction): Promise<RosterItem> {
+  const ym = (tx.date || '').slice(0, 7) || new Date().toISOString().slice(0, 7);
+  const label = (tx.merchantOrRecipient || tx.category || 'Recurring Expense').trim();
+  const labelLower = label.toLowerCase();
+
+  const existingAll = await db.roster_items.toArray();
+  let target =
+    (tx.rosterItemId ? existingAll.find(r => r.id === tx.rosterItemId) : undefined) ||
+    existingAll.find(r => (r.name || '').trim().toLowerCase() === labelLower);
+
+  if (!target) {
+    const dayNum = parseInt((tx.date || '').slice(8, 10), 10);
+    target = await addNewRosterItem({
+      name: label,
+      category: tx.category || 'Misc / Others',
+      subCategory: tx.subCategory,
+      defaultAmount: Number(tx.amount || 0),
+      currency: tx.currency,
+      sourceAccountId: tx.sourceAccountId || tx.destinationAccountId || 'al-habib-pkr',
+      beneficiaryPhone: tx.beneficiaryPhone,
+      paymentChannel: tx.paymentChannel,
+      defaultDay: Number.isFinite(dayNum) && dayNum >= 1 && dayNum <= 31 ? dayNum : 1,
+      notes: tx.description || `Promoted from ${tx.date} transaction`,
+      isActive: true,
+      isBillReminder: true,
+      isVariableAmount: true,
+      merchantKeywords: [label]
+    });
+  }
+
+  const prevOverrides = target.monthlyOverrides || {};
+  const prevLinks = prevOverrides[ym]?.linkedTxIds || [];
+  await db.roster_items.update(target.id, {
+    isActive: true,
+    monthlyOverrides: {
+      ...prevOverrides,
+      [ym]: {
+        status: 'COMPLETED',
+        linkedTxIds: Array.from(new Set([...prevLinks, tx.id])),
+        updatedAt: new Date().toISOString()
+      }
+    }
+  });
+  await db.transactions.update(tx.id, { rosterItemId: target.id });
+
+  return (await db.roster_items.get(target.id)) || target;
+}

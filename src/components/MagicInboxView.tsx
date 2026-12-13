@@ -27,7 +27,7 @@ import {
   RosterItem
 } from '../types';
 import { findMatchingRosterItemsForTransaction } from '../services/rosterMatcher';
-import { syncActiveSponsorshipsToRoster } from '../services/rosterEngine';
+import { promoteTransactionToMonthlyRoster, syncActiveSponsorshipsToRoster } from '../services/rosterEngine';
 import {
   db,
   deleteReceiptBlob,
@@ -130,6 +130,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
   const [rosterItems, setRosterItems] = useState<RosterItem[]>([]);
   const [selectedRosterIdsByItem, setSelectedRosterIdsByItem] = useState<Record<string, string[]>>({});
   const [expandedRosterPickerIds, setExpandedRosterPickerIds] = useState<Record<string, boolean>>({});
+  const [recurringItemIds, setRecurringItemIds] = useState<Record<string, boolean>>({});
   const [pendingScheduleLink, setPendingScheduleLink] = useState<{
     tx: Transaction;
     matchedIds: Set<string>;
@@ -659,6 +660,13 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
     if (countsAsKhums) {
       await applyKhumsPaymentToSnapshot(finalPKR, targetKhumsYear);
     }
+    if (recurringItemIds[item.id]) {
+      await promoteTransactionToMonthlyRoster(newTx);
+      syncActiveSponsorshipsToRoster()
+        .then(() => db.roster_items.toArray())
+        .then(r => setRosterItems(r.filter(x => x.isActive)))
+        .catch(() => {});
+    }
 
     setStagedItems(removeStagedInboxItem(item.id));
     notifyStatus(`Posted ${formatCurrency(item.amount, item.currency)} to Ledger!`);
@@ -795,6 +803,8 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
         if (batchRosterIds.length === 1) {
           await db.transactions.update(newTx.id, { rosterItemId: batchRosterIds[0] });
         }
+      } else if (recurringItemIds[item.id]) {
+        await promoteTransactionToMonthlyRoster(newTx);
       }
       const isLoanRepayBatchItem =
         item.direction === 'TRANSFER' &&
@@ -1241,15 +1251,28 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                               })
                             )}
                           </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setExpandedRosterPickerIds(prev => ({ ...prev, [item.id]: !isExpanded }))
-                            }
-                            className="text-[11px] font-semibold text-cyan-400 hover:text-cyan-300 shrink-0"
-                          >
-                            {isExpanded ? 'Hide Schedules' : '+ Link 1-to-Many'}
-                          </button>
+                          <div className="flex items-center gap-3 shrink-0">
+                            <label className="flex items-center gap-1 text-[11px] font-semibold text-amber-300 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(recurringItemIds[item.id])}
+                                onChange={e =>
+                                  setRecurringItemIds(prev => ({ ...prev, [item.id]: e.target.checked }))
+                                }
+                                className="rounded border-slate-600 text-amber-500"
+                              />
+                              <span>Monthly Recurring</span>
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedRosterPickerIds(prev => ({ ...prev, [item.id]: !isExpanded }))
+                              }
+                              className="text-[11px] font-semibold text-cyan-400 hover:text-cyan-300 shrink-0"
+                            >
+                              {isExpanded ? 'Hide Schedules' : '+ Link 1-to-Many'}
+                            </button>
+                          </div>
                         </div>
 
                         {isExpanded && (

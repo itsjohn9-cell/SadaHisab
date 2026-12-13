@@ -131,9 +131,24 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
     [allTransactions, selectedMonth]
   );
 
+  const prevMonthStr = useMemo(() => {
+    const [y, m] = selectedMonth.split('-').map(Number);
+    return new Date(y, m - 2, 1).toISOString().slice(0, 7);
+  }, [selectedMonth]);
+
   const report = useMemo(
     () => buildMonthlyRosterReport(draftItems, allTransactions, selectedMonth),
     [draftItems, allTransactions, selectedMonth]
+  );
+
+  const prevReport = useMemo(
+    () => buildMonthlyRosterReport(draftItems, allTransactions, prevMonthStr),
+    [draftItems, allTransactions, prevMonthStr]
+  );
+
+  const prevResolutionById = useMemo(
+    () => new Map(prevReport.rows.map(r => [r.item.id, r])),
+    [prevReport]
   );
 
   const resolutionById = useMemo(
@@ -876,13 +891,19 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
                   <th className="py-2.5 px-4">Item</th>
                   <th className="py-2.5 px-3">Status</th>
                   <th className="py-2.5 px-3 text-right">Planned</th>
+                  <th className="py-2.5 px-3 text-right">Prev ({prevMonthStr})</th>
                   <th className="py-2.5 px-3 text-right">Actual Sent</th>
+                  <th className="py-2.5 px-3 text-right">MoM Diff</th>
                   <th className="py-2.5 px-3 text-right">Sent (PKR)</th>
                   <th className="py-2.5 px-4">Linked Details</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/70">
-                {report.rows.map(row => (
+                {report.rows.map(row => {
+                  const prevRow = prevResolutionById.get(row.item.id);
+                  const prevAmt = prevRow?.actualSentAmount || 0;
+                  const diff = row.actualSentAmount > 0 && prevAmt > 0 ? Math.round((row.actualSentAmount - prevAmt) * 100) / 100 : null;
+                  return (
                   <tr key={row.item.id} className="hover:bg-slate-800/40">
                     <td className="py-3 px-4">
                       <div className="font-bold text-white">{row.item.name}</div>
@@ -906,10 +927,24 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
                     <td className="py-3 px-3 text-right font-mono text-slate-300">
                       {row.item.defaultAmount.toLocaleString()} {row.item.currency}
                     </td>
+                    <td className="py-3 px-3 text-right font-mono text-slate-400">
+                      {prevAmt > 0 ? `${prevAmt.toLocaleString()} ${row.item.currency}` : '—'}
+                    </td>
                     <td className="py-3 px-3 text-right font-mono font-bold text-emerald-400">
                       {row.actualSentAmount > 0
                         ? `${row.actualSentAmount.toLocaleString()} ${row.item.currency}`
                         : '—'}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono text-[11px]">
+                      {diff === null ? (
+                        <span className="text-slate-500">—</span>
+                      ) : diff === 0 ? (
+                        <span className="text-slate-400">0</span>
+                      ) : (
+                        <span className={diff > 0 ? 'text-rose-400' : 'text-emerald-400'}>
+                          {diff > 0 ? '+' : ''}{diff.toLocaleString()} {row.item.currency}
+                        </span>
+                      )}
                     </td>
                     <td className="py-3 px-3 text-right font-mono text-slate-200">
                       {row.actualSentPKR > 0 ? `₨ ${Math.round(row.actualSentPKR).toLocaleString()}` : '—'}
@@ -934,7 +969,8 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
                       )}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
