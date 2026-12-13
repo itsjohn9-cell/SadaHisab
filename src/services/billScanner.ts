@@ -244,9 +244,16 @@ export function parseExtractedReceiptText(rawText: string, engine: 'LOCAL_PDF' |
     merchant = 'ADDC Abu Dhabi Distribution';
     category = 'Bills & Utilities';
     currency = 'AED';
-  } else if (lower.includes('muhammadi')) {
-    merchant = 'Muhammadi Welfare Trust';
+  } else if (lower.includes('muhammadi') || lower.includes('shaukat') || lower.includes('al qaim')) {
+    merchant = lower.includes('shaukat') ? 'Shaukat Khanum' : lower.includes('al qaim') ? 'Al Qaim' : 'Muhammadi Welfare Trust';
     category = 'Donation & Welfare';
+  } else if (/smiles food|talabat|deliveroo|noon food|careem food|shawarma|restaurant|grills|biryani/i.test(rawText)) {
+    const confirmedByMatch = rawText.match(/(?:confirmed by|ordered from)\s+([A-Za-z0-9\s&'\-\.]{3,45})/i);
+    merchant = confirmedByMatch ? confirmedByMatch[1].replace(/[!\n\r]+$/, '').trim() : 'Food & Dining';
+    category = 'Food & Dining';
+  } else if (/\bsent to\s+([A-Za-z0-9\s&'\-\.]{3,45})/i.test(rawText)) {
+    const sentMatch = rawText.match(/\bsent to\s+([A-Za-z0-9\s&'\-\.]{3,45})/i);
+    merchant = sentMatch ? sentMatch[1].trim() : merchant;
   } else {
     // Look for labeled description/merchant lines first (common in bank app screenshots)
     const descIdx = lines.findIndex(l =>
@@ -290,7 +297,7 @@ export function parseExtractedReceiptText(rawText: string, engine: 'LOCAL_PDF' |
     }
   }
 
-  // Extract Total Amount (prioritize labeled Amount / Total across newlines, exclude Balance amount)
+  // Extract Total Amount (prioritize labeled Amount / Total across newlines, then Currency+Number, exclude Balance amount)
   if (totalAmount === 0) {
     const labeledMatch = rawText.match(
       /(?:^|\n)\s*(?:Grand Total|Net Amount|Total Amount|Amount Due|Amount Paid|Total|Amount)\s*[:=\n\r\s]*(?:Rs\.?|PKR|AED|USD|\$|£|Ð|Đ|D)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i
@@ -298,15 +305,24 @@ export function parseExtractedReceiptText(rawText: string, engine: 'LOCAL_PDF' |
     if (labeledMatch) {
       totalAmount = parseFloat(labeledMatch[1].replace(/,/g, '')) || 0;
     } else {
-      // Fallback: exclude Balance lines, then pick highest comma/decimal amount
+      // Check explicit Currency + Number (handles integers like "AED 36" or "PKR 3,500")
       const withoutBalance = lines
         .filter((l, idx) => !/balance/i.test(l) && !(idx > 0 && /balance/i.test(lines[idx - 1])))
         .join('\n');
-      const nums = withoutBalance.match(/[0-9][0-9,]*\.[0-9]{2}/g);
-      if (nums) {
-        const parsedNums = nums.map(n => parseFloat(n.replace(/,/g, ''))).filter(n => n > 0 && n < 100000000);
-        if (parsedNums.length > 0) {
-          totalAmount = Math.max(...parsedNums);
+      const curNumMatches = [...withoutBalance.matchAll(/(?:AED|PKR|Rs\.?|USD|GBP|SAR)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/gi)];
+      if (curNumMatches.length > 0) {
+        const vals = curNumMatches
+          .map(m => parseFloat(m[1].replace(/,/g, '')))
+          .filter(n => n > 0 && n < 100000000);
+        if (vals.length > 0) totalAmount = Math.max(...vals);
+      }
+      if (totalAmount === 0) {
+        const nums = withoutBalance.match(/[0-9][0-9,]*\.[0-9]{2}/g);
+        if (nums) {
+          const parsedNums = nums.map(n => parseFloat(n.replace(/,/g, ''))).filter(n => n > 0 && n < 100000000);
+          if (parsedNums.length > 0) {
+            totalAmount = Math.max(...parsedNums);
+          }
         }
       }
     }

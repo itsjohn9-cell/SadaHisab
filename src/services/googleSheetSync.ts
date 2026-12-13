@@ -800,15 +800,14 @@ function doPost(e) {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = getLedgerSheet(ss);
     
-    if (payload.action === "ADD_TRANSACTION" && payload.row) {
-      sheet.appendRow(payload.row);
-    } else if (payload.action === "UPSERT_TRANSACTION" && payload.row && payload.txId) {
+    if ((payload.action === "ADD_TRANSACTION" || payload.action === "UPSERT_TRANSACTION") && payload.row) {
       var data = sheet.getDataRange().getValues();
-      var idCol = data.length > 0 ? data[0].indexOf("Tx ID") : -1;
+      var hdr0 = data.length > 0 ? data[0].map(function(h) { return String(h).trim().toLowerCase(); }) : [];
+      var idCol = hdr0.indexOf("tx id");
       var updated = false;
-      if (idCol >= 0) {
+      if (idCol >= 0 && payload.txId) {
         for (var r = 1; r < data.length; r++) {
-          if (String(data[r][idCol]) === String(payload.txId)) {
+          if (String(data[r][idCol]).trim() === String(payload.txId).trim()) {
             sheet.getRange(r + 1, 1, 1, payload.row.length).setValues([payload.row]);
             updated = true;
             break;
