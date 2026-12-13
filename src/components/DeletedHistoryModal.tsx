@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Account, AppSecuritySettings, DeletedTransaction, TransactionRevision } from '../types';
+import { Account, AppSecuritySettings, DeletedTransaction, TimeMachineSnapshot, TransactionRevision } from '../types';
 import { db } from '../db/db';
 import {
   getRestorableDeletedTransactions,
@@ -31,9 +31,10 @@ export const DeletedHistoryModal: React.FC<DeletedHistoryModalProps> = ({
   onRefreshData,
   isPrivacyMasked = false
 }) => {
-  const [activeTab, setActiveTab] = useState<'DELETED' | 'REVISIONS'>('DELETED');
+  const [activeTab, setActiveTab] = useState<'DELETED' | 'REVISIONS' | 'SNAPSHOTS'>('DELETED');
   const [items, setItems] = useState<DeletedTransaction[]>([]);
   const [revisions, setRevisions] = useState<TransactionRevision[]>([]);
+  const [snapshots, setSnapshots] = useState<TimeMachineSnapshot[]>([]);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -46,13 +47,15 @@ export const DeletedHistoryModal: React.FC<DeletedHistoryModalProps> = ({
   const loadData = async () => {
     setLoading(true);
     try {
-      const [delList, revList, secRow] = await Promise.all([
+      const [delList, revList, snapList, secRow] = await Promise.all([
         getRestorableDeletedTransactions(),
         getTransactionRevisions(),
+        db.time_machine_snapshots.toArray(),
         db.app_settings.get('security_settings')
       ]);
       setItems(delList);
       setRevisions(revList);
+      setSnapshots(snapList.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || '')));
       const sec = (secRow?.value as AppSecuritySettings | undefined) || null;
       setSecuritySettings(sec);
       if (!sec?.isAppLockEnabled || !sec?.pinHash) {
@@ -115,7 +118,17 @@ export const DeletedHistoryModal: React.FC<DeletedHistoryModalProps> = ({
     if (!ensureAuthorized()) return;
     setBusyId(item.id);
     try {
-      await restoreDeletedTransaction(item.id);
+      const res = await restoreDeletedTransaction(item.id, false);
+      if (!res.restored && res.duplicateTx) {
+        const confirmDup = await requestAppConfirm(
+          `A matching transaction (${res.duplicateTx.amount} ${res.duplicateTx.currency} on ${res.duplicateTx.date}) already exists in your ledger! Restore anyway as a second entry?`
+        );
+        if (!confirmDup) {
+          showAppToast('Skipped duplicate restore — existing transaction kept.', 'info');
+          return;
+        }
+        await restoreDeletedTransaction(item.id, true);
+      }
       await loadData();
       onRefreshData();
       showAppToast('Transaction restored across Accounts, Bills & Khums.', 'success');
@@ -309,6 +322,17 @@ export const DeletedHistoryModal: React.FC<DeletedHistoryModalProps> = ({
           >
             Edit &amp; Audit Log ({revisions.length})
           </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('SNAPSHOTS')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+              activeTab === 'SNAPSHOTS'
+                ? 'bg-purple-600 text-white'
+                : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+            }`}
+          >
+            Global Snapshots ({snapshots.length})
+          </button>
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-2.5">
@@ -399,7 +423,8 @@ export const DeletedHistoryModal: React.FC<DeletedHistoryModalProps> = ({
                 );
               })
             )
-          ) : revisions.length === 0 ? (
+          ) : activeTab === 'REVISIONS' ? (
+            revisions.length === 0 ? (
             <div className="py-12 text-center space-y-2">
               <History className="h-8 w-8 text-slate-600 mx-auto" />
               <p className="text-sm font-semibold text-slate-300">No edit or audit revisions yet</p>
@@ -447,6 +472,37 @@ export const DeletedHistoryModal: React.FC<DeletedHistoryModalProps> = ({
                     <span>Rollback</span>
                   </button>
                 )}
+              </div>
+            ))
+          )) : snapshots.length === 0 ? (
+            <div className="py-12 text-center space-y-2">
+              <History className="h-8 w-8 text-slate-600 mx-auto" />
+              <p className="text-sm font-semibold text-slate-300">No global snapshots yet</p>
+              <p className="text-xs text-slate-500">
+                Time Machine &amp; auto-backup snapshots across all accounts, schedules, and Khums appear here.
+              </p>
+            </div>
+          ) : (
+            snapshots.map(snap => (
+              <div
+                key={snap.id}
+                className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 flex items-center justify-between gap-3"
+              >
+                <div className="space-y-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="px-1.5 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-800/60 text-[10px] font-bold">
+                      {snap.triggerType}
+                    </span>
+                    <span className="text-xs font-bold text-white truncate">{snap.label}</span>
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    {new Date(snap.timestamp).toLocaleString()} &bull; {snap.accountsCount} Accounts &bull;{' '}
+                    {snap.transactionsCount} Transactions
+                  </div>
+                </div>
+                <div className="text-right font-mono text-[11px] font-semibold text-purple-300 shrink-0">
+                  {snap.accountsCount} accts • {snap.transactionsCount} txs
+                </div>
               </div>
             ))
           )}

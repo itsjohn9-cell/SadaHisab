@@ -69,6 +69,9 @@ const VoiceLoggerModal = React.lazy(() =>
 const GoogleSheetSyncModal = React.lazy(() =>
   import('./components/GoogleSheetSyncModal').then(m => ({ default: m.GoogleSheetSyncModal }))
 );
+const DeletedHistoryModal = React.lazy(() =>
+  import('./components/DeletedHistoryModal').then(m => ({ default: m.DeletedHistoryModal }))
+);
 
 const BillsAndLedgerView = React.lazy(() =>
   import('./components/BillsAndLedgerView').then(m => ({ default: m.BillsAndLedgerView }))
@@ -141,6 +144,7 @@ export const App: React.FC = () => {
   const [isVoiceLoggerOpen, setIsVoiceLoggerOpen] = useState(false);
   const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
   const [isGoogleSheetModalOpen, setIsGoogleSheetModalOpen] = useState(false);
+  const [isGlobalHistoryOpen, setIsGlobalHistoryOpen] = useState(false);
   const [focusKhumsPay, setFocusKhumsPay] = useState(false);
   const [billsLedgerSubTab, setBillsLedgerSubTab] = useState<'bills' | 'ledger' | 'sponsorships'>('ledger');
   const [billsLedgerFilter, setBillsLedgerFilter] = useState<'ALL' | 'NEEDS_REVIEW' | 'KHUMS'>('ALL');
@@ -589,6 +593,7 @@ export const App: React.FC = () => {
         setIsOriginalCurrencyMode={setIsOriginalCurrencyMode}
         onOpenPlusMenu={() => openPlusMenu('MENU')}
         onOpenSecurityModal={() => setIsSecurityModalOpen(true)}
+        onOpenVersionHistory={() => setIsGlobalHistoryOpen(true)}
         onSyncFX={handleSyncFX}
         isSyncingFX={isSyncingFX}
         isPrivacyMasked={isPrivacyMasked}
@@ -962,6 +967,16 @@ export const App: React.FC = () => {
         onRefreshData={refreshAllData}
         showToast={showToast}
       />
+
+      <React.Suspense fallback={null}>
+        <DeletedHistoryModal
+          isOpen={isGlobalHistoryOpen}
+          onClose={() => setIsGlobalHistoryOpen(false)}
+          accounts={accounts}
+          onRefreshData={refreshAllData}
+          isPrivacyMasked={isPrivacyMasked}
+        />
+      </React.Suspense>
       </React.Suspense>
       <AppFeedbackHost />
     </div>

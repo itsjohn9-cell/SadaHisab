@@ -103,11 +103,22 @@ describe('Transaction Lifecycle & Deleted History', () => {
     expect(restorable[0].originalTxId).toBe('tx-khums-474');
 
     // Restore brings it back across transactions, ADCB, and Khums
-    await restoreDeletedTransaction(restorable[0].id);
+    const restoreRes = await restoreDeletedTransaction(restorable[0].id);
+    expect(restoreRes.restored).toBe(true);
     expect(await db.transactions.get('tx-khums-474')).toBeDefined();
     expect((await db.accounts.get('adcb-aed'))?.currentBalance).toBeCloseTo(1000 - 474.04, 2);
     expect((await db.khums_snapshots.get(2026))?.khumsPaidPKR).toBeCloseTo(35671.51, 2);
     expect(await getRestorableDeletedTransactions()).toHaveLength(0);
+
+    // Duplicate-safe restore guard: if a matching tx already exists, restoreDeletedTransaction blocks duplicate
+    const dupDeleted = await deleteTransactionWithHistory('tx-khums-474', 'Khums');
+    await db.transactions.put({
+      ...(dupDeleted!.transaction),
+      id: 'tx-khums-474-copy'
+    });
+    const blockedRes = await restoreDeletedTransaction(dupDeleted!.id, false);
+    expect(blockedRes.restored).toBe(false);
+    expect(blockedRes.duplicateTx?.id).toBe('tx-khums-474-copy');
   });
 
   it('purges from visible history while keeping sync tombstone', async () => {

@@ -147,11 +147,30 @@ export async function deleteTransactionWithHistory(
  * re-apply Khums payment delta if applicable, recalculate balances,
  * and re-push to Google Sheet.
  */
-export async function restoreDeletedTransaction(deletedId: string): Promise<Transaction | null> {
+export async function restoreDeletedTransaction(
+  deletedId: string,
+  allowDuplicate = false
+): Promise<{ restored: boolean; transaction: Transaction | null; duplicateTx?: Transaction }> {
   const entry = await db.deleted_transactions.get(deletedId);
-  if (!entry) return null;
+  if (!entry) return { restored: false, transaction: null };
 
   const tx = entry.transaction;
+  if (!allowDuplicate) {
+    const existingAll = await db.transactions.toArray();
+    const fp = buildTransactionFingerprint(tx);
+    const duplicate = existingAll.find(
+      t =>
+        t.id === tx.id ||
+        buildTransactionFingerprint(t) === fp ||
+        (t.date === tx.date &&
+          t.currency === tx.currency &&
+          Math.abs(Number(t.amount || 0) - Number(tx.amount || 0)) < 0.01)
+    );
+    if (duplicate) {
+      return { restored: false, transaction: null, duplicateTx: duplicate };
+    }
+  }
+
   await db.transactions.put(tx);
   await db.deleted_transactions.delete(deletedId);
 
@@ -171,7 +190,7 @@ export async function restoreDeletedTransaction(deletedId: string): Promise<Tran
     summary: `Restored ${tx.amount} ${tx.currency} (${tx.merchantOrRecipient || tx.category})`
   });
 
-  return tx;
+  return { restored: true, transaction: tx };
 }
 
 /**

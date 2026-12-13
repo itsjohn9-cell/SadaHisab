@@ -19,7 +19,8 @@ import {
   Settings,
   MessageSquareText,
   Landmark,
-  CreditCard
+  CreditCard,
+  History
 } from 'lucide-react';
 import { DisplayCurrency } from '../types';
 import { SadaLogo } from './SadaLogo';
@@ -65,6 +66,7 @@ interface NavbarProps {
   setIsOriginalCurrencyMode?: (v: boolean) => void;
   onOpenPlusMenu: () => void;
   onOpenSecurityModal: () => void;
+  onOpenVersionHistory?: () => void;
   onSyncFX: () => void;
   isSyncingFX: boolean;
   isPrivacyMasked: boolean;
@@ -87,6 +89,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   setIsOriginalCurrencyMode,
   onOpenPlusMenu,
   onOpenSecurityModal,
+  onOpenVersionHistory,
   onSyncFX,
   isSyncingFX,
   isPrivacyMasked,
@@ -337,6 +340,18 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               <RefreshCw className={`h-4 w-4 text-cyan-400 ${isSyncingFX ? 'animate-spin' : ''}`} />
             </button>
+
+            {onOpenVersionHistory && (
+              <button
+                type="button"
+                onClick={onOpenVersionHistory}
+                className="flex p-1.5 sm:p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 transition"
+                title="Global Version History & Deleted Items"
+                aria-label="Global Version History"
+              >
+                <History className="h-4 w-4" />
+              </button>
+            )}
 
             <button
               type="button"

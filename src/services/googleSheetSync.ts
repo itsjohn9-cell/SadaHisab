@@ -1194,6 +1194,11 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
   const deletedRows = await db.deleted_transactions.toArray();
   const deletedTxIds = new Set<string>(deletedRows.map(d => d.originalTxId));
   const deletedFingerprints = new Set<string>(deletedRows.map(d => d.fingerprint));
+  const deletedLooseFingerprints = new Set<string>(
+    deletedRows.map(
+      d => `${d.transaction?.date || ''}|${Number(d.transaction?.amount || 0).toFixed(2)}|${d.transaction?.currency || ''}`
+    )
+  );
   const pendingOutboxTxIds = getPendingOutboxTxIds();
   const accounts = await db.accounts.toArray();
   let importedCount = 0;
@@ -1320,7 +1325,12 @@ export async function processGoogleSheetRows(rows: any[][]): Promise<{
       sourceAccountId: txType === 'INCOME' ? undefined : accountId,
       destinationAccountId: txType === 'INCOME' ? accountId : destAccountId
     });
-    if ((rowTxId && deletedTxIds.has(rowTxId)) || deletedFingerprints.has(rowFingerprint)) {
+    const looseFingerprint = `${date}|${Number(amount).toFixed(2)}|${currency}`;
+    if (
+      (rowTxId && deletedTxIds.has(rowTxId)) ||
+      deletedFingerprints.has(rowFingerprint) ||
+      deletedLooseFingerprints.has(looseFingerprint)
+    ) {
       duplicateCount++;
       continue;
     }
