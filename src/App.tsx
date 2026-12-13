@@ -148,8 +148,9 @@ export const App: React.FC = () => {
   const [billsCardLast4Filter, setBillsCardLast4Filter] = useState<'ALL' | string>('ALL');
   const [pastedClipboardText, setPastedClipboardText] = useState('');
 
-  // Display Currency (PKR | AED | USD)
+  // Display Currency (Original Currencies by default on every app open, or PKR | AED | USD)
   const [primaryCurrency, setPrimaryCurrency] = useState<DisplayCurrency>('PKR');
+  const [isOriginalCurrencyMode, setIsOriginalCurrencyMode] = useState<boolean>(true);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Feature Toggles & 30-day usage tracker
@@ -584,6 +585,8 @@ export const App: React.FC = () => {
         }}
         primaryCurrency={primaryCurrency}
         setPrimaryCurrency={setPrimaryCurrency}
+        isOriginalCurrencyMode={isOriginalCurrencyMode}
+        setIsOriginalCurrencyMode={setIsOriginalCurrencyMode}
         onOpenPlusMenu={() => openPlusMenu('MENU')}
         onOpenSecurityModal={() => setIsSecurityModalOpen(true)}
         onSyncFX={handleSyncFX}
@@ -682,6 +685,7 @@ export const App: React.FC = () => {
             khumsSnapshots={khumsSnapshots}
             rosterItems={rosterItems}
             primaryCurrency={primaryCurrency}
+            isOriginalCurrencyMode={isOriginalCurrencyMode}
             onNavigateTab={setActiveTab}
             onQuickAccountEdit={accId => openPlusMenu('ACCOUNT_AMOUNT', accId)}
             onOpenPayKhums={() => {
@@ -726,6 +730,7 @@ export const App: React.FC = () => {
             onOpenNewBill={() => openPlusMenu('NEW_BILL')}
             onNavigateToCoordinators={() => handleLaunchOptionalFeature('coordinators', 'coordinators')}
             isPrivacyMasked={isPrivacyMasked}
+            isOriginalCurrencyMode={isOriginalCurrencyMode}
           />
         )}
 
@@ -736,6 +741,7 @@ export const App: React.FC = () => {
             transactions={transactions}
             fxRates={fxRates}
             primaryCurrency={primaryCurrency}
+            isOriginalCurrencyMode={isOriginalCurrencyMode}
             isPrivacyMasked={isPrivacyMasked}
             onRefreshData={refreshAllData}
             onOpenAccountStatement={(acc, cardLast4) => {
@@ -755,6 +761,7 @@ export const App: React.FC = () => {
             transactions={transactions}
             fxRates={fxRates}
             primaryCurrency={primaryCurrency}
+            isOriginalCurrencyMode={isOriginalCurrencyMode}
             isPrivacyMasked={isPrivacyMasked}
             onRefreshData={refreshAllData}
             onOpenPayCard={cardId => openPlusMenu('ACCOUNT_AMOUNT', cardId)}

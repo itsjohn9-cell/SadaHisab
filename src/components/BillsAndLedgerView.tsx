@@ -18,6 +18,7 @@ interface BillsAndLedgerViewProps {
   onOpenNewBill: () => void;
   onNavigateToCoordinators: () => void;
   isPrivacyMasked: boolean;
+  isOriginalCurrencyMode?: boolean;
 }
 
 export const BillsAndLedgerView: React.FC<BillsAndLedgerViewProps> = ({
@@ -32,7 +33,8 @@ export const BillsAndLedgerView: React.FC<BillsAndLedgerViewProps> = ({
   onOpenAddTransaction,
   onOpenNewBill,
   onNavigateToCoordinators,
-  isPrivacyMasked
+  isPrivacyMasked,
+  isOriginalCurrencyMode = true
 }) => {
   const [subTab, setSubTab] = useState<'bills' | 'ledger' | 'sponsorships'>(initialSubTab);
 
@@ -115,6 +117,7 @@ export const BillsAndLedgerView: React.FC<BillsAndLedgerViewProps> = ({
           onOpenAddModal={onOpenAddTransaction}
           onRefreshData={onRefreshData}
           isPrivacyMasked={isPrivacyMasked}
+          isOriginalCurrencyMode={isOriginalCurrencyMode}
         />
       )}
 

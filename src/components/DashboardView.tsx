@@ -80,6 +80,7 @@ interface DashboardViewProps {
   khumsSnapshots: KhumsSnapshot[];
   rosterItems: RosterItem[];
   primaryCurrency: DisplayCurrency;
+  isOriginalCurrencyMode?: boolean;
   onNavigateTab: (tab: NavTabType) => void;
   onQuickAccountEdit: (accountId: string) => void;
   onOpenPayKhums: () => void;
@@ -100,6 +101,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   khumsSnapshots,
   rosterItems,
   primaryCurrency,
+  isOriginalCurrencyMode = true,
   onNavigateTab,
   onQuickAccountEdit,
   onOpenPayKhums,
@@ -602,10 +604,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </button>
             </div>
             <div className="text-3xl sm:text-4xl font-extrabold text-white font-mono tracking-tight tabular-nums">
-              {formatCurrencyMasked(
-                toDisplay(heroMode === 'LIQUID' ? metrics.spendableCashPKR : metrics.totalNetWorthPKR),
-                primaryCurrency,
-                isPrivacyMasked
+              {isOriginalCurrencyMode ? (() => {
+                const relevantAccounts = accounts.filter(acc =>
+                  heroMode === 'LIQUID'
+                    ? !acc.isCustodial && acc.type !== 'CREDIT_CARD' && acc.type !== 'TRANSIT' && acc.type !== 'STORE_WALLET' && acc.type !== 'POINTS' && (acc.currentBalance || 0) > 0
+                    : !acc.isCustodial
+                );
+                const byCur = new Map<Currency, number>();
+                for (const acc of relevantAccounts) {
+                  const val = acc.type === 'CREDIT_CARD' ? -(acc.currentBalance || 0) : (acc.currentBalance || 0);
+                  byCur.set(acc.currency, (byCur.get(acc.currency) || 0) + val);
+                }
+                const parts = Array.from(byCur.entries())
+                  .filter(([, val]) => Math.abs(val) > 0.01)
+                  .map(([cur, val]) => formatCurrencyMasked(val, cur, isPrivacyMasked));
+                return parts.length > 0 ? (
+                  <span className="text-xl sm:text-2xl flex flex-wrap gap-x-4 gap-y-1">
+                    {parts.map((p, i) => (
+                      <span key={i}>{p}</span>
+                    ))}
+                  </span>
+                ) : (
+                  formatCurrencyMasked(0, primaryCurrency, isPrivacyMasked)
+                );
+              })() : (
+                formatCurrencyMasked(
+                  toDisplay(heroMode === 'LIQUID' ? metrics.spendableCashPKR : metrics.totalNetWorthPKR),
+                  primaryCurrency,
+                  isPrivacyMasked
+                )
               )}
             </div>
             <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] font-mono tabular-nums">

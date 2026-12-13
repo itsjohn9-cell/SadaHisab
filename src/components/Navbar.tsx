@@ -61,6 +61,8 @@ interface NavbarProps {
   setActiveTab: (tab: NavTabType) => void;
   primaryCurrency: DisplayCurrency;
   setPrimaryCurrency: (c: DisplayCurrency) => void;
+  isOriginalCurrencyMode?: boolean;
+  setIsOriginalCurrencyMode?: (v: boolean) => void;
   onOpenPlusMenu: () => void;
   onOpenSecurityModal: () => void;
   onSyncFX: () => void;
@@ -81,6 +83,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   setActiveTab,
   primaryCurrency,
   setPrimaryCurrency,
+  isOriginalCurrencyMode = true,
+  setIsOriginalCurrencyMode,
   onOpenPlusMenu,
   onOpenSecurityModal,
   onSyncFX,
@@ -242,21 +246,49 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Right Controls: Display Currency (PKR | AED | USD), Privacy, Lock, + Add */}
           <div className="flex items-center space-x-0.5 sm:space-x-2 shrink-0 min-w-0">
             <div className="flex items-center bg-slate-100 dark:bg-slate-950 p-0.5 rounded-full border border-slate-200/80 dark:border-slate-800 text-[10px] sm:text-xs font-bold">
-              {(['PKR', 'AED', 'USD'] as DisplayCurrency[]).map(cur => (
+              {setIsOriginalCurrencyMode && (
                 <button
-                  key={cur}
                   type="button"
-                  onClick={() => setPrimaryCurrency(cur)}
-                  className={`px-1 sm:px-2.5 py-0.5 sm:py-1 rounded-full transition ${
-                    primaryCurrency === cur
-                      ? 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-400 shadow-sm border border-slate-200/80 dark:border-slate-700'
+                  onClick={() => setIsOriginalCurrencyMode(true)}
+                  className={`px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-full transition ${
+                    isOriginalCurrencyMode
+                      ? 'bg-white dark:bg-slate-800 text-cyan-700 dark:text-cyan-300 shadow-sm border border-slate-200/80 dark:border-slate-700'
                       : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
-                  title={`Show all totals in ${cur}`}
+                  title="Show each account and transaction in its original currency"
                 >
-                  {cur}
+                  ORIG
                 </button>
-              ))}
+              )}
+              {(['PKR', 'AED', 'USD'] as DisplayCurrency[]).map(cur => {
+                const isSelected = !isOriginalCurrencyMode && primaryCurrency === cur;
+                return (
+                  <button
+                    key={cur}
+                    type="button"
+                    onClick={() => {
+                      if (isSelected && setIsOriginalCurrencyMode) {
+                        setIsOriginalCurrencyMode(true);
+                      } else {
+                        setPrimaryCurrency(cur);
+                        setIsOriginalCurrencyMode?.(false);
+                      }
+                    }}
+                    className={`px-1 sm:px-2.5 py-0.5 sm:py-1 rounded-full transition ${
+                      isSelected
+                        ? 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-400 shadow-sm border border-slate-200/80 dark:border-slate-700'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    }`}
+                    title={
+                      isSelected
+                        ? `Unselect ${cur} to return to original currencies`
+                        : `Convert all totals to ${cur}`
+                    }
+                  >
+                    {cur}
+                  </button>
+                );
+              })}
             </div>
 
             {onSyncSheetNow && (

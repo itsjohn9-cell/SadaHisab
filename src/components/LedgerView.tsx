@@ -62,6 +62,7 @@ interface LedgerViewProps {
   onOpenAddModal: () => void;
   onRefreshData: () => void;
   isPrivacyMasked?: boolean;
+  isOriginalCurrencyMode?: boolean;
 }
 
 export const LedgerView: React.FC<LedgerViewProps> = ({
@@ -73,7 +74,8 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   initialCardLast4Filter = 'ALL',
   onOpenAddModal,
   onRefreshData,
-  isPrivacyMasked = false
+  isPrivacyMasked = false,
+  isOriginalCurrencyMode = true
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'CREDIT_CARD' | TransactionType>('ALL');
@@ -773,15 +775,34 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-4 font-mono">
-            <span className="text-emerald-400">
-              In: +{formatCurrencyMasked(summaryPKR.income, 'PKR', isPrivacyMasked)}
-            </span>
-            <span className="text-rose-400">
-              Out: -{formatCurrencyMasked(summaryPKR.expense, 'PKR', isPrivacyMasked)}
-            </span>
-            <span className="text-slate-200 font-bold">
-              Net: {formatCurrencyMasked(summaryPKR.net, 'PKR', isPrivacyMasked)}
-            </span>
+            {isOriginalCurrencyMode ? (() => {
+              const curMap = new Map<Currency, { inc: number; exp: number }>();
+              for (const t of filteredTransactions) {
+                const entry = curMap.get(t.currency) || { inc: 0, exp: 0 };
+                if (t.type === 'INCOME') entry.inc += Number(t.amount || 0);
+                else if (t.type === 'EXPENSE' || t.type === 'CREDIT_CARD_SWIPE') entry.exp += Number(t.amount || 0);
+                curMap.set(t.currency, entry);
+              }
+              return Array.from(curMap.entries()).map(([cur, v]) => (
+                <span key={cur} className="text-xs text-slate-200">
+                  <strong className="text-cyan-300">{cur}</strong>:{' '}
+                  <span className="text-emerald-400">+{formatCurrencyMasked(v.inc, cur, isPrivacyMasked)}</span> /{' '}
+                  <span className="text-rose-400">-{formatCurrencyMasked(v.exp, cur, isPrivacyMasked)}</span>
+                </span>
+              ));
+            })() : (
+              <>
+                <span className="text-emerald-400">
+                  In: +{formatCurrencyMasked(summaryPKR.income, 'PKR', isPrivacyMasked)}
+                </span>
+                <span className="text-rose-400">
+                  Out: -{formatCurrencyMasked(summaryPKR.expense, 'PKR', isPrivacyMasked)}
+                </span>
+                <span className="text-slate-200 font-bold">
+                  Net: {formatCurrencyMasked(summaryPKR.net, 'PKR', isPrivacyMasked)}
+                </span>
+              </>
+            )}
           </div>
         </div>
 
@@ -940,7 +961,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                         {isIn ? '+' : isOut ? '-' : ''}
                         {formatCurrencyMasked(tx.amount, tx.currency, isPrivacyMasked)}
                       </div>
-                      {tx.currency !== 'PKR' && (
+                      {!isOriginalCurrencyMode && tx.currency !== 'PKR' && (
                         <div className="text-[10px] text-slate-400 font-mono">
                           ≈ {formatCurrencyMasked(getEffectiveTransactionPKR(tx, fxRates), 'PKR', isPrivacyMasked)}
                           {tx.fxLocked ? ' 🔒' : ''}

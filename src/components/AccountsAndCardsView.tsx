@@ -29,6 +29,7 @@ interface AccountsAndCardsViewProps {
   cardMappings?: CardMapping[];
   fxRates: FXRate[];
   primaryCurrency: DisplayCurrency;
+  isOriginalCurrencyMode?: boolean;
   isPrivacyMasked: boolean;
   onRefreshData: () => void;
   onOpenPayCard?: (cardId: string) => void;
@@ -43,6 +44,7 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
   cardMappings: cardMappingsProp,
   fxRates,
   primaryCurrency,
+  isOriginalCurrencyMode = true,
   isPrivacyMasked,
   onRefreshData,
   onOpenPayCard,
@@ -334,7 +336,18 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
             </label>
           )}
           <div className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-mono font-bold text-slate-900 dark:text-white">
-            Total: {formatCurrencyMasked(totalDisplay, primaryCurrency, isPrivacyMasked)}
+            {isOriginalCurrencyMode ? (() => {
+              const byCur = new Map<Currency, number>();
+              for (const acc of filtered) {
+                byCur.set(acc.currency, (byCur.get(acc.currency) || 0) + (acc.currentBalance || 0));
+              }
+              const parts = Array.from(byCur.entries())
+                .filter(([, val]) => Math.abs(val) > 0.005)
+                .map(([cur, val]) => formatCurrencyMasked(val, cur, isPrivacyMasked));
+              return parts.length > 0 ? `Totals: ${parts.join(' • ')}` : 'Total: 0';
+            })() : (
+              <>Total: {formatCurrencyMasked(totalDisplay, primaryCurrency, isPrivacyMasked)}</>
+            )}
           </div>
           <button
             type="button"
@@ -531,7 +544,7 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
                   }`}>
                     {formatCurrencyMasked(acc.currentBalance || 0, acc.currency, isPrivacyMasked)}
                   </div>
-                  {acc.currency !== primaryCurrency && (
+                  {!isOriginalCurrencyMode && acc.currency !== primaryCurrency && (
                     <div className="text-[11px] text-slate-500 font-mono">
                       ≈ {formatCurrencyMasked(displayEquiv, primaryCurrency, isPrivacyMasked)}
                     </div>
