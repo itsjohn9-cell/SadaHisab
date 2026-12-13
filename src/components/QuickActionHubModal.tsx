@@ -604,18 +604,17 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
               <div className="space-y-2">
                 <div>
                   <label className="text-xs text-slate-400">Category / Purpose</label>
-                  <select
+                  <ModernPicker
+                    title="Category / Purpose"
+                    ariaLabel="Balance Update Category Picker"
                     value={balCategory}
-                    onChange={e => setBalCategory(e.target.value)}
-                    className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
-                  >
-                    <option value="Balance Update">Balance Update (General)</option>
-                    {DEFAULT_EXPENSE_CATEGORIES.map(c => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
+                    options={[
+                      { value: 'Balance Update', label: 'Balance Update (General)' },
+                      ...DEFAULT_EXPENSE_CATEGORIES.map(c => ({ value: c, label: c }))
+                    ]}
+                    onChange={val => setBalCategory(val)}
+                    className="mt-1"
+                  />
                 </div>
                 {balCategory === 'Others' && (
                   <input
@@ -1166,17 +1165,14 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="text-xs text-slate-400">Category / Label</label>
-                <select
+                <ModernPicker
+                  title="Bill Category"
+                  ariaLabel="New Bill Category Picker"
                   value={billCategory}
-                  onChange={e => setBillCategory(e.target.value)}
-                  className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
-                >
-                  {DEFAULT_EXPENSE_CATEGORIES.map(c => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
+                  options={DEFAULT_EXPENSE_CATEGORIES.map(c => ({ value: c, label: c }))}
+                  onChange={val => setBillCategory(val)}
+                  className="mt-1"
+                />
               </div>
               <div>
                 <label className="text-xs text-slate-400">Due Day (1–31)</label>

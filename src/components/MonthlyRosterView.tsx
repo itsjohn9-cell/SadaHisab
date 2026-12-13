@@ -26,6 +26,9 @@ import {
   deleteRosterItem 
 } from '../services/rosterEngine';
 import { requestAppConfirm } from '../services/uiFeedback';
+import { filterPaymentAccounts, formatAccountDisplayName, sortAccountsAlphabetically } from '../services/accountDisplay';
+import { CategorySettings, DEFAULT_CATEGORY_SETTINGS, loadCategorySettings, saveCategorySettings } from '../services/categoryService';
+import { ModernPicker } from './ModernPicker';
 
 interface MonthlyRosterViewProps {
   accounts: Account[];
@@ -52,7 +55,8 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
   // New Template Modal state
   const [showAddModal, setShowAddModal] = useState(false);
   const [newItemName, setNewItemName] = useState('');
-  const [newItemCategory, setNewItemCategory] = useState('Donation');
+  const [newItemCategory, setNewItemCategory] = useState('Donation & Welfare');
+  const [categorySettings, setCategorySettings] = useState<CategorySettings>(DEFAULT_CATEGORY_SETTINGS);
   const [newItemAmount, setNewItemAmount] = useState('5000');
   const [newItemCurrency, setNewItemCurrency] = useState<Currency>('PKR');
   const [newItemAccountId, setNewItemAccountId] = useState('al-habib-pkr');
@@ -69,6 +73,7 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
 
   useEffect(() => {
     loadRosterDraft(selectedMonth);
+    loadCategorySettings().then(setCategorySettings).catch(() => {});
   }, [selectedMonth]);
 
   // Navigate months
@@ -522,21 +527,25 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-400 mb-1 font-semibold">Category</label>
-                  <select
+                  <ModernPicker
+                    title="Select Category"
+                    ariaLabel="Roster Category Picker"
                     value={newItemCategory}
-                    onChange={(e) => setNewItemCategory(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white"
-                  >
-                    <option value="Donation">Donation</option>
-                    <option value="School">School</option>
-                    <option value="Van">Van</option>
-                    <option value="Utilities">Utilities</option>
-                    <option value="Bill Payment">Bill Payment</option>
-                    <option value="Family Allowance">Family Allowance</option>
-                    <option value="Wife">Wife</option>
-                    <option value="Rohia">Rohia</option>
-                    <option value="Jhone">Jhone</option>
-                  </select>
+                    options={categorySettings.expenseCategories.map(c => ({ value: c, label: c }))}
+                    onChange={val => setNewItemCategory(val)}
+                    allowAddNew
+                    addNewLabel="Add new category"
+                    onAddNew={async val => {
+                      const trimmed = val.trim();
+                      if (!trimmed) return;
+                      const next: CategorySettings = {
+                        ...categorySettings,
+                        expenseCategories: Array.from(new Set([...categorySettings.expenseCategories, trimmed]))
+                      };
+                      setCategorySettings(next);
+                      await saveCategorySettings(next);
+                    }}
+                  />
                 </div>
 
                 <div>
@@ -580,15 +589,17 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
 
               <div>
                 <label className="block text-slate-400 mb-1 font-semibold">Default Deduction Account</label>
-                <select
+                <ModernPicker
+                  title="Default Deduction Account"
+                  ariaLabel="Roster Account Picker"
                   value={newItemAccountId}
-                  onChange={(e) => setNewItemAccountId(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white"
-                >
-                  {accounts.map(a => (
-                    <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>
-                  ))}
-                </select>
+                  options={sortAccountsAlphabetically(filterPaymentAccounts(accounts)).map(a => ({
+                    value: a.id,
+                    label: `${formatAccountDisplayName(a)} (${a.currency})`,
+                    subtitle: a.type === 'CREDIT_CARD' ? 'Credit Card [CC]' : a.type.replace(/_/g, ' ')
+                  }))}
+                  onChange={val => setNewItemAccountId(val)}
+                />
               </div>
 
               <div>

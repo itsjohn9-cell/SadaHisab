@@ -1174,47 +1174,12 @@ export async function initializeDatabase(): Promise<{ needsOnboarding: boolean }
     await db.app_settings.put({ key: FIX_SHEET_UTC_DATE_SHIFT_2026_12_V1, value: nowIso });
   }
 
-  // Consolidate duplicate Emirates Islamic cards & normalize duplicate categories (Donation, Food & Dining / Eat Out, etc.)
+  // Normalize duplicate categories & merge duplicate ENBD Share cards
   const consolidationDone = await db.app_settings.get(CATEGORY_AND_CARD_CONSOLIDATION_V1_KEY);
   if (!consolidationDone) {
     const nowIso = new Date().toISOString();
 
-    // 1. Merge e-islamic-amazon-aed into e-islamic-aed
-    const eiPrimary = await db.accounts.get('e-islamic-aed');
-    const eiAmazon = await db.accounts.get('e-islamic-amazon-aed');
-    if (eiAmazon) {
-      const allTxs = await db.transactions.toArray();
-      for (const tx of allTxs) {
-        const txPatch: Partial<Transaction> = {};
-        if (tx.sourceAccountId === 'e-islamic-amazon-aed') txPatch.sourceAccountId = 'e-islamic-aed';
-        if (tx.destinationAccountId === 'e-islamic-amazon-aed') txPatch.destinationAccountId = 'e-islamic-aed';
-        if (Object.keys(txPatch).length > 0) {
-          await db.transactions.update(tx.id, txPatch);
-        }
-      }
-      const allCards = await db.card_mappings.toArray();
-      for (const cm of allCards) {
-        if (cm.accountId === 'e-islamic-amazon-aed') {
-          await db.card_mappings.update(cm.id, { accountId: 'e-islamic-aed', updatedAt: nowIso });
-        }
-      }
-      if (eiPrimary) {
-        await db.accounts.update('e-islamic-aed', {
-          name: 'Emirates Islamic Cashback',
-          initialBalance: Math.round(((eiPrimary.initialBalance || 0) + (eiAmazon.initialBalance || 0)) * 100) / 100,
-          notes: 'Combined Emirates Islamic (*2748, *1196)',
-          updatedAt: nowIso
-        });
-        await db.accounts.delete('e-islamic-amazon-aed');
-      } else {
-        await db.accounts.update('e-islamic-amazon-aed', {
-          name: 'Emirates Islamic Cashback',
-          updatedAt: nowIso
-        });
-      }
-    }
-
-    // 1b. Merge any duplicate Emirates NBD Share CREDIT_CARD accounts into endb-share-card-aed
+    // 1. Merge any duplicate Emirates NBD Share CREDIT_CARD accounts into endb-share-card-aed
     const sharePrimary = await db.accounts.get('endb-share-card-aed');
     if (sharePrimary) {
       const allAccsNow = await db.accounts.toArray();
