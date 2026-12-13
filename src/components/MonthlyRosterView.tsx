@@ -18,7 +18,9 @@ import {
   Sparkles,
   ArrowRightLeft
 } from 'lucide-react';
-import { RosterBatchDraftItem, Account, Currency } from '../types';
+import { RosterBatchDraftItem, Account, Currency, FXRate } from '../types';
+import { DEFAULT_FX_RATES } from '../db/defaultData';
+import { convertCurrencySync, getAllFXRates } from '../services/fxService';
 import { 
   generateMonthlyRosterDraft, 
   executeRosterCommit, 
@@ -41,13 +43,18 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
   onRefreshData,
   onNavigateToCoordinators
 }) => {
-  // Current month in YYYY-MM format
+  useEffect(() => {
+    getAllFXRates().then(rates => {
+      if (rates.length > 0) setFxRates(rates);
+    }).catch(() => {});
+  }, []);
   const [selectedMonth, setSelectedMonth] = useState<string>(() => {
     const now = new Date();
     return now.toISOString().slice(0, 7);
   });
 
   const [draftItems, setDraftItems] = useState<RosterBatchDraftItem[]>([]);
+  const [fxRates, setFxRates] = useState<FXRate[]>(DEFAULT_FX_RATES);
   const [isLoading, setIsLoading] = useState(false);
   const [isCommitting, setIsCommitting] = useState(false);
   const [commitSuccessMsg, setCommitSuccessMsg] = useState<string | null>(null);
@@ -201,22 +208,14 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
     })}`;
   };
 
-  // Calculate totals
+  // Calculate totals using live FX rates
   const totals = draftItems.reduce((acc, curr) => {
     if (curr.selected) {
       acc.selectedCount++;
       const months = curr.monthsCovered || 1;
       const effectiveAmount = curr.adjustedAmount * months;
-      if (curr.currency === 'PKR') {
-        acc.totalPKR += effectiveAmount;
-        acc.totalAED += effectiveAmount / 75.31;
-      } else if (curr.currency === 'AED') {
-        acc.totalAED += effectiveAmount;
-        acc.totalPKR += effectiveAmount * 75.31;
-      } else if (curr.currency === 'USD') {
-        acc.totalPKR += effectiveAmount * 276.53;
-        acc.totalAED += (effectiveAmount * 276.53) / 75.31;
-      }
+      acc.totalPKR += convertCurrencySync(effectiveAmount, curr.currency, 'PKR', fxRates);
+      acc.totalAED += convertCurrencySync(effectiveAmount, curr.currency, 'AED', fxRates);
     }
     acc.totalCount++;
     return acc;

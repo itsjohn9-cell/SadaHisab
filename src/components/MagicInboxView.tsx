@@ -23,8 +23,10 @@ import {
   TransactionType,
   CoordinatorGroup,
   TransactionAttachment,
-  FXRate
+  FXRate,
+  RosterItem
 } from '../types';
+import { findMatchingRosterItemsForTransaction } from '../services/rosterMatcher';
 import {
   db,
   deleteReceiptBlob,
@@ -65,7 +67,8 @@ import {
   CreditCard,
   Scale,
   Paperclip,
-  Camera
+  Camera,
+  X
 } from 'lucide-react';
 import { AndroidBridgeModal } from './AndroidBridgeModal';
 import { CardRegistryModal } from './CardRegistryModal';
@@ -123,6 +126,15 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
   const isNativeAndroid = platformBridge.isNative() && platformBridge.getPlatformName() === 'android';
   const [statusBanner, setStatusBanner] = useState<{ type: 'success' | 'warning'; text: string } | null>(null);
   const [coordinatorGroups, setCoordinatorGroups] = useState<CoordinatorGroup[]>([]);
+  const [rosterItems, setRosterItems] = useState<RosterItem[]>([]);
+  const [selectedRosterIdsByItem, setSelectedRosterIdsByItem] = useState<Record<string, string[]>>({});
+  const [expandedRosterPickerIds, setExpandedRosterPickerIds] = useState<Record<string, boolean>>({});
+  const [pendingScheduleLink, setPendingScheduleLink] = useState<{
+    tx: Transaction;
+    matchedIds: Set<string>;
+    selectedIds: Set<string>;
+    monthYM: string;
+  } | null>(null);
   const [fxRates, setFxRates] = useState<FXRate[]>(DEFAULT_FX_RATES);
   const [dismissPromptId, setDismissPromptId] = useState<string | null>(null);
   const [categorySettings, setCategorySettings] = useState<CategorySettings>(DEFAULT_CATEGORY_SETTINGS);
@@ -165,6 +177,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
   useEffect(() => {
     loadBlockedCount();
     db.coordinator_groups.toArray().then(groups => setCoordinatorGroups(groups));
+    db.roster_items.toArray().then(r => setRosterItems(r.filter(x => x.isActive))).catch(() => {});
     getAllFXRates().then(setFxRates).catch(() => {});
     loadCategorySettings().then(setCategorySettings).catch(() => {});
     void handleSyncNativeQueue(false);
@@ -602,7 +615,9 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
       paymentChannel: item.paymentChannel,
       cardLast4: item.cardLast4,
       fuelDetails: item.fuelDetails,
-      description: `Magic Inbox: ${item.rawText.slice(0, 60)}`,
+      description: item.itemizedList?.trim()
+        ? `${item.itemizedList.trim()} • ${item.rawText.slice(0, 400)}`
+        : `Magic Inbox: ${item.rawText.slice(0, 400)}`,
       rawSms: item.rawText,
       itemizedList: item.itemizedList?.trim() || undefined,
       attachments: item.attachments && item.attachments.length > 0 ? item.attachments : undefined,
@@ -644,6 +659,29 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
     setStagedItems(removeStagedInboxItem(item.id));
     notifyStatus(`Posted ${formatCurrency(item.amount, item.currency)} to Ledger!`);
     onRefreshData();
+
+    const matchedSchedules = findMatchingRosterItemsForTransaction(rosterItems, newTx);
+    const inlineSelected = selectedRosterIdsByItem[item.id];
+    const monthYM = newTx.date.slice(0, 7);
+
+    if (inlineSelected && inlineSelected.length > 0) {
+      // User already picked schedules inline on the SMS card — confirm before linking
+      const matchedSet = new Set(inlineSelected);
+      setPendingScheduleLink({
+        tx: newTx,
+        matchedIds: matchedSet,
+        selectedIds: new Set(matchedSet),
+        monthYM
+      });
+    } else if (matchedSchedules.length > 0) {
+      const matchedSet = new Set(matchedSchedules.map(s => s.id));
+      setPendingScheduleLink({
+        tx: newTx,
+        matchedIds: matchedSet,
+        selectedIds: new Set(matchedSet),
+        monthYM
+      });
+    }
   };
 
   // Post all ready staged items (keeps amount <= 0 drafts in queue)
@@ -696,7 +734,9 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
         paymentChannel: item.paymentChannel,
         cardLast4: item.cardLast4,
         fuelDetails: item.fuelDetails,
-        description: `Magic Inbox batch: ${item.merchantOrRecipient}`,
+        description: item.itemizedList?.trim()
+          ? `${item.itemizedList.trim()} • ${item.rawText.slice(0, 400)}`
+          : `Magic Inbox batch: ${item.merchantOrRecipient} • ${item.rawText.slice(0, 300)}`,
         rawSms: item.rawText,
         status: 'CONFIRMED',
         sourceChannel: 'SMS',
@@ -726,6 +766,32 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
 
     await db.transactions.add(newTx);
       pushTransactionToGoogleSheet(newTx, 'ADD').catch(() => {});
+      const batchRosterIds =
+        selectedRosterIdsByItem[item.id] && selectedRosterIdsByItem[item.id].length > 0
+          ? selectedRosterIdsByItem[item.id]
+          : findMatchingRosterItemsForTransaction(rosterItems, newTx).map(r => r.id);
+      if (batchRosterIds.length > 0) {
+        const ym = newTx.date.slice(0, 7);
+        for (const rId of batchRosterIds) {
+          const rItem = await db.roster_items.get(rId);
+          if (!rItem) continue;
+          const prevOverrides = rItem.monthlyOverrides || {};
+          const prevLinks = prevOverrides[ym]?.linkedTxIds || [];
+          await db.roster_items.update(rId, {
+            monthlyOverrides: {
+              ...prevOverrides,
+              [ym]: {
+                status: 'COMPLETED',
+                linkedTxIds: Array.from(new Set([...prevLinks, newTx.id])),
+                updatedAt: new Date().toISOString()
+              }
+            }
+          });
+        }
+        if (batchRosterIds.length === 1) {
+          await db.transactions.update(newTx.id, { rosterItemId: batchRosterIds[0] });
+        }
+      }
       const isLoanRepayBatchItem =
         item.direction === 'TRANSFER' &&
         ((item.category === 'Loan' && item.subCategory === 'Loan Repayment') || item.category === 'Loan Repayment');
@@ -1136,6 +1202,90 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                       </span>
                     </div>
                   )}
+
+                  {/* Inline 1-to-Many Planned Schedule Linker */}
+                  {rosterItems.length > 0 && item.direction !== 'INCOME' && !item.isOTPBlocked && (() => {
+                    const autoMatches = findMatchingRosterItemsForTransaction(rosterItems, {
+                      type: item.direction,
+                      merchantOrRecipient: item.merchantOrRecipient,
+                      description: item.rawText,
+                      itemizedList: item.itemizedList
+                    });
+                    const explicitIds = selectedRosterIdsByItem[item.id];
+                    const activeIds = explicitIds !== undefined ? explicitIds : autoMatches.map(r => r.id);
+                    const isExpanded = Boolean(expandedRosterPickerIds[item.id]);
+
+                    return (
+                      <div className="rounded-xl bg-slate-950/70 border border-slate-800 px-3 py-2 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span className="text-slate-400 font-semibold">Planned Schedules:</span>
+                            {activeIds.length === 0 ? (
+                              <span className="text-slate-500 italic">None linked</span>
+                            ) : (
+                              activeIds.map(rId => {
+                                const r = rosterItems.find(x => x.id === rId);
+                                if (!r) return null;
+                                return (
+                                  <span
+                                    key={rId}
+                                    className="px-2 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-700/60 text-emerald-300 font-semibold"
+                                  >
+                                    {r.name}
+                                  </span>
+                                );
+                              })
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedRosterPickerIds(prev => ({ ...prev, [item.id]: !isExpanded }))
+                            }
+                            className="text-[11px] font-semibold text-cyan-400 hover:text-cyan-300 shrink-0"
+                          >
+                            {isExpanded ? 'Hide Schedules' : '+ Link 1-to-Many'}
+                          </button>
+                        </div>
+
+                        {isExpanded && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 border-t border-slate-800/80 max-h-40 overflow-y-auto">
+                            {rosterItems.map(r => {
+                              const checked = activeIds.includes(r.id);
+                              return (
+                                <label
+                                  key={r.id}
+                                  className={`flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg border text-[11px] cursor-pointer ${
+                                    checked
+                                      ? 'bg-emerald-950/50 border-emerald-700/60 text-emerald-200'
+                                      : 'bg-slate-900/70 border-slate-800 text-slate-300'
+                                  }`}
+                                >
+                                  <span className="flex items-center gap-1.5 truncate">
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() => {
+                                        const next = checked
+                                          ? activeIds.filter(x => x !== r.id)
+                                          : [...activeIds, r.id];
+                                        setSelectedRosterIdsByItem(prev => ({ ...prev, [item.id]: next }));
+                                      }}
+                                      className="rounded border-slate-600 text-emerald-500"
+                                    />
+                                    <span className="truncate">{r.name}</span>
+                                  </span>
+                                  <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                                    {r.defaultAmount.toLocaleString()} {r.currency}
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* Inline Editor (or Read-only Summary) */}
                   {isEditing ? (
@@ -1658,13 +1808,15 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                             ? 'Reference / Note'
                             : 'Merchant / Payee'}
                         </label>
-                        <input
-                          type="text"
+                        <textarea
+                          rows={2}
+                          maxLength={1000}
+                          placeholder="Paid to / deliverables (e.g. DEWA + Etisalat + School Fees)"
                           value={item.merchantOrRecipient}
                           onChange={e =>
                             handleUpdateField(item.id, { merchantOrRecipient: e.target.value })
                           }
-                          className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
+                          className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white resize-y"
                         />
                       </div>
 
@@ -2208,6 +2360,128 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
         accounts={accounts}
         initialFilterLast4={cardFilterLast4}
       />
+
+      {/* 1-to-Many Planned Schedule Auto-Link Confirmation Modal */}
+      {pendingScheduleLink && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-lg p-5 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-emerald-400" />
+                  <span>Link to Planned Schedules ({pendingScheduleLink.monthYM})</span>
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Matched from Paid To / Description for{' '}
+                  <strong className="text-slate-200">
+                    {pendingScheduleLink.tx.amount} {pendingScheduleLink.tx.currency}
+                  </strong>
+                  . Confirm which deliverable(s) to mark Completed:
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingScheduleLink(null)}
+                className="p-1 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="max-h-64 overflow-y-auto space-y-1.5 pr-1">
+              {rosterItems.map(r => {
+                const isSelected = pendingScheduleLink.selectedIds.has(r.id);
+                const isSuggested = pendingScheduleLink.matchedIds.has(r.id);
+                return (
+                  <label
+                    key={r.id}
+                    className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border cursor-pointer transition ${
+                      isSelected
+                        ? 'bg-emerald-950/60 border-emerald-600/60'
+                        : 'bg-slate-950/70 border-slate-800 hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => {
+                          setPendingScheduleLink(prev => {
+                            if (!prev) return null;
+                            const next = new Set(prev.selectedIds);
+                            if (next.has(r.id)) next.delete(r.id);
+                            else next.add(r.id);
+                            return { ...prev, selectedIds: next };
+                          });
+                        }}
+                        className="rounded border-slate-600 text-emerald-500"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-bold text-white truncate">{r.name}</span>
+                          {isSuggested && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-900/80 text-[10px] text-emerald-300 font-semibold">
+                              Auto-Match
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          Day {r.defaultDay} &bull; {r.category}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="text-xs font-mono font-bold text-slate-300 shrink-0">
+                      {r.defaultAmount.toLocaleString()} {r.currency}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={() => setPendingScheduleLink(null)}
+                className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold"
+              >
+                Skip Linking
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const ids = Array.from(pendingScheduleLink.selectedIds);
+                  const { tx, monthYM } = pendingScheduleLink;
+                  for (const id of ids) {
+                    const item = await db.roster_items.get(id);
+                    if (!item) continue;
+                    const prevOverrides = item.monthlyOverrides || {};
+                    const prevLinks = prevOverrides[monthYM]?.linkedTxIds || [];
+                    await db.roster_items.update(id, {
+                      monthlyOverrides: {
+                        ...prevOverrides,
+                        [monthYM]: {
+                          status: 'COMPLETED',
+                          linkedTxIds: Array.from(new Set([...prevLinks, tx.id])),
+                          updatedAt: new Date().toISOString()
+                        }
+                      }
+                    });
+                  }
+                  if (ids.length === 1) {
+                    await db.transactions.update(tx.id, { rosterItemId: ids[0] });
+                  }
+                  setPendingScheduleLink(null);
+                  notifyStatus(`Linked transaction to ${ids.length} planned schedule(s) for ${monthYM}!`);
+                  onRefreshData();
+                }}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
+              >
+                Confirm &amp; Link ({pendingScheduleLink.selectedIds.size})
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

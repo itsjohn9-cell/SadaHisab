@@ -1,5 +1,5 @@
 import { db, deleteReceiptBlob, recalculateAllAccountBalances } from '../db/db';
-import { DeletedTransaction, Transaction } from '../types';
+import { DeletedTransaction, Transaction, TransactionRevision } from '../types';
 import { adjustKhumsPaymentDelta } from './khumsEngine';
 import { pushTransactionToGoogleSheet } from './googleSheetSync';
 
@@ -24,6 +24,85 @@ function getKhumsCycleYearForTx(tx: Transaction): number | undefined {
 
 function isKhumsTx(tx: Transaction): boolean {
   return Boolean(tx.isKhumsPayment) || (tx.category || '').toLowerCase() === 'khums';
+}
+
+/**
+ * Record an edit/restore/rollback revision snapshot for auditability and rollback.
+ */
+export async function recordTransactionRevision(params: {
+  txId: string;
+  action: 'EDIT' | 'RESTORE' | 'ROLLBACK';
+  source: string;
+  beforeSnapshot: Transaction;
+  afterSnapshot: Transaction;
+  summary?: string;
+}): Promise<TransactionRevision> {
+  const rev: TransactionRevision = {
+    id: `rev-${params.txId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    txId: params.txId,
+    action: params.action,
+    timestamp: new Date().toISOString(),
+    source: params.source,
+    summary:
+      params.summary ||
+      `${params.action}: ${params.afterSnapshot.merchantOrRecipient || params.afterSnapshot.category} (${params.afterSnapshot.amount} ${params.afterSnapshot.currency})`,
+    beforeSnapshot: { ...params.beforeSnapshot },
+    afterSnapshot: { ...params.afterSnapshot }
+  };
+  await db.transaction_revisions.put(rev);
+  return rev;
+}
+
+/**
+ * List all edit/restore/rollback revisions, newest first.
+ */
+export async function getTransactionRevisions(): Promise<TransactionRevision[]> {
+  const all = await db.transaction_revisions.toArray();
+  return all.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+}
+
+/**
+ * Roll back a transaction to its `beforeSnapshot` from a recorded revision.
+ */
+export async function rollbackTransactionRevision(revisionId: string): Promise<Transaction | null> {
+  const rev = await db.transaction_revisions.get(revisionId);
+  if (!rev) return null;
+
+  const before = rev.beforeSnapshot;
+  const current = await db.transactions.get(before.id);
+
+  await db.transactions.put(before);
+
+  if (current) {
+    const wasKhums = isKhumsTx(current);
+    const isKhumsNow = isKhumsTx(before);
+    const oldPKR = wasKhums ? Number(current.convertedAmountPKR || 0) : 0;
+    const newPKR = isKhumsNow ? Number(before.convertedAmountPKR || 0) : 0;
+    if (wasKhums && isKhumsNow && getKhumsCycleYearForTx(current) === getKhumsCycleYearForTx(before)) {
+      if (Math.abs(newPKR - oldPKR) > 0.01) {
+        await adjustKhumsPaymentDelta(newPKR - oldPKR, getKhumsCycleYearForTx(before));
+      }
+    } else {
+      if (oldPKR > 0) await adjustKhumsPaymentDelta(-oldPKR, getKhumsCycleYearForTx(current));
+      if (newPKR > 0) await adjustKhumsPaymentDelta(newPKR, getKhumsCycleYearForTx(before));
+    }
+  } else if (isKhumsTx(before) && Number(before.convertedAmountPKR || 0) > 0) {
+    await adjustKhumsPaymentDelta(Number(before.convertedAmountPKR), getKhumsCycleYearForTx(before));
+  }
+
+  await recalculateAllAccountBalances();
+  pushTransactionToGoogleSheet(before, 'UPDATE').catch(() => {});
+
+  await recordTransactionRevision({
+    txId: before.id,
+    action: 'ROLLBACK',
+    source: 'Version History',
+    beforeSnapshot: current || rev.afterSnapshot,
+    afterSnapshot: before,
+    summary: `Rolled back to ${before.amount} ${before.currency} (${before.merchantOrRecipient || before.category})`
+  });
+
+  return before;
 }
 
 /**
@@ -83,6 +162,15 @@ export async function restoreDeletedTransaction(deletedId: string): Promise<Tran
   await recalculateAllAccountBalances();
   pushTransactionToGoogleSheet(tx, 'ADD').catch(() => {});
 
+  await recordTransactionRevision({
+    txId: tx.id,
+    action: 'RESTORE',
+    source: 'Deleted History',
+    beforeSnapshot: tx,
+    afterSnapshot: tx,
+    summary: `Restored ${tx.amount} ${tx.currency} (${tx.merchantOrRecipient || tx.category})`
+  });
+
   return tx;
 }
 
@@ -112,6 +200,24 @@ export async function purgeAllDeletedHistory(): Promise<number> {
     await permanentlyPurgeDeletedTransaction(item.id);
   }
   return items.length;
+}
+
+/**
+ * Retention policy: auto-purge visible trash older than `retentionDays` (default 90),
+ * keeping lightweight `purged: true` tombstones so Google Sheet never resurrects deleted rows.
+ */
+export async function pruneOldDeletedHistory(retentionDays = 90): Promise<number> {
+  const cutoffMs = Date.now() - retentionDays * 24 * 60 * 60 * 1000;
+  const items = await getRestorableDeletedTransactions();
+  let pruned = 0;
+  for (const item of items) {
+    const ts = Date.parse(item.deletedAt || '');
+    if (Number.isFinite(ts) && ts < cutoffMs) {
+      await permanentlyPurgeDeletedTransaction(item.id);
+      pruned++;
+    }
+  }
+  return pruned;
 }
 
 /**

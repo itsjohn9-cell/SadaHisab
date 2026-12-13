@@ -132,7 +132,7 @@ export function parseVoiceTranscript(transcript: string): ParsedVoiceResult {
     subCategory = 'Internet';
     merchant = 'StromFiber Internet';
   } else if (lower.includes('maulana') || lower.includes('welfare') || lower.includes('charity') || lower.includes('sadaqah')) {
-    category = 'Donation';
+    category = 'Donation & Welfare';
     subCategory = 'Religious & Welfare';
     merchant = lower.includes('qalbe ali') ? 'Maulana Qalbe Ali' : lower.includes('lutf') ? 'Maulana Lutf Latif' : 'Charity & Donation';
   } else {

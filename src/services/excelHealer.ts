@@ -840,7 +840,9 @@ export async function exportJSONBackup(): Promise<string> {
     appSettings,
     customParserRules,
     customAssets,
-    receiptBlobs
+    receiptBlobs,
+    deletedTransactions,
+    transactionRevisions
   ] = await Promise.all([
     db.accounts.toArray(),
     db.transactions.toArray(),
@@ -856,7 +858,9 @@ export async function exportJSONBackup(): Promise<string> {
     db.app_settings.filter(s => s.key !== 'auto_backup_latest_json').toArray(),
     db.custom_parser_rules.toArray(),
     db.custom_assets.toArray(),
-    db.receipt_blobs.toArray()
+    db.receipt_blobs.toArray(),
+    db.deleted_transactions.toArray(),
+    db.transaction_revisions.toArray()
   ]);
 
   let smsPrefsRaw: string | null = null;
@@ -893,6 +897,8 @@ export async function exportJSONBackup(): Promise<string> {
     customParserRules,
     customAssets,
     receiptBlobs,
+    deletedTransactions,
+    transactionRevisions,
     smsPreferences: smsPrefsRaw ? JSON.parse(smsPrefsRaw) : undefined,
     learnedSmsPatterns: smsPatternsRaw ? JSON.parse(smsPatternsRaw) : undefined,
     dismissedSmsFingerprints: smsFpRaw ? JSON.parse(smsFpRaw) : undefined,
@@ -975,7 +981,9 @@ export async function restoreJSONBackup(jsonString: string): Promise<{ success: 
       db.app_settings,
       db.custom_parser_rules,
       db.custom_assets,
-      db.receipt_blobs
+      db.receipt_blobs,
+      db.deleted_transactions,
+      db.transaction_revisions
     ], async () => {
       await db.accounts.clear();
       await db.transactions.clear();
@@ -1033,6 +1041,14 @@ export async function restoreJSONBackup(jsonString: string): Promise<{ success: 
       if (data.receiptBlobs) {
         await db.receipt_blobs.clear();
         await db.receipt_blobs.bulkAdd(data.receiptBlobs);
+      }
+      if (data.deletedTransactions) {
+        await db.deleted_transactions.clear();
+        await db.deleted_transactions.bulkAdd(data.deletedTransactions);
+      }
+      if (data.transactionRevisions) {
+        await db.transaction_revisions.clear();
+        await db.transaction_revisions.bulkAdd(data.transactionRevisions);
       }
     });
 

@@ -5,8 +5,11 @@ import {
   buildTransactionFingerprint,
   deleteTransactionWithHistory,
   getRestorableDeletedTransactions,
+  getTransactionRevisions,
   permanentlyPurgeDeletedTransaction,
-  restoreDeletedTransaction
+  recordTransactionRevision,
+  restoreDeletedTransaction,
+  rollbackTransactionRevision
 } from '../transactionLifecycle';
 import { KhumsSnapshot, Transaction } from '../../types';
 
@@ -118,5 +121,29 @@ describe('Transaction Lifecycle & Deleted History', () => {
     const rawTombstone = await db.deleted_transactions.get(deleted!.id);
     expect(rawTombstone?.purged).toBe(true);
     expect(rawTombstone?.originalTxId).toBe('tx-khums-474');
+  });
+
+  it('records edit revisions and rolls back to beforeSnapshot', async () => {
+    await db.transaction_revisions.clear();
+    const before = (await db.transactions.get('tx-khums-474'))!;
+    const after: Transaction = { ...before, amount: 500, convertedAmountPKR: 37625 };
+    await db.transactions.put(after);
+    await recalculateAllAccountBalances();
+
+    const rev = await recordTransactionRevision({
+      txId: before.id,
+      action: 'EDIT',
+      source: 'Edit Modal',
+      beforeSnapshot: before,
+      afterSnapshot: after
+    });
+
+    const revs = await getTransactionRevisions();
+    expect(revs).toHaveLength(1);
+
+    await rollbackTransactionRevision(rev.id);
+    const rolledBack = await db.transactions.get('tx-khums-474');
+    expect(rolledBack?.amount).toBe(474.04);
+    expect((await db.accounts.get('adcb-aed'))?.currentBalance).toBeCloseTo(1000 - 474.04, 2);
   });
 });

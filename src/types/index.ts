@@ -115,6 +115,7 @@ export interface Transaction {
   isKematiLockedSavings?: boolean; // Kemati committee locked savings flag
   isKhumsPayment?: boolean; // Explicitly counts toward Khums Paid for khumsCycleYear
   khumsCycleYear?: number;
+  rosterItemId?: string; // Explicit link to a Planned Schedule / RosterItem
 }
 
 export interface TransactionAttachment {
@@ -234,6 +235,17 @@ export interface RosterItem {
   prepaidUntilMonth?: string; // YYYY-MM
   lastMonthAmount?: number; // Col J / L reference for anomaly detection
   isWifeDualCurrency?: boolean; // Dual currency rule: 350 AED in UAE vs 14,000/18,000 PKR
+  isVariableAmount?: boolean; // Variable monthly bill (e.g. DEWA/utilities) — matches by name/keywords without ±15% cap
+  merchantKeywords?: string[]; // Additional merchant/SMS keywords for auto-matching
+  monthlyOverrides?: Record<
+    string,
+    {
+      status: 'PENDING' | 'COMPLETED' | 'PASSED';
+      linkedTxIds?: string[];
+      note?: string;
+      updatedAt?: string;
+    }
+  >;
 }
 
 export interface RosterBatchDraftItem extends RosterItem {
@@ -557,5 +569,16 @@ export interface DeletedTransaction {
   sourceAccountId?: string;
   purged?: boolean;
   transaction: Transaction;
+}
+
+export interface TransactionRevision {
+  id: string;
+  txId: string;
+  action: 'EDIT' | 'RESTORE' | 'ROLLBACK';
+  timestamp: string;
+  source: string;
+  summary: string;
+  beforeSnapshot: Transaction;
+  afterSnapshot: Transaction;
 }
 

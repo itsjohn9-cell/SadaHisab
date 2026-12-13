@@ -246,7 +246,7 @@ export function parseExtractedReceiptText(rawText: string, engine: 'LOCAL_PDF' |
     currency = 'AED';
   } else if (lower.includes('muhammadi')) {
     merchant = 'Muhammadi Welfare Trust';
-    category = 'Donation';
+    category = 'Donation & Welfare';
   } else {
     // Look for labeled description/merchant lines first (common in bank app screenshots)
     const descIdx = lines.findIndex(l =>

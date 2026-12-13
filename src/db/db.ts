@@ -16,7 +16,8 @@ import {
   CustomAssetClass,
   CardMapping,
   TransactionAttachment,
-  DeletedTransaction
+  DeletedTransaction,
+  TransactionRevision
 } from '../types';
 import { 
   DEFAULT_ACCOUNTS, 
@@ -130,6 +131,7 @@ export class SadaHisabDatabase extends Dexie {
   custom_assets!: Table<CustomAssetClass, string>;
   card_mappings!: Table<CardMapping, string>;
   deleted_transactions!: Table<DeletedTransaction, string>;
+  transaction_revisions!: Table<TransactionRevision, string>;
 
   constructor() {
     super('SadaHisabDB');
@@ -169,6 +171,26 @@ export class SadaHisabDatabase extends Dexie {
       custom_assets: 'id, name, category, khumsInclusionRule',
       card_mappings: 'id, last4, accountId, currency',
       deleted_transactions: 'id, originalTxId, deletedAt, fingerprint, purged, category, sourceAccountId'
+    });
+    this.version(8).stores({
+      accounts: 'id, name, type, currency, isCustodial, isKhumsExempt, country, isSampleData',
+      transactions: 'id, date, type, currency, category, status, isSampleData, sourceAccountId, destinationAccountId, rosterBatchMonth, dedupeHash, billingMonth, subBeneficiary, parentTransferId',
+      fx_rates: 'currency, baseCurrency',
+      khums_snapshots: 'year, cutoffDate, isLocked, isSampleData',
+      sponsorships: 'id, category, active, dueDay',
+      merchant_rules: 'id, keyword, category, defaultAccountId',
+      roster_items: 'id, name, category, defaultDay, isActive, isBillReminder, coordinatorGroupId',
+      loans: 'id, type, counterpartyName, isRecoverable',
+      receipt_blobs: 'id',
+      app_settings: 'key',
+      coordinator_groups: 'id, coordinatorName, phone, defaultAccountId',
+      kemati_records: 'id, name, isPayoutReceived, includeInKhums',
+      time_machine_snapshots: 'id, timestamp, triggerType',
+      custom_parser_rules: 'id, ruleName, sourceKeyword, isActive',
+      custom_assets: 'id, name, category, khumsInclusionRule',
+      card_mappings: 'id, last4, accountId, currency',
+      deleted_transactions: 'id, originalTxId, deletedAt, fingerprint, purged, category, sourceAccountId',
+      transaction_revisions: 'id, txId, action, timestamp'
     });
   }
 }

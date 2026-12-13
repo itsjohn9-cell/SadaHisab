@@ -7,7 +7,8 @@ import {
   TransactionType,
   Transaction,
   TransactionAttachment,
-  FXRate
+  FXRate,
+  RosterItem
 } from '../types';
 import {
   extractPakistaniPhone,
@@ -28,7 +29,7 @@ import {
   getDefaultKhumsPaymentYear
 } from '../services/khumsEngine';
 import { validateTransactionSafeguard, pushAppNotification } from '../services/syncGuard';
-import { deleteTransactionWithHistory } from '../services/transactionLifecycle';
+import { deleteTransactionWithHistory, recordTransactionRevision } from '../services/transactionLifecycle';
 import {
   DEFAULT_CATEGORY_SETTINGS,
   CategorySettings,
@@ -110,6 +111,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [localAddedAccounts, setLocalAddedAccounts] = useState<Account[]>([]);
   const [cardMappings, setCardMappings] = useState<CardMapping[]>([]);
   const [cardLast4, setCardLast4] = useState<string>('');
+  const [rosterItems, setRosterItems] = useState<RosterItem[]>([]);
+  const [linkedRosterIds, setLinkedRosterIds] = useState<string[]>([]);
+  const [showRosterPicker, setShowRosterPicker] = useState<boolean>(false);
   const [quickAddTarget, setQuickAddTarget] = useState<'SOURCE' | 'DEST' | null>(null);
   const [quickAccName, setQuickAccName] = useState<string>('');
   const [quickAccType, setQuickAccType] = useState<AccountType>('DIGITAL_WALLET');
@@ -134,6 +138,28 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     window.addEventListener('sada-categories-updated', onCatUpdate);
     return () => window.removeEventListener('sada-categories-updated', onCatUpdate);
   }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    db.roster_items.toArray().then(all => {
+      const active = all.filter(r => r.isActive);
+      setRosterItems(active);
+      if (editingTransaction) {
+        const ym = (editingTransaction.date || '').slice(0, 7);
+        const pre = active
+          .filter(
+            r =>
+              r.id === editingTransaction.rosterItemId ||
+              (r.monthlyOverrides?.[ym]?.linkedTxIds || []).includes(editingTransaction.id)
+          )
+          .map(r => r.id);
+        setLinkedRosterIds(pre);
+      } else {
+        setLinkedRosterIds([]);
+      }
+      setShowRosterPicker(false);
+    }).catch(() => {});
+  }, [isOpen, editingTransaction]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -611,6 +637,13 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
     if (editingTransaction) {
       await db.transactions.put(newTx);
+      await recordTransactionRevision({
+        txId: newTx.id,
+        action: 'EDIT',
+        source: 'Edit Modal',
+        beforeSnapshot: editingTransaction,
+        afterSnapshot: newTx
+      });
       const oldWasKhums =
         Boolean(editingTransaction.isKhumsPayment) ||
         (editingTransaction.category || '').toLowerCase() === 'khums';
@@ -634,6 +667,28 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       }
     }
     await recalculateAllAccountBalances();
+    if (linkedRosterIds.length > 0 && type !== 'INCOME') {
+      const ym = newTx.date.slice(0, 7);
+      for (const rId of linkedRosterIds) {
+        const rItem = await db.roster_items.get(rId);
+        if (!rItem) continue;
+        const prevOverrides = rItem.monthlyOverrides || {};
+        const prevLinks = prevOverrides[ym]?.linkedTxIds || [];
+        await db.roster_items.update(rId, {
+          monthlyOverrides: {
+            ...prevOverrides,
+            [ym]: {
+              status: 'COMPLETED',
+              linkedTxIds: Array.from(new Set([...prevLinks, newTx.id])),
+              updatedAt: new Date().toISOString()
+            }
+          }
+        });
+      }
+      if (linkedRosterIds.length === 1) {
+        await db.transactions.update(newTx.id, { rosterItemId: linkedRosterIds[0] });
+      }
+    }
     pushTransactionToGoogleSheet(newTx, editingTransaction ? 'UPDATE' : 'ADD').catch(() => {});
     setAmount(0);
     setCustomCategory('');
@@ -1759,6 +1814,72 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     return `Automatically affects year-end Khumsable savings (${type === 'INCOME' ? '+increases' : '−reduces'} surplus).`;
                   })()}
                 </p>
+              )}
+            </div>
+          )}
+
+          {type !== 'INCOME' && rosterItems.length > 0 && (
+            <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  <span className="font-semibold text-slate-300">Planned Schedules:</span>
+                  {linkedRosterIds.length === 0 ? (
+                    <span className="text-slate-500">None linked</span>
+                  ) : (
+                    linkedRosterIds.map(id => {
+                      const r = rosterItems.find(x => x.id === id);
+                      return r ? (
+                        <span
+                          key={id}
+                          className="px-2 py-0.5 rounded-full bg-emerald-950 border border-emerald-700/60 text-[11px] text-emerald-300 font-semibold"
+                        >
+                          {r.name}
+                        </span>
+                      ) : null;
+                    })
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowRosterPicker(p => !p)}
+                  className="text-xs font-semibold text-cyan-400 hover:text-cyan-300 shrink-0"
+                >
+                  {showRosterPicker ? 'Hide' : '+ Link Schedule(s)'}
+                </button>
+              </div>
+              {showRosterPicker && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-2 border-t border-slate-800 max-h-36 overflow-y-auto">
+                  {rosterItems.map(r => {
+                    const checked = linkedRosterIds.includes(r.id);
+                    return (
+                      <label
+                        key={r.id}
+                        className={`flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] cursor-pointer ${
+                          checked
+                            ? 'bg-emerald-950/60 border-emerald-700/60 text-emerald-200'
+                            : 'bg-slate-900 border-slate-800 text-slate-300'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5 truncate">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setLinkedRosterIds(prev =>
+                                checked ? prev.filter(x => x !== r.id) : [...prev, r.id]
+                              )
+                            }
+                            className="rounded border-slate-600 text-emerald-500"
+                          />
+                          <span className="truncate">{r.name}</span>
+                        </span>
+                        <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                          {r.defaultAmount.toLocaleString()} {r.currency}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
               )}
             </div>
           )}
