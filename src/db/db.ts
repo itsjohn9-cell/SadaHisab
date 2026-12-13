@@ -60,6 +60,7 @@ export const FIX_SHEET_UTC_DATE_SHIFT_2026_12_V1 = 'fix_sheet_utc_date_shift_202
 export const CATEGORY_AND_CARD_CONSOLIDATION_V1_KEY = 'category_and_card_consolidation_2026_12_v1';
 export const LINK_CARD_POINTS_V1_KEY = 'link_card_points_2026_12_v1';
 export const RESTORE_EI_AMAZON_CARD_V1_KEY = 'restore_ei_amazon_card_2026_12_v1';
+export const EI_AMAZON_POINTS_AND_DEDUPE_V1_KEY = 'ei_amazon_points_and_dedupe_2026_12_v1';
 export const PUBLIC_ONBOARDING_COMPLETED_KEY = 'v2_onboarding_completed';
 
 export interface AppSetting {
@@ -1327,6 +1328,74 @@ export async function initializeDatabase(): Promise<{ needsOnboarding: boolean }
     }
     await recalculateAllAccountBalances();
     await db.app_settings.put({ key: RESTORE_EI_AMAZON_CARD_V1_KEY, value: nowIso });
+  }
+
+  // Separate Points account for EI Amazon & fix 31.56 AED Amazon vs Switch Cashback duplicate
+  const eiAmazonPtsDone = await db.app_settings.get(EI_AMAZON_POINTS_AND_DEDUPE_V1_KEY);
+  if (!eiAmazonPtsDone) {
+    const nowIso = new Date().toISOString();
+
+    // 1. Ensure separate e-islamic-amazon-points-aed account exists and link e-islamic-amazon-aed to it
+    if (!(await db.accounts.get('e-islamic-amazon-points-aed'))) {
+      await db.accounts.add({
+        id: 'e-islamic-amazon-points-aed',
+        name: 'Emirates Islamic Amazon Cashback',
+        type: 'POINTS',
+        currency: 'AED',
+        initialBalance: 0,
+        currentBalance: 0,
+        isCustodial: false,
+        isKhumsExempt: false,
+        country: 'AE',
+        notes: 'Amazon World Mastercard Cashback / Rewards',
+        updatedAt: nowIso
+      });
+    }
+    if (await db.accounts.get('e-islamic-amazon-aed')) {
+      await db.accounts.update('e-islamic-amazon-aed', {
+        linkedPointsAccountId: 'e-islamic-amazon-points-aed',
+        updatedAt: nowIso
+      });
+    }
+
+    // 2. Fix 31.56 AED Amazon transaction duplicated/routed onto Switch Cashback (e-islamic-aed)
+    const allTxs = await db.transactions.toArray();
+    const txs3156 = allTxs.filter(t => Math.abs(Number(t.amount || 0) - 31.56) < 0.01);
+    const has3156OnAmazon = txs3156.some(
+      t => t.sourceAccountId === 'e-islamic-amazon-aed' || t.destinationAccountId === 'e-islamic-amazon-aed'
+    );
+    for (const tx of txs3156) {
+      const onSwitch = tx.sourceAccountId === 'e-islamic-aed' || tx.destinationAccountId === 'e-islamic-aed';
+      if (!onSwitch) continue;
+      if (has3156OnAmazon) {
+        // Already exists on EI Amazon -> remove duplicate from Switch Cashback
+        await db.transactions.delete(tx.id);
+      } else {
+        // Move the 31.56 transaction back to EI Amazon
+        const patch: Partial<Transaction> = {};
+        if (tx.sourceAccountId === 'e-islamic-aed') patch.sourceAccountId = 'e-islamic-amazon-aed';
+        if (tx.destinationAccountId === 'e-islamic-aed') patch.destinationAccountId = 'e-islamic-amazon-aed';
+        await db.transactions.update(tx.id, patch);
+      }
+    }
+
+    // 3. Also re-route any other *1196 / Amazon-specific EI transactions off Switch Cashback -> EI Amazon
+    const refreshedTxs = await db.transactions.toArray();
+    for (const tx of refreshedTxs) {
+      const text = `${tx.merchantOrRecipient || ''} ${tx.description || ''} ${tx.rawSms || ''}`.toLowerCase();
+      if (
+        (text.includes('1196') || (text.includes('amazon') && text.includes('emirates islamic'))) &&
+        (tx.sourceAccountId === 'e-islamic-aed' || tx.destinationAccountId === 'e-islamic-aed')
+      ) {
+        const patch: Partial<Transaction> = {};
+        if (tx.sourceAccountId === 'e-islamic-aed') patch.sourceAccountId = 'e-islamic-amazon-aed';
+        if (tx.destinationAccountId === 'e-islamic-aed') patch.destinationAccountId = 'e-islamic-amazon-aed';
+        await db.transactions.update(tx.id, patch);
+      }
+    }
+
+    await recalculateAllAccountBalances();
+    await db.app_settings.put({ key: EI_AMAZON_POINTS_AND_DEDUPE_V1_KEY, value: nowIso });
   }
 
   // Initialize blocked OTP counter & settings

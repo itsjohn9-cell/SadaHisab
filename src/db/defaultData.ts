@@ -253,8 +253,20 @@ export const DEFAULT_ACCOUNTS: Account[] = [
     "isCustodial": false,
     "isKhumsExempt": true,
     "country": "AE",
-    "linkedPointsAccountId": "e-islamic-cashback-aed",
+    "linkedPointsAccountId": "e-islamic-amazon-points-aed",
     "notes": "Emirates Islamic Amazon World Mastercard (*1196)"
+  },
+  {
+    "id": "e-islamic-amazon-points-aed",
+    "name": "Emirates Islamic Amazon Cashback",
+    "type": "POINTS",
+    "currency": "AED",
+    "initialBalance": 0.0,
+    "currentBalance": 0.0,
+    "isCustodial": false,
+    "isKhumsExempt": false,
+    "country": "AE",
+    "notes": "Amazon World Mastercard Cashback / Rewards"
   },
   {
     "id": "e-islamic-cashback-aed",
