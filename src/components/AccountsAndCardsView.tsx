@@ -50,6 +50,13 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
   const [newLast4, setNewLast4] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editBal, setEditBal] = useState('');
+  const [showCardPoints, setShowCardPoints] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('sada_cards_show_points') === 'true';
+    } catch {
+      return false;
+    }
+  });
 
   // Card <-> Points linking & 1-tap Redeem state
   const [linkingCardId, setLinkingCardId] = useState<string | null>(null);
@@ -244,6 +251,28 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {mode === 'CARDS' && (
+            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={showCardPoints}
+                onChange={e => {
+                  const next = e.target.checked;
+                  setShowCardPoints(next);
+                  try {
+                    localStorage.setItem('sada_cards_show_points', String(next));
+                  } catch {}
+                  if (!next) {
+                    setLinkingCardId(null);
+                    setRedeemingCardId(null);
+                  }
+                }}
+                className="rounded border-slate-400 dark:border-slate-700 text-amber-500 focus:ring-amber-500/30 w-3.5 h-3.5"
+              />
+              <Gift className="h-3.5 w-3.5 text-amber-500" />
+              <span>Show Card Points</span>
+            </label>
+          )}
           <div className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-mono font-bold text-slate-900 dark:text-white">
             Total: {formatCurrencyMasked(totalDisplay, primaryCurrency, isPrivacyMasked)}
           </div>
@@ -442,7 +471,7 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
                       Avail Limit: {formatCurrencyMasked(acc.availableLimit, acc.availableLimitCurrency || acc.currency, isPrivacyMasked)}
                     </div>
                   )}
-                  {isCC && linkedPts && (
+                  {isCC && showCardPoints && linkedPts && (
                     <div
                       className="mt-2 px-2.5 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 flex items-center justify-between gap-2 text-[11px]"
                       onClick={e => e.stopPropagation()}
@@ -481,7 +510,7 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
                 </div>
               )}
 
-              {isCC && isRedeemingThis && linkedPts && (
+              {isCC && showCardPoints && isRedeemingThis && linkedPts && (
                 <div
                   className="bg-slate-950 border border-amber-700/60 rounded-xl p-2.5 space-y-2 text-xs"
                   onClick={e => e.stopPropagation()}
@@ -535,7 +564,7 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
                 </div>
               )}
 
-              {isCC && isLinkingThis && (
+              {isCC && showCardPoints && isLinkingThis && (
                 <div
                   className="bg-slate-950 border border-cyan-700/60 rounded-xl p-2.5 space-y-2 text-xs"
                   onClick={e => e.stopPropagation()}
@@ -606,7 +635,7 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
                     Statement
                   </button>
                 )}
-                {isCC && (
+                {isCC && showCardPoints && (
                   <button
                     type="button"
                     onClick={() => {
