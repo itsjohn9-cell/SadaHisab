@@ -61,6 +61,7 @@ export const CATEGORY_AND_CARD_CONSOLIDATION_V1_KEY = 'category_and_card_consoli
 export const LINK_CARD_POINTS_V1_KEY = 'link_card_points_2026_12_v1';
 export const RESTORE_EI_AMAZON_CARD_V1_KEY = 'restore_ei_amazon_card_2026_12_v1';
 export const EI_AMAZON_POINTS_AND_DEDUPE_V1_KEY = 'ei_amazon_points_and_dedupe_2026_12_v1';
+export const FIX_EI_7683_RECONCILE_V1_KEY = 'fix_ei_7683_reconcile_2026_12_v1';
 export const PUBLIC_ONBOARDING_COMPLETED_KEY = 'v2_onboarding_completed';
 
 export interface AppSetting {
@@ -1396,6 +1397,55 @@ export async function initializeDatabase(): Promise<{ needsOnboarding: boolean }
 
     await recalculateAllAccountBalances();
     await db.app_settings.put({ key: EI_AMAZON_POINTS_AND_DEDUPE_V1_KEY, value: nowIso });
+  }
+
+  // Reconcile 76.83 AED belonging to EI Amazon (undo any leftover +76.83 on Switch Cashback from V1 merge)
+  const ei7683Done = await db.app_settings.get(FIX_EI_7683_RECONCILE_V1_KEY);
+  if (!ei7683Done) {
+    const nowIso = new Date().toISOString();
+    const allTxs = await db.transactions.toArray();
+
+    // 1. Move any 76.83 AED transaction off Switch Cashback (e-islamic-aed) -> EI Amazon (e-islamic-amazon-aed)
+    for (const tx of allTxs) {
+      if (Math.abs(Number(tx.amount || 0) - 76.83) < 0.01) {
+        const patch: Partial<Transaction> = {};
+        if (tx.sourceAccountId === 'e-islamic-aed') patch.sourceAccountId = 'e-islamic-amazon-aed';
+        if (tx.destinationAccountId === 'e-islamic-aed') patch.destinationAccountId = 'e-islamic-amazon-aed';
+        if (Object.keys(patch).length > 0) {
+          await db.transactions.update(tx.id, patch);
+        }
+      }
+    }
+
+    // 2. Remove leftover +76.83 from Switch Cashback initialBalance if it was inflated by V1 merge
+    const eiSwitch = await db.accounts.get('e-islamic-aed');
+    if (eiSwitch && Number(eiSwitch.initialBalance || 0) > 40) {
+      await db.accounts.update('e-islamic-aed', {
+        initialBalance: Math.round((Number(eiSwitch.initialBalance || 0) - 76.83) * 100) / 100,
+        updatedAt: nowIso
+      });
+    }
+
+    // 3. Ensure EI Amazon initialBalance offsets its 76.83 payment to 0.00 (when no 76.83 swipe exists)
+    const refreshedTxs = await db.transactions.toArray();
+    const eiAmazon = await db.accounts.get('e-islamic-amazon-aed');
+    if (eiAmazon) {
+      const has76Payment = refreshedTxs.some(
+        t => t.destinationAccountId === 'e-islamic-amazon-aed' && Math.abs(Number(t.amount || 0) - 76.83) < 0.01
+      );
+      const has76Swipe = refreshedTxs.some(
+        t => t.sourceAccountId === 'e-islamic-amazon-aed' && Math.abs(Number(t.amount || 0) - 76.83) < 0.01
+      );
+      if (has76Payment && !has76Swipe && Number(eiAmazon.initialBalance || 0) < 70) {
+        await db.accounts.update('e-islamic-amazon-aed', {
+          initialBalance: Math.round((Number(eiAmazon.initialBalance || 0) + 76.83) * 100) / 100,
+          updatedAt: nowIso
+        });
+      }
+    }
+
+    await recalculateAllAccountBalances();
+    await db.app_settings.put({ key: FIX_EI_7683_RECONCILE_V1_KEY, value: nowIso });
   }
 
   // Initialize blocked OTP counter & settings
