@@ -33,6 +33,7 @@ import {
 } from './defaultData';
 import { convertBetweenCurrencies, convertToPKR } from '../services/fxService';
 import { syncKhumsRolloverIfNeeded } from '../services/khumsEngine';
+import { reconcileDec2026Submissions } from '../services/monthlySubmissions';
 import { getLocalISODate } from '../utils/formatters';
 import {
   CUSTOM_CATEGORIES_KEY,
@@ -1503,6 +1504,7 @@ export async function initializeDatabase(): Promise<{ needsOnboarding: boolean }
   }
 
   await syncKhumsRolloverIfNeeded();
+  await reconcileDec2026Submissions();
   return { needsOnboarding: false };
 }
 

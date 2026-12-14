@@ -78,7 +78,8 @@ export interface Transaction {
   sourceAccountId?: string;
   destinationAccountId?: string; // For transfers & CC settlements
   destinationAmount?: number; // Converted amount credited to destinationAccountId when currencies differ
-  beneficiaryPhone?: string; // e.g. 03120976573
+  beneficiaryPhone?: string;
+  whatsappNumber?: string; // e.g. 03120976573
   paymentChannel?: string; // Easypaisa, JazzCash, NayaPay, Raast, IBFT
   cardLast4?: string; // Last 4 digits of primary/secondary card used (e.g. "0468")
   description?: string;
@@ -222,6 +223,7 @@ export interface RosterItem {
   currency: Currency;
   sourceAccountId: string;
   beneficiaryPhone?: string;
+  whatsappNumber?: string;
   paymentChannel?: string;
   defaultDay: number; // 1-31
   notes?: string;
@@ -241,6 +243,7 @@ export interface RosterItem {
     string,
     {
       status: 'PENDING' | 'COMPLETED' | 'PASSED';
+      amount?: number;
       linkedTxIds?: string[];
       note?: string;
       updatedAt?: string;
@@ -257,21 +260,44 @@ export interface RosterBatchDraftItem extends RosterItem {
 }
 
 // Coordinator / Aggregator Groups
+export interface CoordinatorSubItemMonthStatus {
+  status: 'PAID' | 'PENDING' | 'PASSED';
+  amount?: number;
+  linkedTxId?: string;
+  periodLabel?: string; // e.g. "Sep - Nov", "Dec 2026"
+  note?: string;
+  updatedAt?: string;
+}
+
 export interface CoordinatorSubItem {
   id: string;
   studentName: string;
+  fatherName?: string;
   defaultAmount: number;
   subCategory: string;
+  schoolName?: string;
+  className?: string;
+  rollOrGrNo?: string;
+  onlinePayAccount?: string; // e.g. "Nayapay / Sadapay 0315-1200027"
+  invoiceId?: string; // e.g. Blinq/1Bill invoice ID
+  challanNo?: string;
+  dueDate?: string;
   notes?: string;
   phone?: string;
+  whatsappNumber?: string;
+  monthlyStatus?: Record<string, CoordinatorSubItemMonthStatus>;
 }
 
 export interface CoordinatorGroup {
   id: string;
   coordinatorName: string; // e.g. "Maulana Qalbe Ali"
   phone: string; // e.g. "03165777490"
+  whatsappNumber?: string; // WhatsApp contact for receipts/challans
   defaultAccountId: string; // e.g. "al-habib-pkr"
   paymentChannel: string; // e.g. "Al Habib - Rs"
+  bankOrWalletName?: string; // e.g. "EasyPaisa", "Al Habib", "HMBL", "BAFL"
+  accountNumberOrIban?: string; // e.g. "*0601", "03165777490"
+  rosterItemId?: string;
   totalMonthlyCommitment: number;
   subItems: CoordinatorSubItem[];
   notes?: string;
@@ -446,6 +472,7 @@ export interface ParsedSMSResult {
   category: string;
   subCategory?: string;
   beneficiaryPhone?: string;
+  whatsappNumber?: string;
   paymentChannel?: string;
   referenceNumber?: string;
   cardLast4?: string;

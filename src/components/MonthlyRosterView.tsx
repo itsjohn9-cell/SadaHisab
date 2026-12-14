@@ -47,6 +47,7 @@ import { filterPaymentAccounts, formatAccountDisplayName, sortAccountsAlphabetic
 import { CategorySettings, DEFAULT_CATEGORY_SETTINGS, loadCategorySettings, saveCategorySettings } from '../services/categoryService';
 import { formatDatePretty } from '../utils/formatters';
 import { ModernPicker } from './ModernPicker';
+import { BreakdownSubmissionsPanel } from './BreakdownSubmissionsPanel';
 
 interface MonthlyRosterViewProps {
   accounts: Account[];
@@ -64,7 +65,8 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
     return now.toISOString().slice(0, 7);
   });
 
-  const [activeSubTab, setActiveSubTab] = useState<'CHECKLIST' | 'REPORT'>('CHECKLIST');
+  const [activeSubTab, setActiveSubTab] = useState<'CHECKLIST' | 'BREAKDOWNS' | 'REPORT'>('CHECKLIST');
+  const [focusedGroupId, setFocusedGroupId] = useState<string | null>(null);
   const [draftItems, setDraftItems] = useState<RosterBatchDraftItem[]>([]);
   const [allTransactions, setAllTransactions] = useState<Transaction[]>([]);
   const [stagedSms, setStagedSms] = useState<StagedInboxItem[]>([]);
@@ -84,6 +86,8 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
   const [newItemAccountId, setNewItemAccountId] = useState('al-habib-pkr');
   const [newItemDay, setNewItemDay] = useState('1');
   const [newItemPhone, setNewItemPhone] = useState('');
+  const [newItemWhatsapp, setNewItemWhatsapp] = useState('');
+  const [newItemCreateBreakdown, setNewItemCreateBreakdown] = useState(false);
   const [newItemVariable, setNewItemVariable] = useState(false);
   const [newItemKeywords, setNewItemKeywords] = useState('');
 
@@ -292,6 +296,8 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
     setNewItemAccountId('al-habib-pkr');
     setNewItemDay('1');
     setNewItemPhone('');
+    setNewItemWhatsapp('');
+    setNewItemCreateBreakdown(false);
     setNewItemVariable(false);
     setNewItemKeywords('');
     setShowAddModal(true);
@@ -306,6 +312,8 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
     setNewItemAccountId(item.sourceAccountId || 'al-habib-pkr');
     setNewItemDay(String(item.defaultDay || 1));
     setNewItemPhone(item.beneficiaryPhone || '');
+    setNewItemWhatsapp(item.whatsappNumber || '');
+    setNewItemCreateBreakdown(Boolean(item.coordinatorGroupId));
     setNewItemVariable(Boolean(item.isVariableAmount));
     setNewItemKeywords((item.merchantKeywords || []).join(', '));
     setShowAddModal(true);
@@ -321,6 +329,22 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
       .filter(Boolean);
 
     if (editingTemplateId) {
+      const existing = await db.roster_items.get(editingTemplateId);
+      let coordGroupId = existing?.coordinatorGroupId;
+      if (newItemCreateBreakdown && !coordGroupId) {
+        coordGroupId = `coord-${Date.now()}`;
+        await db.coordinator_groups.put({
+          id: coordGroupId,
+          coordinatorName: newItemName.trim(),
+          phone: newItemPhone.trim(),
+          whatsappNumber: newItemWhatsapp.trim() || undefined,
+          defaultAccountId: newItemAccountId,
+          paymentChannel: newItemAccountId,
+          rosterItemId: editingTemplateId,
+          totalMonthlyCommitment: Number(newItemAmount) || 0,
+          subItems: []
+        });
+      }
       await db.roster_items.update(editingTemplateId, {
         name: newItemName.trim(),
         category: newItemCategory,
@@ -329,12 +353,14 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
         sourceAccountId: newItemAccountId,
         defaultDay: Math.min(31, Math.max(1, Number(newItemDay) || 1)),
         beneficiaryPhone: newItemPhone.trim() || undefined,
+        whatsappNumber: newItemWhatsapp.trim() || undefined,
+        coordinatorGroupId: coordGroupId,
         isVariableAmount: newItemVariable,
         merchantKeywords: parsedKeywords
       });
       showAppToast(`Updated "${newItemName.trim()}".`, 'success');
     } else {
-      await addNewRosterItem({
+      const created = await addNewRosterItem({
         name: newItemName.trim(),
         category: newItemCategory,
         defaultAmount: Number(newItemAmount),
@@ -342,11 +368,27 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
         sourceAccountId: newItemAccountId,
         defaultDay: Math.min(31, Math.max(1, Number(newItemDay) || 1)),
         beneficiaryPhone: newItemPhone.trim() || undefined,
+        whatsappNumber: newItemWhatsapp.trim() || undefined,
         isActive: true,
         isBillReminder: true,
         isVariableAmount: newItemVariable,
         merchantKeywords: parsedKeywords
       });
+      if (newItemCreateBreakdown) {
+        const coordGroupId = `coord-${Date.now()}`;
+        await db.coordinator_groups.put({
+          id: coordGroupId,
+          coordinatorName: newItemName.trim(),
+          phone: newItemPhone.trim(),
+          whatsappNumber: newItemWhatsapp.trim() || undefined,
+          defaultAccountId: newItemAccountId,
+          paymentChannel: newItemAccountId,
+          rosterItemId: created.id,
+          totalMonthlyCommitment: Number(newItemAmount) || 0,
+          subItems: []
+        });
+        await db.roster_items.update(created.id, { coordinatorGroupId: coordGroupId });
+      }
       showAppToast(`Added "${newItemName.trim()}" to Monthly Roster.`, 'success');
     }
 
@@ -549,6 +591,21 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => {
+              setFocusedGroupId(null);
+              setActiveSubTab('BREAKDOWNS');
+            }}
+            className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
+              activeSubTab === 'BREAKDOWNS'
+                ? 'bg-purple-600 text-white'
+                : 'bg-slate-950 text-slate-300 border border-slate-800 hover:bg-slate-800'
+            }`}
+          >
+            <Users className="h-3.5 w-3.5" />
+            <span>Account Breakdowns</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveSubTab('REPORT')}
             className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
               activeSubTab === 'REPORT'
@@ -743,6 +800,12 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
                         </div>
                         <div className="text-[11px] text-slate-400">
                           Due Day {item.defaultDay} &bull; {accountMap.get(item.sourceAccountId)?.name || item.sourceAccountId}
+                          {item.beneficiaryPhone && (
+                            <span className="text-slate-300 font-mono"> &bull; Tel: {item.beneficiaryPhone}</span>
+                          )}
+                          {item.whatsappNumber && (
+                            <span className="text-emerald-300 font-mono"> &bull; WA: {item.whatsappNumber}</span>
+                          )}
                           {item.merchantKeywords && item.merchantKeywords.length > 0 && (
                             <span className="text-indigo-300 font-mono"> &bull; Keywords: {item.merchantKeywords.join(', ')}</span>
                           )}
@@ -773,6 +836,21 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
                         <option value="COMPLETED">Completed</option>
                         <option value="PASSED">Pass Month</option>
                       </select>
+
+                      {item.coordinatorGroupId && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFocusedGroupId(item.coordinatorGroupId || null);
+                            setActiveSubTab('BREAKDOWNS');
+                          }}
+                          className="flex items-center space-x-1 px-2.5 py-1 bg-purple-950/70 hover:bg-purple-900/80 text-purple-200 border border-purple-700/60 rounded-lg text-xs font-semibold transition"
+                          title="Open recipient account & student fee breakdown"
+                        >
+                          <Users className="h-3.5 w-3.5" />
+                          <span>Breakdown</span>
+                        </button>
+                      )}
 
                       <button
                         type="button"
@@ -975,6 +1053,20 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
             </table>
           </div>
         </div>
+      )}
+
+      {activeSubTab === 'BREAKDOWNS' && (
+        <BreakdownSubmissionsPanel
+          selectedMonth={selectedMonth}
+          accounts={accounts}
+          transactions={allTransactions}
+          focusedGroupId={focusedGroupId}
+          onClearFocusedGroup={() => setFocusedGroupId(null)}
+          onDataChanged={() => {
+            void loadRosterDraft(selectedMonth);
+            onRefreshData();
+          }}
+        />
       )}
 
       {/* Link Ongoing / Existing Transactions Modal */}
@@ -1208,16 +1300,38 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
                 />
               </div>
 
-              <div>
-                <label className="block text-slate-400 mb-1 font-semibold">Beneficiary Phone / Contact</label>
-                <input
-                  type="text"
-                  placeholder="e.g. 03120976573"
-                  value={newItemPhone}
-                  onChange={(e) => setNewItemPhone(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white font-mono"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-400 mb-1 font-semibold">Beneficiary Phone / Account</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 03120976573"
+                    value={newItemPhone}
+                    onChange={(e) => setNewItemPhone(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1 font-semibold">WhatsApp Number</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. +92 312 0976573"
+                    value={newItemWhatsapp}
+                    onChange={(e) => setNewItemWhatsapp(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white font-mono"
+                  />
+                </div>
               </div>
+
+              <label className="flex items-center space-x-2 p-2.5 rounded-xl bg-purple-950/40 border border-purple-800/60 text-purple-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={newItemCreateBreakdown}
+                  onChange={e => setNewItemCreateBreakdown(e.target.checked)}
+                  className="rounded border-slate-600 text-purple-500"
+                />
+                <span>Enable Recipient Breakdown (split transfer across multiple students/fees)</span>
+              </label>
 
               <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-800">
                 <button
