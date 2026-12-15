@@ -71,6 +71,7 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
   const [rosterHeading, setRosterHeading] = useState<string>('Monthly Recurring Bills, Sponsorships & Roster');
   const [isEditingHeading, setIsEditingHeading] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'BILLS' | 'DONATION' | 'DONATION_FEES' | 'FAMILY'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'COMPLETED' | 'PASSED'>('ALL');
   const [checklistSearch, setChecklistSearch] = useState('');
   const [draftItems, setDraftItems] = useState<RosterBatchDraftItem[]>([]);
   const [allTransactions, setAllTransactions] = useState<Transaction[]>([]);
@@ -542,12 +543,16 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
         if (categoryFilter === 'DONATION' && cat !== 'donation & welfare') return false;
         if (categoryFilter === 'FAMILY' && cat !== 'family') return false;
         if (categoryFilter === 'BILLS' && (cat === 'donation fees' || cat === 'donation & welfare' || cat === 'family')) return false;
+        if (statusFilter !== 'ALL') {
+          const itemStatus = resolutionById.get(item.id)?.status || resolveRosterMonthState(item, selectedMonth, allTransactions).status;
+          if (itemStatus !== statusFilter) return false;
+        }
         if (!q) return true;
         return `${item.name} ${item.category} ${item.subCategory || ''} ${item.beneficiaryPhone || ''} ${item.whatsappNumber || ''} ${(item.merchantKeywords || []).join(' ')}`
           .toLowerCase()
           .includes(q);
       });
-  }, [draftItems, categoryFilter, checklistSearch]);
+  }, [draftItems, categoryFilter, statusFilter, checklistSearch, resolutionById, selectedMonth, allTransactions]);
 
   const pendingSummary = useMemo(() => {
     let pendingPKR = 0;
@@ -773,15 +778,44 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
                 </button>
               ))}
             </div>
-            <div className="relative">
-              <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-2" />
-              <input
-                type="text"
-                value={checklistSearch}
-                onChange={e => setChecklistSearch(e.target.value)}
-                placeholder="Search roster items..."
-                className="pl-8 pr-3 py-1 bg-slate-900 border border-slate-800 rounded-lg text-xs text-white placeholder-slate-500 w-52"
-              />
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1">
+                {(
+                  [
+                    { id: 'ALL', label: 'All Status' },
+                    { id: 'PENDING', label: 'Pending' },
+                    { id: 'COMPLETED', label: 'Done' },
+                    { id: 'PASSED', label: 'Skip' }
+                  ] as const
+                ).map(st => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setStatusFilter(st.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
+                      statusFilter === st.id
+                        ? st.id === 'PENDING'
+                          ? 'bg-amber-600 text-white'
+                          : st.id === 'COMPLETED'
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-slate-700 text-white'
+                        : 'bg-slate-900 text-slate-400 border border-slate-800 hover:text-white'
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+              <div className="relative">
+                <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-2" />
+                <input
+                  type="text"
+                  value={checklistSearch}
+                  onChange={e => setChecklistSearch(e.target.value)}
+                  placeholder="Search roster items..."
+                  className="pl-8 pr-3 py-1 bg-slate-900 border border-slate-800 rounded-lg text-xs text-white placeholder-slate-500 w-52"
+                />
+              </div>
             </div>
           </div>
 
