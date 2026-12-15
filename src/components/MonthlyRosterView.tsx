@@ -67,6 +67,10 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
 
   const [activeSubTab, setActiveSubTab] = useState<'CHECKLIST' | 'BREAKDOWNS' | 'REPORT'>('CHECKLIST');
   const [focusedGroupId, setFocusedGroupId] = useState<string | null>(null);
+  const [rosterHeading, setRosterHeading] = useState<string>('Monthly Recurring Bills, Sponsorships & Roster');
+  const [isEditingHeading, setIsEditingHeading] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'BILLS' | 'DONATION' | 'DONATION_FEES' | 'FAMILY'>('ALL');
+  const [checklistSearch, setChecklistSearch] = useState('');
   const [draftItems, setDraftItems] = useState<RosterBatchDraftItem[]>([]);
   const [allTransactions, setAllTransactions] = useState<Transaction[]>([]);
   const [stagedSms, setStagedSms] = useState<StagedInboxItem[]>([]);
@@ -494,6 +498,29 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
     })}`;
   };
 
+  useEffect(() => {
+    void db.app_settings.get('monthly_roster_heading').then(row => {
+      if (row?.value && typeof row.value === 'string') setRosterHeading(row.value);
+    });
+  }, []);
+
+  const filteredDraftEntries = useMemo(() => {
+    const q = checklistSearch.trim().toLowerCase();
+    return draftItems
+      .map((item, idx) => ({ item, idx }))
+      .filter(({ item }) => {
+        const cat = (item.category || '').toLowerCase();
+        if (categoryFilter === 'DONATION_FEES' && cat !== 'donation fees') return false;
+        if (categoryFilter === 'DONATION' && cat !== 'donation & welfare') return false;
+        if (categoryFilter === 'FAMILY' && cat !== 'family') return false;
+        if (categoryFilter === 'BILLS' && (cat === 'donation fees' || cat === 'donation & welfare' || cat === 'family')) return false;
+        if (!q) return true;
+        return `${item.name} ${item.category} ${item.subCategory || ''} ${item.beneficiaryPhone || ''} ${item.whatsappNumber || ''} ${(item.merchantKeywords || []).join(' ')}`
+          .toLowerCase()
+          .includes(q);
+      });
+  }, [draftItems, categoryFilter, checklistSearch]);
+
   const totals = draftItems.reduce(
     (acc, curr) => {
       if (curr.selected) {
@@ -535,25 +562,57 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
               <span className="p-2 rounded-xl bg-cyan-500/20 text-cyan-400 border border-cyan-500/30">
                 <CalendarCheck2 className="h-5 w-5" />
               </span>
-              <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-                Monthly Recurring Bills, Sponsorships &amp; Roster
-              </h2>
+              {isEditingHeading ? (
+                <form
+                  onSubmit={e => {
+                    e.preventDefault();
+                    setIsEditingHeading(false);
+                    void db.app_settings.put({ key: 'monthly_roster_heading', value: rosterHeading.trim() || 'Monthly Recurring Bills, Sponsorships & Roster' });
+                  }}
+                  className="flex items-center gap-2"
+                >
+                  <input
+                    value={rosterHeading}
+                    onChange={e => setRosterHeading(e.target.value)}
+                    className="px-3 py-1 bg-slate-950 border border-cyan-600 rounded-xl text-white font-bold text-lg"
+                    autoFocus
+                  />
+                  <button type="submit" className="px-2.5 py-1 bg-cyan-600 text-white rounded-lg text-xs font-bold">
+                    Save
+                  </button>
+                </form>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+                    {rosterHeading}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingHeading(true)}
+                    className="p-1 text-slate-400 hover:text-cyan-300 rounded-lg"
+                    title="Edit section heading"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
             </div>
             <p className="text-xs sm:text-sm text-slate-400 mt-1">
-              Manage all monthly commitments &amp; sponsorships in one place: track status, link SMS/bank transactions, adjust variable bills, or batch-commit.
+              Track, link, and manage monthly bills, donations, fees, and family commitments.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {onNavigateToCoordinators && (
-              <button
-                onClick={onNavigateToCoordinators}
-                className="flex items-center space-x-1.5 px-3 py-2 bg-purple-950/60 hover:bg-purple-900/70 text-purple-200 border border-purple-700/50 rounded-xl text-xs font-semibold transition"
-              >
-                <Users className="h-3.5 w-3.5 text-purple-400" />
-                <span>Coordinator Splits</span>
-              </button>
-            )}
+            <button
+              onClick={() => {
+                setFocusedGroupId(null);
+                setActiveSubTab('BREAKDOWNS');
+              }}
+              className="flex items-center space-x-1.5 px-3 py-2 bg-purple-950/60 hover:bg-purple-900/70 text-purple-200 border border-purple-700/50 rounded-xl text-xs font-semibold transition"
+            >
+              <Users className="h-3.5 w-3.5 text-purple-400" />
+              <span>Account Breakdowns</span>
+            </button>
 
             <div className="flex items-center space-x-1 bg-slate-950 border border-slate-800 p-1 rounded-xl">
               <button
@@ -696,7 +755,7 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
             <div className="flex items-center space-x-2">
               <Layers className="h-4 w-4 text-cyan-400" />
               <h4 className="text-sm font-bold text-white uppercase tracking-wider">
-                Monthly Recurring Checklist ({draftItems.length} Items incl. Sponsorships)
+                Checklist ({filteredDraftEntries.length})
               </h4>
             </div>
             <button
@@ -708,8 +767,45 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
             </button>
           </div>
 
+          <div className="px-4 py-2.5 bg-slate-950/60 border-b border-slate-800/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'ALL', label: 'All' },
+                  { id: 'BILLS', label: 'Bills' },
+                  { id: 'DONATION', label: 'Donation' },
+                  { id: 'DONATION_FEES', label: 'Donation Fees' },
+                  { id: 'FAMILY', label: 'Family' }
+                ] as const
+              ).map(tab => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setCategoryFilter(tab.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
+                    categoryFilter === tab.id
+                      ? 'bg-cyan-600 text-white'
+                      : 'bg-slate-900 text-slate-400 border border-slate-800 hover:text-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            <div className="relative">
+              <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-2" />
+              <input
+                type="text"
+                value={checklistSearch}
+                onChange={e => setChecklistSearch(e.target.value)}
+                placeholder="Search roster items..."
+                className="pl-8 pr-3 py-1 bg-slate-900 border border-slate-800 rounded-lg text-xs text-white placeholder-slate-500 w-52"
+              />
+            </div>
+          </div>
+
           <div className="divide-y divide-slate-800/60">
-            {draftItems.map((item, idx) => {
+            {filteredDraftEntries.map(({ item, idx }) => {
               const isCommittedThisMonth = item.lastCommittedMonth === selectedMonth;
               const monthsCovered = item.monthsCovered || 1;
               const isKemati = item.subCategory?.toLowerCase() === 'kemati' || item.name.toLowerCase().includes('kemati');
@@ -759,8 +855,13 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
                                   : 'bg-amber-950 text-amber-300 border-amber-800'
                             }`}
                           >
-                            {res.status}
+                            {res.status === 'PASSED' ? 'SKIP' : res.status}
                           </span>
+                          {(res.status === 'PASSED' || item.isPrepaidSkipped) && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-950/90 text-amber-300 border border-amber-700/70">
+                              SKIP
+                            </span>
+                          )}
                           {pendingSmsCount > 0 && res.status !== 'COMPLETED' && (
                             <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-950/90 text-amber-300 border border-amber-700/70">
                               {pendingSmsCount} Pending SMS
@@ -792,11 +893,6 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
                         </div>
                         <div className="text-sm font-bold text-white mt-1">
                           {item.name}
-                          {item.id.startsWith('spons-') && (
-                            <span className="ml-2 text-[10px] font-semibold text-purple-300 bg-purple-950/70 border border-purple-800/60 px-1.5 py-0.5 rounded">
-                              Sponsorship
-                            </span>
-                          )}
                         </div>
                         <div className="text-[11px] text-slate-400">
                           Due Day {item.defaultDay} &bull; {accountMap.get(item.sourceAccountId)?.name || item.sourceAccountId}

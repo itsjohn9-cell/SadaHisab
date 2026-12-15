@@ -285,6 +285,7 @@ export interface CoordinatorSubItem {
   notes?: string;
   phone?: string;
   whatsappNumber?: string;
+  attachments?: TransactionAttachment[];
   monthlyStatus?: Record<string, CoordinatorSubItemMonthStatus>;
 }
 

@@ -903,5 +903,85 @@ export async function reconcileDec2026Submissions(force = false): Promise<{
   );
 
   await db.app_settings.put({ key: CONNECT_DEC_2026_SUBMISSIONS_V1_KEY, value: nowIso });
+  await reorganizeRosterCategoriesV1();
   return { linkedTransactionsCount, groupsUpdated, rosterUpdated };
+}
+
+export const REORG_ROSTER_CATEGORIES_V1_KEY = 'reorg_roster_categories_v1';
+
+export function buildWhatsAppBreakdownUrl(group: CoordinatorGroup, monthYM: string): string | null {
+  const raw = (group.whatsappNumber || group.phone || '').replace(/[^\d]/g, '');
+  if (!raw) return null;
+  const intl = raw.startsWith('0') ? `92${raw.slice(1)}` : raw;
+  const summary = getGroupMonthSummary(group, monthYM);
+  const lines = (group.subItems || []).map((s, idx) => {
+    const st = getSubItemMonthState(s, monthYM);
+    return `${idx + 1}. ${s.studentName} — PKR ${(st.amount ?? s.defaultAmount).toLocaleString()} [${st.status}]`;
+  });
+  const msg = [
+    `Salam ${group.coordinatorName},`,
+    `Monthly Fee Breakdown (${monthYM}):`,
+    ...lines,
+    `Total: PKR ${summary.totalCommitted.toLocaleString()} (Paid: ${summary.paidTotal.toLocaleString()}, Pending: ${summary.pendingTotal.toLocaleString()})`
+  ].join('\n');
+  return `https://wa.me/${intl}?text=${encodeURIComponent(msg)}`;
+}
+
+export async function reorganizeRosterCategoriesV1(): Promise<number> {
+  const done = await db.app_settings.get(REORG_ROSTER_CATEGORIES_V1_KEY);
+  if (done) return 0;
+
+  const items = await db.roster_items.toArray();
+  let updated = 0;
+
+  for (const item of items) {
+    const nameL = (item.name || '').toLowerCase();
+    const subL = (item.subCategory || '').toLowerCase();
+    const catL = (item.category || '').toLowerCase();
+
+    let nextCategory: string | null = null;
+    if (
+      item.coordinatorGroupId ||
+      subL.includes('school') ||
+      subL.includes('student') ||
+      subL.includes('education support') ||
+      nameL.includes('hussain abbas') ||
+      nameL.includes('sharafar') ||
+      nameL.includes('muhammad hani')
+    ) {
+      nextCategory = 'Donation Fees';
+    } else if (
+      catL === 'wife' ||
+      catL === 'rohia' ||
+      catL === 'children' ||
+      catL === 'jhone' ||
+      nameL.includes('wife') ||
+      nameL.includes('rohia') ||
+      nameL.includes('mehreen') ||
+      nameL.includes('kemati')
+    ) {
+      nextCategory = 'Family';
+    }
+
+    if (nextCategory && item.category !== nextCategory) {
+      await db.roster_items.update(item.id, { category: nextCategory });
+      updated++;
+    }
+  }
+
+  // Ensure custom_categories_v1 also includes Donation Fees & Family
+  const catSetting = await db.app_settings.get('custom_categories_v1');
+  if (catSetting?.value && typeof catSetting.value === 'object') {
+    const val = catSetting.value as { expenseCategories?: string[] };
+    if (Array.isArray(val.expenseCategories)) {
+      const merged = Array.from(new Set([...val.expenseCategories, 'Donation Fees', 'Family']));
+      await db.app_settings.put({
+        key: 'custom_categories_v1',
+        value: { ...val, expenseCategories: merged }
+      });
+    }
+  }
+
+  await db.app_settings.put({ key: REORG_ROSTER_CATEGORIES_V1_KEY, value: new Date().toISOString() });
+  return updated;
 }

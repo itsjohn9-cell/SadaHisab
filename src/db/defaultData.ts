@@ -21,6 +21,8 @@ export const DEFAULT_EXPENSE_CATEGORIES: string[] = [
   'Health & Medical',
   'Rent & Housing',
   'Donation & Welfare',
+  'Donation Fees',
+  'Family',
   'Khums',
   'Loans & Debt',
   'Bank & Fees',

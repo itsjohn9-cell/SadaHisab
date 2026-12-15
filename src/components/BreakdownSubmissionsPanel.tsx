@@ -6,6 +6,8 @@ import {
   Edit3,
   GraduationCap,
   Link2,
+  MessageCircle,
+  Paperclip,
   Plus,
   Search,
   Trash2,
@@ -13,9 +15,10 @@ import {
   X
 } from 'lucide-react';
 import { Account, CoordinatorGroup, CoordinatorSubItem, Transaction } from '../types';
-import { db } from '../db/db';
+import { db, getReceiptBlob, saveReceiptAttachment } from '../db/db';
 import {
   addOrUpdateSubItem,
+  buildWhatsAppBreakdownUrl,
   connectTransactionToBreakdown,
   deleteCoordinatorGroup,
   deleteSubItem,
@@ -368,6 +371,18 @@ export const BreakdownSubmissionsPanel: React.FC<BreakdownSubmissionsPanelProps>
                   className="flex flex-wrap items-center gap-2"
                   onClick={e => e.stopPropagation()}
                 >
+                  {buildWhatsAppBreakdownUrl(group, selectedMonth) && (
+                    <a
+                      href={buildWhatsAppBreakdownUrl(group, selectedMonth)!}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-1 px-2.5 py-1.5 bg-emerald-950/70 hover:bg-emerald-900 text-emerald-200 border border-emerald-700/60 rounded-xl text-xs font-semibold transition"
+                      title="Open WhatsApp with this month's breakdown"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      <span>WhatsApp</span>
+                    </a>
+                  )}
                   <button
                     type="button"
                     onClick={() => handleOpenConnectModal(group)}
@@ -465,10 +480,60 @@ export const BreakdownSubmissionsPanel: React.FC<BreakdownSubmissionsPanelProps>
                               )}
                             </div>
 
-                            <div className="flex items-center gap-2 shrink-0">
-                              <span className="text-xs font-mono font-bold text-white">
-                                PKR {(state.amount ?? sub.defaultAmount).toLocaleString()}
-                              </span>
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              <input
+                                type="number"
+                                value={state.amount ?? sub.defaultAmount}
+                                onChange={e => {
+                                  const val = parseFloat(e.target.value);
+                                  if (!Number.isNaN(val)) {
+                                    void setSubItemMonthStatus(group.id, sub.id, selectedMonth, { amount: val }).then(() => {
+                                      void loadGroups();
+                                      onDataChanged();
+                                    });
+                                  }
+                                }}
+                                className="w-20 px-2 py-1 bg-slate-900 border border-slate-700 rounded-lg text-xs font-mono font-bold text-white text-right"
+                                title={`Override ${selectedMonth} amount (PKR)`}
+                              />
+                              <label
+                                className="flex items-center gap-1 px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 rounded-lg text-[10px] font-semibold cursor-pointer"
+                                title="Attach fee challan / receipt"
+                              >
+                                <Paperclip className="h-3 w-3" />
+                                <span>{(sub.attachments || []).length > 0 ? `Challan (${sub.attachments!.length})` : 'Challan'}</span>
+                                <input
+                                  type="file"
+                                  accept="image/*,application/pdf"
+                                  className="hidden"
+                                  onChange={async e => {
+                                    const file = e.target.files?.[0];
+                                    if (!file) return;
+                                    const att = await saveReceiptAttachment(file);
+                                    await addOrUpdateSubItem(group.id, {
+                                      ...sub,
+                                      attachments: [...(sub.attachments || []), att]
+                                    });
+                                    await loadGroups();
+                                    showAppToast(`Attached "${file.name}" to ${sub.studentName}.`, 'success');
+                                  }}
+                                />
+                              </label>
+                              {(sub.attachments || []).length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const first = sub.attachments![0];
+                                    const rec = await getReceiptBlob(first.id);
+                                    if (rec?.data) {
+                                      window.open(rec.data, '_blank', 'noopener,noreferrer');
+                                    }
+                                  }}
+                                  className="px-2 py-1 bg-cyan-950/70 text-cyan-300 border border-cyan-800 rounded-lg text-[10px] font-semibold"
+                                >
+                                  View
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => handleCycleSubStatus(group.id, sub)}
@@ -476,17 +541,17 @@ export const BreakdownSubmissionsPanel: React.FC<BreakdownSubmissionsPanelProps>
                                   state.status === 'PAID'
                                     ? 'bg-emerald-950 text-emerald-300 border-emerald-700'
                                     : state.status === 'PASSED'
-                                      ? 'bg-slate-800 text-slate-300 border-slate-700'
+                                      ? 'bg-slate-800 text-amber-300 border-amber-700/60'
                                       : 'bg-amber-950 text-amber-300 border-amber-700'
                                 }`}
-                                title="Click to toggle Paid / Pending / Passed"
+                                title="Click to toggle Paid / Pending / Skip"
                               >
                                 {state.status === 'PAID' ? (
                                   <CheckCircle2 className="h-3 w-3" />
                                 ) : (
                                   <Clock className="h-3 w-3" />
                                 )}
-                                <span>{state.status}</span>
+                                <span>{state.status === 'PASSED' ? 'SKIP' : state.status}</span>
                               </button>
                               <button
                                 type="button"
