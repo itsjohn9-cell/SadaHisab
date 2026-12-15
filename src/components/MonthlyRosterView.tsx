@@ -61,12 +61,13 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
   onNavigateToCoordinators
 }) => {
   const [selectedMonth, setSelectedMonth] = useState<string>(() => {
-    const now = new Date();
-    return now.toISOString().slice(0, 7);
+    const cur = new Date().toISOString().slice(0, 7);
+    return cur < '2026-12' ? '2026-12' : cur;
   });
 
-  const [activeSubTab, setActiveSubTab] = useState<'CHECKLIST' | 'BREAKDOWNS' | 'REPORT'>('CHECKLIST');
   const [focusedGroupId, setFocusedGroupId] = useState<string | null>(null);
+  const [showBreakdownsSection, setShowBreakdownsSection] = useState<boolean>(false);
+  const [showReportSection, setShowReportSection] = useState<boolean>(false);
   const [rosterHeading, setRosterHeading] = useState<string>('Monthly Recurring Bills, Sponsorships & Roster');
   const [isEditingHeading, setIsEditingHeading] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'BILLS' | 'DONATION' | 'DONATION_FEES' | 'FAMILY'>('ALL');
@@ -504,6 +505,30 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
     });
   }, []);
 
+  const availableMonthOptions = useMemo(() => {
+    const cur = new Date().toISOString().slice(0, 7);
+    const baseEnd = cur < '2026-12' ? '2026-12' : cur;
+    const [endY, endM] = baseEnd.split('-').map(Number);
+    const endDt = new Date(endY, endM - 1 + 3, 1); // through current + 3 months
+    const options: { value: string; label: string }[] = [];
+    let y = 2026;
+    let m = 12;
+    while (new Date(y, m - 1, 1) <= endDt) {
+      const ym = `${y}-${String(m).padStart(2, '0')}`;
+      const label = new Date(y, m - 1, 1).toLocaleDateString(undefined, {
+        month: 'short',
+        year: 'numeric'
+      });
+      options.push({ value: ym, label: `${label} (${ym})` });
+      m += 1;
+      if (m > 12) {
+        m = 1;
+        y += 1;
+      }
+    }
+    return options;
+  }, []);
+
   const filteredDraftEntries = useMemo(() => {
     const q = checklistSearch.trim().toLowerCase();
     return draftItems
@@ -603,78 +628,17 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={() => {
-                setFocusedGroupId(null);
-                setActiveSubTab('BREAKDOWNS');
-              }}
-              className="flex items-center space-x-1.5 px-3 py-2 bg-purple-950/60 hover:bg-purple-900/70 text-purple-200 border border-purple-700/50 rounded-xl text-xs font-semibold transition"
-            >
-              <Users className="h-3.5 w-3.5 text-purple-400" />
-              <span>Account Breakdowns</span>
-            </button>
-
-            <div className="flex items-center space-x-1 bg-slate-950 border border-slate-800 p-1 rounded-xl">
-              <button
-                onClick={handlePrevMonth}
-                className="p-1.5 hover:bg-slate-800 text-slate-400 hover:text-white rounded-lg transition"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <span className="px-3 text-sm font-mono font-bold text-white">
-                {selectedMonth}
-              </span>
-              <button
-                onClick={handleNextMonth}
-                className="p-1.5 hover:bg-slate-800 text-slate-400 hover:text-white rounded-lg transition"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
+            <div className="min-w-[190px]">
+              <ModernPicker
+                title="Select Roster Month"
+                ariaLabel="Roster Month Picker"
+                value={selectedMonth}
+                options={availableMonthOptions}
+                onChange={val => setSelectedMonth(val)}
+                className="!py-1.5 !bg-slate-950 !border-cyan-700/60 !text-white !font-mono !text-xs"
+              />
             </div>
           </div>
-        </div>
-
-        {/* Sub-Tabs */}
-        <div className="mt-4 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('CHECKLIST')}
-            className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
-              activeSubTab === 'CHECKLIST'
-                ? 'bg-cyan-600 text-white'
-                : 'bg-slate-950 text-slate-300 border border-slate-800 hover:bg-slate-800'
-            }`}
-          >
-            <Layers className="h-3.5 w-3.5" />
-            <span>Checklist &amp; Status ({draftItems.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setFocusedGroupId(null);
-              setActiveSubTab('BREAKDOWNS');
-            }}
-            className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
-              activeSubTab === 'BREAKDOWNS'
-                ? 'bg-purple-600 text-white'
-                : 'bg-slate-950 text-slate-300 border border-slate-800 hover:bg-slate-800'
-            }`}
-          >
-            <Users className="h-3.5 w-3.5" />
-            <span>Account Breakdowns</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('REPORT')}
-            className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
-              activeSubTab === 'REPORT'
-                ? 'bg-cyan-600 text-white'
-                : 'bg-slate-950 text-slate-300 border border-slate-800 hover:bg-slate-800'
-            }`}
-          >
-            <BarChart3 className="h-3.5 w-3.5" />
-            <span>Monthly Report ({selectedMonth})</span>
-          </button>
         </div>
 
         {commitSuccessMsg && (
@@ -713,15 +677,13 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
         <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 flex items-center justify-between">
           <div>
             <span className="text-[11px] text-slate-400 uppercase font-semibold">
-              {activeSubTab === 'REPORT' ? 'Actual Sent (PKR)' : 'Batch Selected Total'}
+              Actual Sent ({selectedMonth})
             </span>
             <div className="text-lg font-bold text-cyan-400 font-mono">
-              {activeSubTab === 'REPORT'
-                ? formatCurrency(report.totalSentPKR, 'PKR')
-                : formatCurrency(totals.totalPKR, 'PKR')}
+              {formatCurrency(report.totalSentPKR, 'PKR')}
             </div>
             <span className="text-[10px] text-slate-500 font-mono">
-              &asymp; {formatCurrency(activeSubTab === 'REPORT' ? convertCurrencySync(report.totalSentPKR, 'PKR', 'AED', fxRates) : totals.totalAED, 'AED')}
+              &asymp; {formatCurrency(convertCurrencySync(report.totalSentPKR, 'PKR', 'AED', fxRates), 'AED')}
             </span>
           </div>
           <div className="p-2.5 rounded-xl bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
@@ -749,7 +711,8 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
 
       {isLoading ? (
         <div className="py-12 text-center text-xs text-slate-400">Loading monthly roster...</div>
-      ) : activeSubTab === 'CHECKLIST' ? (
+      ) : (
+        <div className="space-y-6">
         <div className="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
           <div className="p-4 border-b border-slate-800 flex items-center justify-between">
             <div className="flex items-center space-x-2">
@@ -938,10 +901,10 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
                           type="button"
                           onClick={() => {
                             setFocusedGroupId(item.coordinatorGroupId || null);
-                            setActiveSubTab('BREAKDOWNS');
+                            setShowBreakdownsSection(true);
                           }}
                           className="flex items-center space-x-1 px-2.5 py-1 bg-purple-950/70 hover:bg-purple-900/80 text-purple-200 border border-purple-700/60 rounded-lg text-xs font-semibold transition"
-                          title="Open recipient account & student fee breakdown"
+                          title="View & edit recipient account breakdown below"
                         >
                           <Users className="h-3.5 w-3.5" />
                           <span>Breakdown</span>
@@ -1036,18 +999,59 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
             })}
           </div>
         </div>
-      ) : (
-        /* Monthly Report Tab */
-        <div className="bg-slate-900/90 rounded-2xl border border-slate-800 shadow-xl overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-slate-800 bg-slate-950/60">
-            <div>
-              <h3 className="text-sm font-bold text-white">
-                Monthly Roster &amp; Sponsorship Payout Report — {selectedMonth}
-              </h3>
-              <p className="text-xs text-slate-400">
-                Planned vs actual sent amounts and linked transaction details across all rostered items &amp; sponsorships.
-              </p>
+
+        {/* Recipient Account Breakdowns Section (Unified on same page for selectedMonth) */}
+        <div className="bg-slate-900/90 rounded-2xl border border-purple-800/40 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowBreakdownsSection(v => !v)}
+            className="w-full px-5 py-3.5 flex items-center justify-between bg-purple-950/20 hover:bg-purple-950/35 transition text-left"
+          >
+            <div className="flex items-center gap-2">
+              <Users className="h-4 w-4 text-purple-400" />
+              <span className="text-sm font-bold text-white">
+                Recipient Account Breakdowns ({selectedMonth})
+              </span>
             </div>
+            <span className="text-xs font-semibold text-purple-300">
+              {showBreakdownsSection ? 'Hide ▲' : 'Expand ▼'}
+            </span>
+          </button>
+          {showBreakdownsSection && (
+            <div className="p-4 border-t border-slate-800">
+              <BreakdownSubmissionsPanel
+                selectedMonth={selectedMonth}
+                accounts={accounts}
+                transactions={allTransactions}
+                focusedGroupId={focusedGroupId}
+                onClearFocusedGroup={() => setFocusedGroupId(null)}
+                onDataChanged={() => {
+                  void loadRosterDraft(selectedMonth);
+                  onRefreshData();
+                }}
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Monthly Payout Report Section (Unified on same page for selectedMonth) */}
+        <div className="bg-slate-900/90 rounded-2xl border border-slate-800 shadow-xl overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-800 bg-slate-950/60">
+            <button
+              type="button"
+              onClick={() => setShowReportSection(v => !v)}
+              className="flex items-center gap-2 text-left"
+            >
+              <BarChart3 className="h-4 w-4 text-cyan-400" />
+              <div>
+                <h3 className="text-sm font-bold text-white">
+                  Monthly Payout Report — {selectedMonth} {showReportSection ? '▲' : '▼'}
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Planned vs actual sent amounts, MoM variance, and linked transactions.
+                </p>
+              </div>
+            </button>
             <button
               type="button"
               onClick={handleExportReportCSV}
@@ -1058,6 +1062,7 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
             </button>
           </div>
 
+          {showReportSection && (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-950 text-slate-400 uppercase text-[11px]">
@@ -1148,21 +1153,9 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
               </tbody>
             </table>
           </div>
+          )}
         </div>
-      )}
-
-      {activeSubTab === 'BREAKDOWNS' && (
-        <BreakdownSubmissionsPanel
-          selectedMonth={selectedMonth}
-          accounts={accounts}
-          transactions={allTransactions}
-          focusedGroupId={focusedGroupId}
-          onClearFocusedGroup={() => setFocusedGroupId(null)}
-          onDataChanged={() => {
-            void loadRosterDraft(selectedMonth);
-            onRefreshData();
-          }}
-        />
+        </div>
       )}
 
       {/* Link Ongoing / Existing Transactions Modal */}

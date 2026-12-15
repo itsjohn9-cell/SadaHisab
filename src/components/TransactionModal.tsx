@@ -846,17 +846,14 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             </div>
             <div>
               <label className="text-xs text-slate-400">Currency</label>
-              <select
+              <ModernPicker
+                title="Select Currency"
+                ariaLabel="Transaction Currency Picker"
                 value={currency}
-                onChange={e => setCurrency(e.target.value as Currency)}
-                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm font-semibold text-white focus:outline-none focus:border-emerald-500"
-              >
-                {supportedCurrencies.map(c => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
+                options={supportedCurrencies.map(c => ({ value: c, label: c }))}
+                onChange={val => setCurrency(val as Currency)}
+                className="mt-1 !bg-slate-950 !border-slate-800"
+              />
             </div>
           </div>
 
@@ -1489,21 +1486,20 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 <div className="space-y-2">
                   {splitRows.map((row, idx) => (
                     <div key={row.id} className="grid grid-cols-12 gap-1.5 items-center">
-                      <select
-                        value={row.category}
-                        onChange={e =>
-                          setSplitRows(prev =>
-                            prev.map(r => (r.id === row.id ? { ...r, category: e.target.value } : r))
-                          )
-                        }
-                        className="col-span-5 px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-[11px] text-white"
-                      >
-                        {activeCategoryList.map(c => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="col-span-5">
+                        <ModernPicker
+                          title="Split Category"
+                          ariaLabel={`Split Row ${idx + 1} Category`}
+                          value={row.category}
+                          options={activeCategoryList.map(c => ({ value: c, label: c }))}
+                          onChange={val =>
+                            setSplitRows(prev =>
+                              prev.map(r => (r.id === row.id ? { ...r, category: val } : r))
+                            )
+                          }
+                          className="!px-2 !py-1.5 !bg-slate-900 !border-slate-700 !rounded-lg !text-[11px]"
+                        />
+                      </div>
                       <input
                         type="number"
                         step="any"

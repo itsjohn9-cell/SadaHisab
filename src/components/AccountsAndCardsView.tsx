@@ -6,6 +6,7 @@ import { formatCurrencyMasked, getLocalISODate, getLocalTimeHHMM } from '../util
 import { computeAccountTransactionDelta, createNewAccount, db, recalculateAllAccountBalances } from '../db/db';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { showAppToast } from '../services/uiFeedback';
+import { ModernPicker } from './ModernPicker';
 import {
   Landmark,
   CreditCard,
@@ -374,28 +375,29 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
             onChange={e => setNewName(e.target.value)}
             className="sm:col-span-2 px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white"
           />
-          <select
+          <ModernPicker
+            title={mode === 'CARDS' ? 'Card / Bank Type' : 'Account Type'}
+            ariaLabel="New Account Type Picker"
             value={newType}
-            onChange={e => setNewType(e.target.value as AccountType)}
-            className="px-2.5 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white"
-          >
-            {mode === 'CARDS' ? (
-              <>
-                <option value="CREDIT_CARD">Credit Card [CC]</option>
-                <option value="BANK">Debit Card / Bank</option>
-              </>
-            ) : (
-              <>
-                <option value="BANK">Bank Account</option>
-                <option value="DIGITAL_WALLET">Digital Wallet</option>
-                <option value="CASH">Cash</option>
-                <option value="FOREIGN_CASH">Foreign Cash</option>
-                <option value="LOAN_RECEIVABLE">Loan Receivable</option>
-                <option value="STORE_WALLET">Store Wallet</option>
-                <option value="INVESTMENT">Investment</option>
-              </>
-            )}
-          </select>
+            options={
+              mode === 'CARDS'
+                ? [
+                    { value: 'CREDIT_CARD', label: 'Credit Card [CC]' },
+                    { value: 'BANK', label: 'Debit Card / Bank' }
+                  ]
+                : [
+                    { value: 'BANK', label: 'Bank Account' },
+                    { value: 'DIGITAL_WALLET', label: 'Digital Wallet' },
+                    { value: 'CASH', label: 'Cash' },
+                    { value: 'FOREIGN_CASH', label: 'Foreign Cash' },
+                    { value: 'LOAN_RECEIVABLE', label: 'Loan Receivable' },
+                    { value: 'STORE_WALLET', label: 'Store Wallet' },
+                    { value: 'INVESTMENT', label: 'Investment' }
+                  ]
+            }
+            onChange={val => setNewType(val as AccountType)}
+            className="!px-2.5 !py-2 !bg-slate-950 !border-slate-700 !rounded-xl !text-xs"
+          />
           <div className="flex gap-2">
             <select
               value={newCurrency}
@@ -765,19 +767,21 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
                       <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                  <select
+                  <ModernPicker
+                    title="Link Points / Cashback"
+                    ariaLabel="Link Points Account Picker"
                     value={linkPointsId}
-                    onChange={e => setLinkPointsId(e.target.value)}
-                    className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white text-xs"
-                  >
-                    <option value="">None (Unlinked)</option>
-                    {pointsAccounts.map(p => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} ({p.currency})
-                      </option>
-                    ))}
-                    <option value="__CREATE_NEW__">+ Create New Cashback/Points Pool...</option>
-                  </select>
+                    options={[
+                      { value: '', label: 'None (Unlinked)' },
+                      ...pointsAccounts.map(p => ({
+                        value: p.id,
+                        label: `${p.name} (${p.currency})`
+                      })),
+                      { value: '__CREATE_NEW__', label: '+ Create New Cashback/Points Pool...' }
+                    ]}
+                    onChange={val => setLinkPointsId(val)}
+                    className="!px-2 !py-1.5 !bg-slate-900 !border-slate-700 !rounded-lg !text-xs"
+                  />
                   {linkPointsId === '__CREATE_NEW__' && (
                     <div className="grid grid-cols-2 gap-1.5">
                       <input

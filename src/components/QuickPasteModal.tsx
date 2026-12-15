@@ -510,42 +510,48 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                           ))}
                         </select>
                       </div>
-                      <select
+                      <ModernPicker
+                        title={
+                          item.direction === 'CREDIT_CARD_PAYMENT'
+                            ? 'Credit Card Paid (To)'
+                            : item.direction === 'TRANSFER'
+                            ? 'From Source Account'
+                            : 'Select Account / Card'
+                        }
+                        ariaLabel={`Batch Item ${idx + 1} Account`}
                         value={item.inferredAccountId || paymentAccounts[0]?.id || ''}
-                        onChange={e =>
+                        options={paymentAccounts.map(a => ({
+                          value: a.id,
+                          label: `${formatAccountDisplayName(a)} (${a.currency})`
+                        }))}
+                        onChange={val =>
                           setMultiItems(prev =>
-                            prev.map((m, i) => (i === idx ? { ...m, inferredAccountId: e.target.value } : m))
+                            prev.map((m, i) => (i === idx ? { ...m, inferredAccountId: val } : m))
                           )
                         }
-                        className="px-1.5 py-1 bg-slate-950 border border-slate-800 rounded text-[11px] text-white"
-                      >
-                        {paymentAccounts.map(a => (
-                          <option key={a.id} value={a.id}>
-                            {formatAccountDisplayName(a)} ({a.currency})
-                          </option>
-                        ))}
-                      </select>
+                        className="!px-2 !py-1 !bg-slate-950 !border-slate-800 !rounded !text-[11px]"
+                      />
                       {(item.direction === 'CREDIT_CARD_PAYMENT' || item.direction === 'TRANSFER') && (
-                        <select
-                          value={item.destinationAccountId || ''}
-                          onChange={e =>
-                            setMultiItems(prev =>
-                              prev.map((m, i) => (i === idx ? { ...m, destinationAccountId: e.target.value } : m))
-                            )
-                          }
-                          className="col-span-2 sm:col-span-4 px-1.5 py-1 bg-slate-950 border border-emerald-700/50 rounded text-[11px] text-emerald-200"
-                        >
-                          <option value="">
-                            {item.direction === 'CREDIT_CARD_PAYMENT' ? 'To Credit Card...' : 'To Destination Account...'}
-                          </option>
-                          {paymentAccounts
-                            .filter(a => a.id !== item.inferredAccountId)
-                            .map(a => (
-                              <option key={a.id} value={a.id}>
-                                → {formatAccountDisplayName(a)} ({a.currency})
-                              </option>
-                            ))}
-                        </select>
+                        <div className="col-span-2 sm:col-span-4">
+                          <ModernPicker
+                            title={item.direction === 'CREDIT_CARD_PAYMENT' ? 'To Credit Card' : 'To Destination Account'}
+                            ariaLabel={`Batch Item ${idx + 1} Destination`}
+                            value={item.destinationAccountId || ''}
+                            placeholder={item.direction === 'CREDIT_CARD_PAYMENT' ? 'To Credit Card...' : 'To Destination Account...'}
+                            options={paymentAccounts
+                              .filter(a => a.id !== item.inferredAccountId)
+                              .map(a => ({
+                                value: a.id,
+                                label: `${formatAccountDisplayName(a)} (${a.currency})`
+                              }))}
+                            onChange={val =>
+                              setMultiItems(prev =>
+                                prev.map((m, i) => (i === idx ? { ...m, destinationAccountId: val } : m))
+                              )
+                            }
+                            className="!px-2 !py-1 !bg-slate-950 !border-emerald-700/50 !rounded !text-[11px] !text-emerald-200"
+                          />
+                        </div>
                       )}
                     </div>
                   )}

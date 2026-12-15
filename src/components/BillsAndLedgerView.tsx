@@ -2,8 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Account, Sponsorship, Transaction } from '../types';
 import { MonthlyRosterView } from './MonthlyRosterView';
 import { LedgerView } from './LedgerView';
-import { SponsorshipView } from './SponsorshipView';
-import { CalendarCheck2, BookOpen, HeartHandshake, Plus } from 'lucide-react';
+import { CalendarCheck2, BookOpen, Plus } from 'lucide-react';
 
 interface BillsAndLedgerViewProps {
   accounts: Account[];
@@ -36,10 +35,12 @@ export const BillsAndLedgerView: React.FC<BillsAndLedgerViewProps> = ({
   isPrivacyMasked,
   isOriginalCurrencyMode = true
 }) => {
-  const [subTab, setSubTab] = useState<'bills' | 'ledger' | 'sponsorships'>(initialSubTab);
+  const [subTab, setSubTab] = useState<'bills' | 'ledger'>(
+    initialSubTab === 'sponsorships' ? 'bills' : initialSubTab
+  );
 
   useEffect(() => {
-    setSubTab(initialSubTab);
+    setSubTab(initialSubTab === 'sponsorships' ? 'bills' : initialSubTab);
   }, [initialSubTab]);
 
   return (
@@ -66,18 +67,7 @@ export const BillsAndLedgerView: React.FC<BillsAndLedgerViewProps> = ({
             }`}
           >
             <CalendarCheck2 className="h-4 w-4" />
-            <span>Monthly Roster</span>
-          </button>
-          <button
-            onClick={() => setSubTab('sponsorships')}
-            className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg transition ${
-              subTab === 'sponsorships'
-                ? 'bg-purple-600 text-white'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            <HeartHandshake className="h-4 w-4" />
-            <span>Sponsorships ({sponsorships.length})</span>
+            <span>Monthly Roster &amp; Sponsorships</span>
           </button>
         </div>
 
@@ -118,14 +108,6 @@ export const BillsAndLedgerView: React.FC<BillsAndLedgerViewProps> = ({
           onRefreshData={onRefreshData}
           isPrivacyMasked={isPrivacyMasked}
           isOriginalCurrencyMode={isOriginalCurrencyMode}
-        />
-      )}
-
-      {subTab === 'sponsorships' && (
-        <SponsorshipView
-          sponsorships={sponsorships}
-          accounts={accounts}
-          onRefreshData={onRefreshData}
         />
       )}
     </div>
