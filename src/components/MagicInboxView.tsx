@@ -1443,17 +1443,14 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                         </div>
                         <div>
                           <label className="text-[10px] text-slate-400 block mb-1">Currency</label>
-                          <select
+                          <ModernPicker
+                            title="Select Currency"
+                            ariaLabel="SMS Item Currency Picker"
                             value={item.currency}
-                            onChange={e => handleUpdateField(item.id, { currency: e.target.value })}
-                            className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
-                          >
-                            {supportedCurrencies.map(c => (
-                              <option key={c} value={c}>
-                                {c}
-                              </option>
-                            ))}
-                          </select>
+                            options={supportedCurrencies.map(c => ({ value: c, label: c }))}
+                            onChange={val => handleUpdateField(item.id, { currency: val })}
+                            className="!px-2 !py-1.5 !bg-slate-900 !border-slate-700 !rounded-lg !text-xs"
+                          />
                         </div>
                         <div>
                           <label className="text-[10px] text-slate-400 block mb-1">Date</label>
@@ -1532,23 +1529,30 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                                       ? 'From Bank / Wallet (Debited)'
                                       : 'From Account'}
                                   </label>
-                                  <select
+                                  <ModernPicker
+                                    title={
+                                      isCCPay
+                                        ? 'Paid From (Source Bank/Wallet)'
+                                        : isLoanRepay
+                                        ? 'From Loan Account'
+                                        : isGiveLoan
+                                        ? 'From Bank / Wallet'
+                                        : 'From Account'
+                                    }
+                                    ariaLabel="SMS Transfer Source Account"
                                     value={item.inferredAccountId || ''}
-                                    onChange={e => {
-                                      handleUpdateField(item.id, { inferredAccountId: e.target.value });
+                                    options={sortAccountsAlphabetically(srcOptions).map(acc => ({
+                                      value: acc.id,
+                                      label: `${formatAccountDisplayName(acc)}${acc.cardLast4 ? ` (*${acc.cardLast4})` : ''} (${acc.currency})`
+                                    }))}
+                                    onChange={val => {
+                                      handleUpdateField(item.id, { inferredAccountId: val });
                                       if (item.cardLast4) {
                                         setRememberCardIds(prev => ({ ...prev, [item.id]: true }));
                                       }
                                     }}
-                                    className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white"
-                                  >
-                                    {sortAccountsAlphabetically(srcOptions).map(acc => (
-                                      <option key={acc.id} value={acc.id}>
-                                        {formatAccountDisplayName(acc)}
-                                        {acc.cardLast4 ? ` (*${acc.cardLast4})` : ''} ({acc.currency})
-                                      </option>
-                                    ))}
-                                  </select>
+                                    className="!px-2 !py-1.5 !bg-slate-900 !border-slate-700 !rounded-lg !text-xs"
+                                  />
                                 </div>
                                 <div className={isLoanRepay ? 'order-1' : 'order-2'}>
                                   <label className="text-[10px] text-slate-400 block mb-1">
@@ -1560,22 +1564,30 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
                                       ? 'To Loan Receivable (Asset)'
                                       : 'To Account (Destination)'}
                                   </label>
-                                  <select
+                                  <ModernPicker
+                                    title={
+                                      isCCPay
+                                        ? 'To Credit Card (Destination)'
+                                        : isLoanRepay
+                                        ? 'To Bank / Wallet (Credited)'
+                                        : isGiveLoan
+                                        ? 'To Loan Receivable'
+                                        : 'To Destination Account'
+                                    }
+                                    ariaLabel="SMS Transfer Destination Account"
                                     value={effectiveDestId}
-                                    onChange={e =>
+                                    options={sortAccountsAlphabetically(destOptions).map(acc => ({
+                                      value: acc.id,
+                                      label: `${formatAccountDisplayName(acc)} (${acc.currency})`
+                                    }))}
+                                    onChange={val =>
                                       handleUpdateField(item.id, {
-                                        destinationAccountId: e.target.value,
+                                        destinationAccountId: val,
                                         destinationAmount: undefined
                                       })
                                     }
-                                    className="w-full px-2 py-1.5 bg-slate-900 border border-emerald-700/60 rounded-lg text-white"
-                                  >
-                                    {sortAccountsAlphabetically(destOptions).map(acc => (
-                                      <option key={acc.id} value={acc.id}>
-                                        {formatAccountDisplayName(acc)} ({acc.currency})
-                                      </option>
-                                    ))}
-                                  </select>
+                                    className="!px-2 !py-1.5 !bg-slate-900 !border-emerald-700/60 !rounded-lg !text-xs"
+                                  />
                                 </div>
                               </div>
                               {crossCurrency && dstAcc && srcAcc && (() => {

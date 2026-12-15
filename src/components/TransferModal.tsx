@@ -6,6 +6,7 @@ import { convertCurrencySync } from '../services/fxService';
 import { formatCurrencyMasked, getLocalISODate, getLocalTimeHHMM } from '../utils/formatters';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { formatAccountDisplayName, sortAccountsAlphabetically } from '../services/accountDisplay';
+import { ModernPicker } from './ModernPicker';
 
 const GENERAL_LOAN_OPTION_ID = '__GENERAL_LOAN__';
 
@@ -332,39 +333,45 @@ export const TransferModal: React.FC<TransferModalProps> = ({
                   ? 'From Bank / Wallet / Cash'
                   : 'From Account'}
               </label>
-              <select
+              <ModernPicker
+                title={
+                  mode === 'LOAN_REPAYMENT'
+                    ? 'Loan Account (Being Repaid)'
+                    : mode === 'GIVE_LOAN'
+                    ? 'From Bank / Wallet / Cash'
+                    : 'From Account'
+                }
+                ariaLabel="Transfer Source Account Picker"
                 value={fromId}
-                onChange={e => {
-                  setFromId(e.target.value);
+                options={
+                  mode === 'LOAN_REPAYMENT'
+                    ? [
+                        ...sortAccountsAlphabetically(loanReceivables).map(a => ({
+                          value: a.id,
+                          label: `${formatAccountDisplayName(a)} (${formatCurrencyMasked(a.currentBalance || 0, a.currency, isPrivacyMasked)})`
+                        })),
+                        ...(!loanReceivables.some(a => a.id === `general-loan-${effectiveCurrency.toLowerCase()}`)
+                          ? [{ value: GENERAL_LOAN_OPTION_ID, label: 'General Loan (No Named Person)' }]
+                          : [])
+                      ]
+                    : sortAccountsAlphabetically(
+                        mode === 'GIVE_LOAN' && bankDestinations.length > 0 ? bankDestinations : accounts
+                      ).map(a => ({
+                        value: a.id,
+                        label: `${formatAccountDisplayName(a)} (${formatCurrencyMasked(a.currentBalance || 0, a.currency, isPrivacyMasked)})`
+                      }))
+                }
+                onChange={val => {
+                  setFromId(val);
                   if (mode === 'LOAN_REPAYMENT') {
-                    const picked = loanReceivables.find(l => l.id === e.target.value);
+                    const picked = loanReceivables.find(l => l.id === val);
                     if (picked && (picked.currentBalance || 0) > 0) {
                       setAmount(String(picked.currentBalance));
                     }
                   }
                 }}
-                className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-900 dark:text-white"
-                required
-              >
-                {mode === 'LOAN_REPAYMENT' ? (
-                  <>
-                    {sortAccountsAlphabetically(loanReceivables).map(a => (
-                      <option key={a.id} value={a.id}>
-                        {formatAccountDisplayName(a)} ({formatCurrencyMasked(a.currentBalance || 0, a.currency, isPrivacyMasked)})
-                      </option>
-                    ))}
-                    {!loanReceivables.some(a => a.id === `general-loan-${effectiveCurrency.toLowerCase()}`) && (
-                      <option value={GENERAL_LOAN_OPTION_ID}>General Loan (No Named Person)</option>
-                    )}
-                  </>
-                ) : (
-                  sortAccountsAlphabetically(mode === 'GIVE_LOAN' && bankDestinations.length > 0 ? bankDestinations : accounts).map(a => (
-                    <option key={a.id} value={a.id}>
-                      {formatAccountDisplayName(a)} ({formatCurrencyMasked(a.currentBalance || 0, a.currency, isPrivacyMasked)})
-                    </option>
-                  ))
-                )}
-              </select>
+                className="!px-3 !py-2.5 !rounded-xl !text-xs"
+              />
             </div>
 
             <div>
@@ -377,38 +384,44 @@ export const TransferModal: React.FC<TransferModalProps> = ({
                   ? 'To Loan Receivable'
                   : 'To Account'}
               </label>
-              <select
+              <ModernPicker
+                title={
+                  mode === 'CREDIT_CARD_PAYMENT'
+                    ? 'To Credit Card'
+                    : mode === 'LOAN_REPAYMENT'
+                    ? 'Receive Into Bank / Wallet'
+                    : mode === 'GIVE_LOAN'
+                    ? 'To Loan Receivable'
+                    : 'To Account'
+                }
+                ariaLabel="Transfer Destination Account Picker"
                 value={toId}
-                onChange={e => setToId(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-900 dark:text-white"
-                required
-              >
-                {mode === 'GIVE_LOAN' ? (
-                  <>
-                    {sortAccountsAlphabetically(loanReceivables).map(a => (
-                      <option key={a.id} value={a.id}>
-                        {formatAccountDisplayName(a)} ({formatCurrencyMasked(a.currentBalance || 0, a.currency, isPrivacyMasked)})
-                      </option>
-                    ))}
-                    {!loanReceivables.some(a => a.id === `general-loan-${effectiveCurrency.toLowerCase()}`) && (
-                      <option value={GENERAL_LOAN_OPTION_ID}>General Loan (No Named Person)</option>
-                    )}
-                  </>
-                ) : (
-                  sortAccountsAlphabetically(
-                    (mode === 'CREDIT_CARD_PAYMENT' && creditCards.length > 0
-                      ? creditCards
-                      : mode === 'LOAN_REPAYMENT' && bankDestinations.length > 0
-                      ? bankDestinations
-                      : accounts
-                    ).filter(a => a.id !== fromId)
-                  ).map(a => (
-                    <option key={a.id} value={a.id}>
-                      {formatAccountDisplayName(a)} ({formatCurrencyMasked(a.currentBalance || 0, a.currency, isPrivacyMasked)})
-                    </option>
-                  ))
-                )}
-              </select>
+                options={
+                  mode === 'GIVE_LOAN'
+                    ? [
+                        ...sortAccountsAlphabetically(loanReceivables).map(a => ({
+                          value: a.id,
+                          label: `${formatAccountDisplayName(a)} (${formatCurrencyMasked(a.currentBalance || 0, a.currency, isPrivacyMasked)})`
+                        })),
+                        ...(!loanReceivables.some(a => a.id === `general-loan-${effectiveCurrency.toLowerCase()}`)
+                          ? [{ value: GENERAL_LOAN_OPTION_ID, label: 'General Loan (No Named Person)' }]
+                          : [])
+                      ]
+                    : sortAccountsAlphabetically(
+                        (mode === 'CREDIT_CARD_PAYMENT' && creditCards.length > 0
+                          ? creditCards
+                          : mode === 'LOAN_REPAYMENT' && bankDestinations.length > 0
+                          ? bankDestinations
+                          : accounts
+                        ).filter(a => a.id !== fromId)
+                      ).map(a => ({
+                        value: a.id,
+                        label: `${formatAccountDisplayName(a)} (${formatCurrencyMasked(a.currentBalance || 0, a.currency, isPrivacyMasked)})`
+                      }))
+                }
+                onChange={val => setToId(val)}
+                className="!px-3 !py-2.5 !rounded-xl !text-xs"
+              />
             </div>
           </div>
 

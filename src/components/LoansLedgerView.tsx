@@ -4,6 +4,7 @@ import { KematiTrackerCard } from './KematiTrackerCard';
 import { pushTransactionToGoogleSheet } from '../services/googleSheetSync';
 import { LoanRecord, Account, Currency, Transaction, FXRate } from '../types';
 import { TransferModal } from './TransferModal';
+import { ModernPicker } from './ModernPicker';
 import {
   HandCoins,
   ShieldCheck,
@@ -761,17 +762,17 @@ export const LoansLedgerView: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Account to Credit / Debit</label>
-                <select
+                <ModernPicker
+                  title="Account to Credit / Debit"
+                  ariaLabel="Loan Repayment Account Picker"
                   value={repaymentAccountId}
-                  onChange={e => setRepaymentAccountId(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 dark:text-slate-100"
-                >
-                  {accounts.map(acc => (
-                    <option key={acc.id} value={acc.id}>
-                      {acc.name} ({acc.currency})
-                    </option>
-                  ))}
-                </select>
+                  options={accounts.map(acc => ({
+                    value: acc.id,
+                    label: `${acc.name} (${acc.currency})`
+                  }))}
+                  onChange={val => setRepaymentAccountId(val)}
+                  className="!px-3 !py-2 !rounded-lg !text-sm"
+                />
               </div>
 
               <div>
