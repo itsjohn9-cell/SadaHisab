@@ -657,17 +657,14 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
               </div>
               <div>
                 <label className="text-xs text-slate-400">Currency</label>
-                <select
+                <ModernPicker
+                  title="Select Currency"
+                  ariaLabel="Quick Action Currency Picker"
                   value={inputCurrency}
-                  onChange={e => setInputCurrency(e.target.value)}
-                  className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm font-semibold text-white"
-                >
-                  {supportedCurrencies.map(c => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
+                  options={supportedCurrencies.map(c => ({ value: c, label: c }))}
+                  onChange={val => setInputCurrency(val)}
+                  className="mt-1 !bg-slate-950 !border-slate-800"
+                />
               </div>
             </div>
 
@@ -861,26 +858,29 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
           <form onSubmit={handleSaveNewAccount} className="space-y-3.5">
             <div>
               <label className="text-xs text-slate-400">Account Category / Type</label>
-              <select
+              <ModernPicker
+                title="Account Category / Type"
+                ariaLabel="New Account Category Picker"
                 value={newAccType}
-                onChange={e => {
-                  const next = e.target.value as AccountType;
+                options={[
+                  { value: 'BANK', label: 'Bank Account' },
+                  { value: 'DIGITAL_WALLET', label: 'Digital Wallet (Wise, PayPal, Noon, JazzCash...)' },
+                  { value: 'CASH', label: 'Cash in Hand / Home' },
+                  { value: 'FOREIGN_CASH', label: 'Foreign Currency Cash' },
+                  { value: 'LOAN_RECEIVABLE', label: 'Loan Given (With Sub-Account: Loaned To)' },
+                  { value: 'INVESTMENT', label: 'Investment / Shares / Points' },
+                  { value: 'PRIZE_BOND', label: 'Prize Bond' },
+                  { value: 'CUSTODIAL', label: 'Custodial / Amanat (Wife / Kids / Held)' },
+                  { value: 'CREDIT_CARD', label: 'Credit Card / Payable' },
+                  { value: 'OTHER', label: 'Others (Custom Category)' }
+                ]}
+                onChange={val => {
+                  const next = val as AccountType;
                   setNewAccType(next);
                   if (next === 'CUSTODIAL') setNewAccKhumsExempt(true);
                 }}
-                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white font-semibold"
-              >
-                <option value="BANK">Bank Account</option>
-                <option value="DIGITAL_WALLET">Digital Wallet (Wise, PayPal, Noon, JazzCash...)</option>
-                <option value="CASH">Cash in Hand / Home</option>
-                <option value="FOREIGN_CASH">Foreign Currency Cash</option>
-                <option value="LOAN_RECEIVABLE">Loan Given (With Sub-Account: Loaned To)</option>
-                <option value="INVESTMENT">Investment / Shares / Points</option>
-                <option value="PRIZE_BOND">Prize Bond</option>
-                <option value="CUSTODIAL">Custodial / Amanat (Wife / Kids / Held)</option>
-                <option value="CREDIT_CARD">Credit Card / Payable</option>
-                <option value="OTHER">Others (Custom Category)</option>
-              </select>
+                className="mt-1 !bg-slate-950 !border-slate-800"
+              />
             </div>
 
             {newAccType === 'INVESTMENT' && (
@@ -1029,23 +1029,20 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
             <div className="grid grid-cols-3 gap-2.5">
               <div>
                 <label className="text-xs text-slate-400">Currency</label>
-                <select
+                <ModernPicker
+                  title="Account Currency"
+                  ariaLabel="New Account Currency Picker"
                   value={newAccCurrency}
-                  onChange={e => {
-                    const cur = e.target.value as Currency;
+                  options={supportedCurrencies.map(c => ({ value: c, label: c }))}
+                  onChange={val => {
+                    const cur = val as Currency;
                     setNewAccCurrency(cur);
                     if (cur === 'PKR') setNewAccCountry('PK');
                     else if (cur === 'AED') setNewAccCountry('AE');
                     else setNewAccCountry('INTL');
                   }}
-                  className="w-full mt-1 px-2.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm font-semibold text-white"
-                >
-                  {supportedCurrencies.map(c => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
+                  className="mt-1 !px-2.5 !py-2 !bg-slate-950 !border-slate-800"
+                />
               </div>
               <div>
                 <label className="text-xs text-slate-400">Opening Balance</label>
@@ -1162,17 +1159,14 @@ export const QuickActionHubModal: React.FC<QuickActionHubModalProps> = ({
               </div>
               <div>
                 <label className="text-xs text-slate-400">Currency</label>
-                <select
+                <ModernPicker
+                  title="Bill Currency"
+                  ariaLabel="New Bill Currency Picker"
                   value={billCurrency}
-                  onChange={e => setBillCurrency(e.target.value)}
-                  className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm font-semibold text-white"
-                >
-                  {supportedCurrencies.map(c => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
+                  options={supportedCurrencies.map(c => ({ value: c, label: c }))}
+                  onChange={val => setBillCurrency(val)}
+                  className="mt-1 !bg-slate-950 !border-slate-800"
+                />
               </div>
             </div>
 

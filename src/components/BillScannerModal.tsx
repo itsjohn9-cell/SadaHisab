@@ -560,15 +560,14 @@ export const BillScannerModal: React.FC<BillScannerModalProps> = ({
                 </div>
                 <div>
                   <label className="text-[10px] text-slate-400 font-semibold">Cur</label>
-                  <select
+                  <ModernPicker
+                    title="Bill Currency"
+                    ariaLabel="Extracted Bill Currency Picker"
                     value={extractedBill.currency || 'PKR'}
-                    onChange={(e) => setExtractedBill({ ...extractedBill, currency: e.target.value as Currency })}
-                    className="w-full mt-0.5 px-1.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-white font-mono focus:border-emerald-500 focus:outline-none"
-                  >
-                    {getSupportedEntryCurrencies().map(c => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
-                  </select>
+                    options={getSupportedEntryCurrencies().map(c => ({ value: c, label: c }))}
+                    onChange={val => setExtractedBill({ ...extractedBill, currency: val as Currency })}
+                    className="mt-0.5 !px-1.5 !py-1.5 !bg-slate-900 !border-slate-700 !rounded-lg !text-xs !font-mono"
+                  />
                 </div>
               </div>
             </div>

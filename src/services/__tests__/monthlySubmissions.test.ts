@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '../../db/db';
 import { DEFAULT_COORDINATOR_GROUPS, DEFAULT_ROSTER_ITEMS } from '../../db/defaultData';
 import { addNewRosterItem, deleteRosterItem } from '../rosterEngine';
-import { resolveRosterMonthState } from '../rosterMatcher';
+import { buildMonthlyRosterReport, resolveRosterMonthState } from '../rosterMatcher';
 import {
   addOrUpdateSubItem,
   connectTransactionToBreakdown,
@@ -11,6 +11,7 @@ import {
   deleteSubItem,
   getGroupMonthSummary,
   reconcileDec2026Submissions,
+  reorganizeRosterCategoriesV1,
   setSubItemMonthStatus,
   upsertCoordinatorGroup
 } from '../monthlySubmissions';
@@ -292,5 +293,40 @@ describe('Monthly Submissions & Recipient Account Breakdowns', () => {
     // Clean up template does not remove paid ledger tx
     await deleteRosterItem(created.id);
     expect(await db.transactions.get('tx-future-1')).toBeTruthy();
+  });
+
+  it('auto-defaults upcoming month to PENDING, ignores SKIP/PASSED in pending summary, and reorganizes categories', async () => {
+    await reconcileDec2026Submissions(true);
+    await reorganizeRosterCategoriesV1();
+
+    const wife = await db.roster_items.get('roster-wife-monthly');
+    expect(wife?.category).toBe('Family');
+    const qalabRoster = await db.roster_items.get('roster-coord-qalbe-ali');
+    expect(qalabRoster?.category).toBe('Donation Fees');
+
+    // Mark an item PASSED (SKIP) for Dec 2026
+    await db.roster_items.update('roster-sharafar-hussain', {
+      monthlyOverrides: {
+        '2026-12': { status: 'PASSED', linkedTxIds: [], updatedAt: new Date().toISOString() }
+      }
+    });
+
+    const allRoster = await db.roster_items.toArray();
+    const decReport = buildMonthlyRosterReport(allRoster, [], '2026-12');
+    const sharafarDec = decReport.rows.find(r => r.item.id === 'roster-sharafar-hussain');
+    expect(sharafarDec?.status).toBe('PASSED');
+    // PASSED item is not counted as pending in Dec 2026
+    expect(decReport.passedCount).toBeGreaterThanOrEqual(1);
+
+    // Upcoming month (2027-01) auto-defaults to PENDING for all items & breakdown rows
+    const janReport = buildMonthlyRosterReport(allRoster, [], '2027-01');
+    expect(janReport.completedCount).toBe(0);
+    expect(janReport.passedCount).toBe(0);
+    expect(janReport.pendingCount).toBe(allRoster.length);
+
+    const qalabGroup = await db.coordinator_groups.get('coord-qalbe-ali');
+    const janGroupSummary = getGroupMonthSummary(qalabGroup!, '2027-01');
+    expect(janGroupSummary.paidCount).toBe(0);
+    expect(janGroupSummary.pendingCount).toBe(qalabGroup!.subItems.length);
   });
 });

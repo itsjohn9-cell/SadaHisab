@@ -254,7 +254,10 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
         }
       }
     });
-    showAppToast(`${item.name} marked ${status.toLowerCase()} for ${selectedMonth}.`, 'success');
+    if (status === 'PASSED') {
+      setDraftItems(prevItems => prevItems.map(d => (d.id === item.id ? { ...d, selected: false } : d)));
+    }
+    showAppToast(`${item.name} marked ${status === 'PASSED' ? 'SKIP' : status.toLowerCase()} for ${selectedMonth}.`, 'success');
     await loadRosterDraft(selectedMonth);
     onRefreshData();
   };
@@ -546,6 +549,18 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
       });
   }, [draftItems, categoryFilter, checklistSearch]);
 
+  const pendingSummary = useMemo(() => {
+    let pendingPKR = 0;
+    let pendingCount = 0;
+    for (const row of report.rows) {
+      if (row.status === 'PENDING') {
+        pendingCount += 1;
+        pendingPKR += convertCurrencySync(Number(row.item.defaultAmount || 0), row.item.currency, 'PKR', fxRates);
+      }
+    }
+    return { pendingCount, pendingPKR: Math.round(pendingPKR) };
+  }, [report.rows, fxRates]);
+
   const totals = draftItems.reduce(
     (acc, curr) => {
       if (curr.selected) {
@@ -654,8 +669,11 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
         <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 flex items-center justify-between">
           <div>
             <span className="text-[11px] text-slate-400 uppercase font-semibold">Month Status ({selectedMonth})</span>
-            <div className="text-lg font-bold text-white mt-0.5 font-mono">
-              {report.completedCount} Done • {report.pendingCount} Pending • {report.passedCount} Pass
+            <div className="text-base sm:text-lg font-bold text-white mt-0.5 font-mono">
+              {report.completedCount} Done • {report.pendingCount} Pending • {report.passedCount} Skip
+            </div>
+            <div className="text-xs font-mono font-semibold text-amber-400 mt-0.5">
+              Pending ({selectedMonth}): {formatCurrency(pendingSummary.pendingPKR, 'PKR')}
             </div>
           </div>
           <div className="flex items-center space-x-1.5">

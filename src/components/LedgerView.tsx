@@ -12,6 +12,7 @@ import { DEFAULT_FX_RATES } from '../db/defaultData';
 import { getEffectiveTransactionPKR } from '../services/fxService';
 import { formatAccountDisplayName, sortAccountsAlphabetically } from '../services/accountDisplay';
 import { normalizeCategoryName } from '../services/categoryService';
+import { ModernPicker } from './ModernPicker';
 import {
   formatCurrency,
   formatDatePretty,
@@ -648,52 +649,50 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
 
           {/* Category Filter */}
           <div>
-            <select
+            <ModernPicker
+              title="Filter by Category"
+              ariaLabel="Ledger Category Filter"
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="w-full py-1.5 px-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
-            >
-              <option value="ALL">All Categories</option>
-              {availableCategories.map(cat => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: 'ALL', label: 'All Categories' },
+                ...availableCategories.map(cat => ({ value: cat, label: cat }))
+              ]}
+              onChange={val => setCategoryFilter(val)}
+              className="!py-1.5 !px-2 !bg-slate-950 !border-slate-800 !rounded-xl !text-xs"
+            />
           </div>
 
           {/* Currency Filter */}
           <div>
-            <select
+            <ModernPicker
+              title="Filter by Currency"
+              ariaLabel="Ledger Currency Filter"
               value={currencyFilter}
-              onChange={(e) => setCurrencyFilter(e.target.value as 'ALL' | Currency)}
-              className="w-full py-1.5 px-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
-            >
-              <option value="ALL">All Currencies</option>
-              <option value="PKR">PKR</option>
-              <option value="AED">AED</option>
-              <option value="USD">USD</option>
-              <option value="GBP">GBP</option>
-              <option value="SAR">SAR</option>
-              <option value="MYR">MYR</option>
-              <option value="IQD">IQD</option>
-            </select>
+              options={[
+                { value: 'ALL', label: 'All Currencies' },
+                ...(['PKR', 'AED', 'USD', 'GBP', 'SAR', 'MYR', 'IQD'] as const).map(c => ({ value: c, label: c }))
+              ]}
+              onChange={val => setCurrencyFilter(val as 'ALL' | Currency)}
+              className="!py-1.5 !px-2 !bg-slate-950 !border-slate-800 !rounded-xl !text-xs"
+            />
           </div>
 
           {/* Account Filter */}
           <div className="lg:col-span-2">
-            <select
+            <ModernPicker
+              title="Filter by Account or Card"
+              ariaLabel="Ledger Account Filter"
               value={accountFilter}
-              onChange={(e) => setAccountFilter(e.target.value)}
-              className="w-full py-1.5 px-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
-            >
-              <option value="ALL">All Accounts &amp; Cards</option>
-              {sortAccountsAlphabetically(accounts).map(acc => (
-                <option key={acc.id} value={acc.id}>
-                  {formatAccountDisplayName(acc)} ({acc.currency})
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: 'ALL', label: 'All Accounts & Cards' },
+                ...sortAccountsAlphabetically(accounts).map(acc => ({
+                  value: acc.id,
+                  label: `${formatAccountDisplayName(acc)} (${acc.currency})`
+                }))
+              ]}
+              onChange={val => setAccountFilter(val)}
+              className="!py-1.5 !px-2 !bg-slate-950 !border-slate-800 !rounded-xl !text-xs"
+            />
           </div>
         </div>
 
