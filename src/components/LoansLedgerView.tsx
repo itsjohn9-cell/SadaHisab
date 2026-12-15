@@ -56,6 +56,7 @@ export const LoansLedgerView: React.FC = () => {
   const [khumsCutoff, setKhumsCutoff] = useState<string>(() => {
     return localStorage.getItem('sada_khums_cutoff_date') || '11-30';
   });
+  const [loanSortBy, setLoanSortBy] = useState<'DATE_DESC' | 'BALANCE_DESC' | 'NAME_ASC'>('DATE_DESC');
 
   const handleRemindViaSadaLink = async (loan: LoanRecord) => {
     try {
@@ -574,8 +575,33 @@ export const LoansLedgerView: React.FC = () => {
           </div>
 
           {/* Receivables List */}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
+              Loans ({receivables.length})
+            </span>
+            <div className="min-w-[175px]">
+              <ModernPicker
+                title="Sort Loans"
+                ariaLabel="Sort Loans"
+                value={loanSortBy}
+                options={[
+                  { value: 'DATE_DESC', label: 'Sort: Date (Newest)' },
+                  { value: 'BALANCE_DESC', label: 'Sort: Remaining (High)' },
+                  { value: 'NAME_ASC', label: 'Sort: Name (A → Z)' }
+                ]}
+                onChange={val => setLoanSortBy(val as any)}
+                className="!px-2.5 !py-1.5 !rounded-xl !text-xs"
+              />
+            </div>
+          </div>
           <div className="space-y-3">
-            {receivables.map(loan => (
+            {[...receivables]
+              .sort((a, b) => {
+                if (loanSortBy === 'BALANCE_DESC') return (b.remainingAmount || 0) - (a.remainingAmount || 0);
+                if (loanSortBy === 'NAME_ASC') return (a.counterpartyName || '').localeCompare(b.counterpartyName || '');
+                return (b.lentDate || '').localeCompare(a.lentDate || '');
+              })
+              .map(loan => (
               <div
                 key={loan.id}
                 className={`bg-white dark:bg-slate-900 rounded-xl border dark:border-slate-800 p-5 transition-all shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4 ${

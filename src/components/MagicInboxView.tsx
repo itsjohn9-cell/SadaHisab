@@ -138,6 +138,7 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
     monthYM: string;
   } | null>(null);
   const [fxRates, setFxRates] = useState<FXRate[]>(DEFAULT_FX_RATES);
+  const [smsSortBy, setSmsSortBy] = useState<'DATE_DESC' | 'DATE_ASC' | 'AMOUNT_DESC'>('DATE_DESC');
   const [dismissPromptId, setDismissPromptId] = useState<string | null>(null);
   const [categorySettings, setCategorySettings] = useState<CategorySettings>(DEFAULT_CATEGORY_SETTINGS);
   const stagedSectionRef = useRef<HTMLDivElement>(null);
@@ -1109,7 +1110,21 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
           </div>
 
           {stagedItems.length > 0 && (
-            <div className="flex items-center space-x-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="min-w-[155px]">
+                <ModernPicker
+                  title="Sort SMS Alerts"
+                  ariaLabel="Sort Staged SMS"
+                  value={smsSortBy}
+                  options={[
+                    { value: 'DATE_DESC', label: 'Sort: Newest First' },
+                    { value: 'DATE_ASC', label: 'Sort: Oldest First' },
+                    { value: 'AMOUNT_DESC', label: 'Sort: Amount (High)' }
+                  ]}
+                  onChange={val => setSmsSortBy(val as any)}
+                  className="!px-2.5 !py-1.5 !bg-slate-900 !border-slate-700 !rounded-xl !text-xs"
+                />
+              </div>
               <button
                 type="button"
                 onClick={() => {
@@ -1140,7 +1155,13 @@ export const MagicInboxView: React.FC<MagicInboxViewProps> = ({
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {[...stagedItems].sort(compareTransactionsDateTimeDesc).map(item => {
+            {[...stagedItems]
+              .sort((a, b) => {
+                if (smsSortBy === 'DATE_ASC') return compareTransactionsDateTimeDesc(b, a);
+                if (smsSortBy === 'AMOUNT_DESC') return Number(b.amount || 0) - Number(a.amount || 0);
+                return compareTransactionsDateTimeDesc(a, b);
+              })
+              .map(item => {
               const matchedGroup = getMatchingCoordinator(item);
               const isEditing = Boolean(editingIds[item.id]) || item.amount <= 0;
               const accountName =

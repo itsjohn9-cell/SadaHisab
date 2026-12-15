@@ -29,6 +29,7 @@ import {
 } from '../services/monthlySubmissions';
 import { requestAppConfirm, showAppToast } from '../services/uiFeedback';
 import { formatDatePretty } from '../utils/formatters';
+import { ModernPicker } from './ModernPicker';
 
 interface BreakdownSubmissionsPanelProps {
   selectedMonth: string; // YYYY-MM
@@ -49,6 +50,7 @@ export const BreakdownSubmissionsPanel: React.FC<BreakdownSubmissionsPanelProps>
 }) => {
   const [groups, setGroups] = useState<CoordinatorGroup[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [groupSortBy, setGroupSortBy] = useState<'NAME_ASC' | 'PENDING_DESC' | 'COMMITTED_DESC'>('NAME_ASC');
   const [expandedGroupIds, setExpandedGroupIds] = useState<Set<string>>(new Set());
 
   // Add/Edit Group Modal
@@ -96,7 +98,7 @@ export const BreakdownSubmissionsPanel: React.FC<BreakdownSubmissionsPanelProps>
 
   const filteredGroups = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return groups.filter(g => {
+    const list = groups.filter(g => {
       if (focusedGroupId && g.id === focusedGroupId) return true;
       if (!q) return true;
       const groupHay = `${g.coordinatorName} ${g.phone} ${g.bankOrWalletName || ''} ${g.accountNumberOrIban || ''} ${g.notes || ''}`.toLowerCase();
@@ -107,7 +109,16 @@ export const BreakdownSubmissionsPanel: React.FC<BreakdownSubmissionsPanelProps>
           .includes(q)
       );
     });
-  }, [groups, searchQuery, focusedGroupId]);
+    return [...list].sort((a, b) => {
+      if (groupSortBy === 'PENDING_DESC') {
+        return getGroupMonthSummary(b, selectedMonth).pendingTotal - getGroupMonthSummary(a, selectedMonth).pendingTotal;
+      }
+      if (groupSortBy === 'COMMITTED_DESC') {
+        return getGroupMonthSummary(b, selectedMonth).totalCommitted - getGroupMonthSummary(a, selectedMonth).totalCommitted;
+      }
+      return a.coordinatorName.localeCompare(b.coordinatorName);
+    });
+  }, [groups, searchQuery, focusedGroupId, groupSortBy, selectedMonth]);
 
   const toggleExpanded = (id: string) => {
     setExpandedGroupIds(prev => {
@@ -296,6 +307,20 @@ export const BreakdownSubmissionsPanel: React.FC<BreakdownSubmissionsPanelProps>
               Show All Accounts
             </button>
           )}
+          <div className="min-w-[160px]">
+            <ModernPicker
+              title="Sort Recipient Accounts"
+              ariaLabel="Sort Recipient Accounts"
+              value={groupSortBy}
+              options={[
+                { value: 'NAME_ASC', label: 'Sort: Name (A → Z)' },
+                { value: 'PENDING_DESC', label: 'Sort: Pending (High)' },
+                { value: 'COMMITTED_DESC', label: 'Sort: Total (High)' }
+              ]}
+              onChange={val => setGroupSortBy(val as any)}
+              className="!px-2.5 !py-1.5 !bg-slate-950 !border-slate-800 !rounded-xl !text-xs"
+            />
+          </div>
           <div className="relative">
             <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-2.5" />
             <input

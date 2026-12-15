@@ -72,6 +72,7 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
   const [isEditingHeading, setIsEditingHeading] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'BILLS' | 'DONATION' | 'DONATION_FEES' | 'FAMILY'>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'COMPLETED' | 'PASSED'>('ALL');
+  const [rosterSortBy, setRosterSortBy] = useState<'DAY_ASC' | 'NAME_ASC' | 'AMOUNT_DESC' | 'AMOUNT_ASC' | 'STATUS'>('DAY_ASC');
   const [checklistSearch, setChecklistSearch] = useState('');
   const [draftItems, setDraftItems] = useState<RosterBatchDraftItem[]>([]);
   const [allTransactions, setAllTransactions] = useState<Transaction[]>([]);
@@ -535,7 +536,7 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
 
   const filteredDraftEntries = useMemo(() => {
     const q = checklistSearch.trim().toLowerCase();
-    return draftItems
+    const list = draftItems
       .map((item, idx) => ({ item, idx }))
       .filter(({ item }) => {
         const cat = (item.category || '').toLowerCase();
@@ -552,7 +553,19 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
           .toLowerCase()
           .includes(q);
       });
-  }, [draftItems, categoryFilter, statusFilter, checklistSearch, resolutionById, selectedMonth, allTransactions]);
+    const statusOrder: Record<string, number> = { PENDING: 0, COMPLETED: 1, PASSED: 2 };
+    return [...list].sort((a, b) => {
+      if (rosterSortBy === 'NAME_ASC') return a.item.name.localeCompare(b.item.name);
+      if (rosterSortBy === 'AMOUNT_DESC') return Number(b.item.adjustedAmount || b.item.defaultAmount) - Number(a.item.adjustedAmount || a.item.defaultAmount);
+      if (rosterSortBy === 'AMOUNT_ASC') return Number(a.item.adjustedAmount || a.item.defaultAmount) - Number(b.item.adjustedAmount || b.item.defaultAmount);
+      if (rosterSortBy === 'STATUS') {
+        const sa = resolutionById.get(a.item.id)?.status || 'PENDING';
+        const sb = resolutionById.get(b.item.id)?.status || 'PENDING';
+        return (statusOrder[sa] ?? 9) - (statusOrder[sb] ?? 9);
+      }
+      return (a.item.defaultDay || 1) - (b.item.defaultDay || 1);
+    });
+  }, [draftItems, categoryFilter, statusFilter, rosterSortBy, checklistSearch, resolutionById, selectedMonth, allTransactions]);
 
   const pendingSummary = useMemo(() => {
     let pendingPKR = 0;
@@ -805,6 +818,22 @@ export const MonthlyRosterView: React.FC<MonthlyRosterViewProps> = ({
                     {st.label}
                   </button>
                 ))}
+              </div>
+              <div className="min-w-[155px]">
+                <ModernPicker
+                  title="Sort Checklist"
+                  ariaLabel="Sort Roster Checklist"
+                  value={rosterSortBy}
+                  options={[
+                    { value: 'DAY_ASC', label: 'Sort: Due Day' },
+                    { value: 'STATUS', label: 'Sort: Pending First' },
+                    { value: 'NAME_ASC', label: 'Sort: Name (A → Z)' },
+                    { value: 'AMOUNT_DESC', label: 'Sort: Amount (High)' },
+                    { value: 'AMOUNT_ASC', label: 'Sort: Amount (Low)' }
+                  ]}
+                  onChange={val => setRosterSortBy(val as any)}
+                  className="!px-2.5 !py-1 !bg-slate-900 !border-slate-800 !rounded-lg !text-[11px]"
+                />
               </div>
               <div className="relative">
                 <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-2" />

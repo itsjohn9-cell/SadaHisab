@@ -758,19 +758,23 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             >
               &gt; 5,000 PKR
             </button>
-            <select
-              value={sortBy}
-              onChange={e => setSortBy(e.target.value as any)}
-              aria-label="Sort transactions"
-              className="px-2.5 py-1 bg-slate-950 border border-slate-800 rounded-lg text-[11px] text-slate-200 font-semibold"
-            >
-              <option value="DATE_DESC">Sort: Date &amp; Time (Newest)</option>
-              <option value="DATE_ASC">Sort: Date &amp; Time (Oldest)</option>
-              <option value="AMOUNT_DESC">Sort: Amount (High → Low)</option>
-              <option value="AMOUNT_ASC">Sort: Amount (Low → High)</option>
-              <option value="CATEGORY_ASC">Sort: Category (A → Z)</option>
-              <option value="MERCHANT_ASC">Sort: Merchant (A → Z)</option>
-            </select>
+            <div className="min-w-[190px]">
+              <ModernPicker
+                title="Sort Transactions"
+                ariaLabel="Sort transactions"
+                value={sortBy}
+                options={[
+                  { value: 'DATE_DESC', label: 'Sort: Date & Time (Newest)' },
+                  { value: 'DATE_ASC', label: 'Sort: Date & Time (Oldest)' },
+                  { value: 'AMOUNT_DESC', label: 'Sort: Amount (High → Low)' },
+                  { value: 'AMOUNT_ASC', label: 'Sort: Amount (Low → High)' },
+                  { value: 'CATEGORY_ASC', label: 'Sort: Category (A → Z)' },
+                  { value: 'MERCHANT_ASC', label: 'Sort: Merchant (A → Z)' }
+                ]}
+                onChange={val => setSortBy(val as any)}
+                className="!px-2.5 !py-1 !bg-slate-950 !border-slate-800 !rounded-lg !text-[11px]"
+              />
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-4 font-mono">

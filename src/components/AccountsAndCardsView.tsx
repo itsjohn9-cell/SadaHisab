@@ -52,6 +52,7 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
   onOpenAccountStatement
 }) => {
   const [localCardMappings, setLocalCardMappings] = useState<CardMapping[]>([]);
+  const [accountSortBy, setAccountSortBy] = useState<'NAME_ASC' | 'BALANCE_DESC' | 'BALANCE_ASC'>('NAME_ASC');
   const cardMappings = cardMappingsProp ?? localCardMappings;
 
   useEffect(() => {
@@ -115,7 +116,7 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
           )
         : accounts.filter(a => a.type !== 'CREDIT_CARD');
 
-    return sortAccountsAlphabetically(base).filter(a => {
+    const matches = sortAccountsAlphabetically(base).filter(a => {
       if (!q) return true;
       return (
         a.name.toLowerCase().includes(q) ||
@@ -124,7 +125,13 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
         a.type.toLowerCase().includes(q)
       );
     });
-  }, [accounts, mode, search]);
+    if (accountSortBy === 'NAME_ASC') return matches;
+    return [...matches].sort((a, b) => {
+      const aPkr = convertCurrencySync(a.currentBalance || 0, a.currency, 'PKR', fxRates);
+      const bPkr = convertCurrencySync(b.currentBalance || 0, b.currency, 'PKR', fxRates);
+      return accountSortBy === 'BALANCE_DESC' ? bPkr - aPkr : aPkr - bPkr;
+    });
+  }, [accounts, mode, search, accountSortBy, fxRates]);
 
   const totalDisplay = useMemo(() => {
     return filtered.reduce((sum, acc) => {
@@ -314,6 +321,20 @@ export const AccountsAndCardsView: React.FC<AccountsAndCardsViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="min-w-[165px]">
+            <ModernPicker
+              title={mode === 'CARDS' ? 'Sort Cards' : 'Sort Accounts'}
+              ariaLabel="Sort Accounts or Cards"
+              value={accountSortBy}
+              options={[
+                { value: 'NAME_ASC', label: 'Sort: Name (A → Z)' },
+                { value: 'BALANCE_DESC', label: 'Sort: Balance (High)' },
+                { value: 'BALANCE_ASC', label: 'Sort: Balance (Low)' }
+              ]}
+              onChange={val => setAccountSortBy(val as any)}
+              className="!px-2.5 !py-1.5 !rounded-xl !text-xs"
+            />
+          </div>
           {mode === 'CARDS' && (
             <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer select-none">
               <input
