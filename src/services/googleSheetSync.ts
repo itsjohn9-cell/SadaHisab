@@ -929,6 +929,16 @@ function doPost(e) {
           spSheet.getRange(2, 5, payload.sponsorshipRows.length - 1, 1).setNumberFormat('#,##0.00');
         }
       }
+      if (payload.breakdownRows && payload.breakdownRows.length > 0) {
+        var bdSheet = ss.getSheetByName("Breakdowns") || ss.insertSheet("Breakdowns");
+        bdSheet.clearContents();
+        bdSheet.getRange(1, 1, payload.breakdownRows.length, payload.breakdownRows[0].length).setValues(payload.breakdownRows);
+        bdSheet.getRange(1, 1, 1, payload.breakdownRows[0].length).setBackground("#4C1D95").setFontColor("#FFFFFF").setFontWeight("bold");
+        bdSheet.setFrozenRows(1);
+        if (payload.breakdownRows.length >= 2) {
+          bdSheet.getRange(2, 10, payload.breakdownRows.length - 1, 1).setNumberFormat('#,##0.00');
+        }
+      }
       if (payload.loanRows && payload.loanRows.length > 0) {
         var lnSheet = ss.getSheetByName("Loans") || ss.insertSheet("Loans");
         lnSheet.clearContents();
@@ -1984,7 +1994,7 @@ async function buildSnapshotPayloads() {
   ];
 
   const sponsorshipRows: any[][] = [
-    ['Beneficiary / Student', 'Category', 'Monthly Amount', 'Currency', 'PKR Equivalent', 'Phone', 'Payment Channel', 'Status', 'Notes'],
+    ['Beneficiary / Student', 'Category', 'Monthly Amount', 'Currency', 'PKR Equivalent', 'Phone', 'WhatsApp', 'Payment Channel', 'Status', 'Notes'],
     ...[...rosterItems]
       .sort((a, b) => a.name.localeCompare(b.name))
       .map(r => [
@@ -1994,11 +2004,37 @@ async function buildSnapshotPayloads() {
         r.currency,
         Math.round((r.defaultAmount || 0) * getSyncFXRate(r.currency, fxRates)),
         r.beneficiaryPhone || '',
+        r.whatsappNumber || '',
         r.paymentChannel || '',
         r.isActive ? 'ACTIVE' : 'PAUSED',
         r.notes || ''
       ])
   ];
+
+  const coordinatorGroups = await db.coordinator_groups.toArray();
+  const breakdownRows: any[][] = [
+    ['Recipient Account', 'Phone', 'WhatsApp', 'Bank / Wallet', 'Student / Fee Item', 'Father Name', 'School / College', 'Class', 'Roll / GR No', 'Amount (PKR)', 'Month Status', 'Online Pay / 1Bill', 'Notes']
+  ];
+  for (const g of [...coordinatorGroups].sort((a, b) => a.coordinatorName.localeCompare(b.coordinatorName))) {
+    for (const sub of g.subItems || []) {
+      const mState = sub.monthlyStatus?.[currentMonth];
+      breakdownRows.push([
+        g.coordinatorName,
+        g.phone || '',
+        g.whatsappNumber || '',
+        g.bankOrWalletName || g.paymentChannel || '',
+        sub.studentName,
+        sub.fatherName || '',
+        sub.schoolName || '',
+        sub.className || '',
+        sub.rollOrGrNo || '',
+        Number((mState?.amount ?? sub.defaultAmount ?? 0).toFixed(2)),
+        mState?.status || 'PENDING',
+        sub.onlinePayAccount || sub.invoiceId || '',
+        sub.notes || ''
+      ]);
+    }
+  }
 
   const loanRows: any[][] = [
     ['Counterparty', 'Relationship', 'Type', 'Original Amount', 'Remaining Amount', 'Currency', 'Remaining (PKR)', 'Lent Date', 'Due Date', 'Recoverable', 'Notes'],
@@ -2040,7 +2076,7 @@ async function buildSnapshotPayloads() {
       })
   ];
 
-  return { rows, accountRows, monthlySummaryRows, budgetRows, sponsorshipRows, loanRows, khumsRows };
+  return { rows, accountRows, monthlySummaryRows, budgetRows, sponsorshipRows, breakdownRows, loanRows, khumsRows };
 }
 
 /**
@@ -2083,6 +2119,7 @@ export async function syncViaGoogleOAuth(options?: {
     monthlySummaryRows,
     budgetRows,
     sponsorshipRows,
+    breakdownRows,
     loanRows,
     khumsRows
   } = await buildSnapshotPayloads();
@@ -2138,6 +2175,7 @@ export async function pushAllToGoogleSheet(): Promise<{
     monthlySummaryRows,
     budgetRows,
     sponsorshipRows,
+    breakdownRows,
     loanRows,
     khumsRows
   } = await buildSnapshotPayloads();
@@ -2191,6 +2229,7 @@ export async function pushAllToGoogleSheet(): Promise<{
         monthlySummaryRows,
         budgetRows,
         sponsorshipRows,
+        breakdownRows,
         loanRows,
         khumsRows
       })

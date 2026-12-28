@@ -25,9 +25,10 @@ import { ManagementCenterModal } from './ManagementCenterModal';
 import { MerchantAvatar } from './MerchantAvatar';
 import { TransferModal } from './TransferModal';
 import { flushSheetOutbox, getGoogleSheetConfig, getSheetOutboxCount } from '../services/googleSheetSync';
-import { formatCurrency, formatCurrencyMasked, compareTransactionsDateTimeDesc } from '../utils/formatters';
+import { formatCurrency, formatCurrencyMasked, compareTransactionsDateTimeDesc, getLocalYearMonth } from '../utils/formatters';
 import { LedgerView } from './LedgerView';
 import { deleteTransactionWithHistory } from '../services/transactionLifecycle';
+import { buildMonthlyRosterReport } from '../services/rosterMatcher';
 import {
   convertCurrencySync,
   getEffectiveTransactionPKR,
@@ -253,6 +254,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       khumsRemainingPKR
     };
   }, [accounts, transactions, fxRates, khumsSnapshots, rosterItems, liquidConfig]);
+
+  const currentMonthYM = getLocalYearMonth();
+  const rosterPendingSummary = useMemo(() => {
+    const rep = buildMonthlyRosterReport(rosterItems, transactions, currentMonthYM);
+    let pendingPKR = 0;
+    for (const row of rep.rows) {
+      if (row.status === 'PENDING') {
+        pendingPKR += convertCurrencySync(Number(row.item.defaultAmount || 0), row.item.currency, 'PKR', fxRates);
+      }
+    }
+    return {
+      pendingCount: rep.pendingCount,
+      completedCount: rep.completedCount,
+      passedCount: rep.passedCount,
+      pendingPKR: Math.round(pendingPKR)
+    };
+  }, [rosterItems, transactions, currentMonthYM, fxRates]);
 
   const holdingCategoryTotals = useMemo(
     () => computeHoldingCategoryTotals(accounts, fxRates),
@@ -1112,6 +1130,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </span>
               </div>
             )}
+            <div className="pt-1 flex items-center justify-between text-[11px] font-mono">
+              <span className="text-slate-400">Roster ({currentMonthYM}):</span>
+              {rosterPendingSummary.pendingCount > 0 ? (
+                <span className="px-2 py-0.5 rounded-full bg-amber-950/80 text-amber-300 border border-amber-700/60 font-bold">
+                  {rosterPendingSummary.pendingCount} Pending • {formatCurrencyMasked(toDisplay(rosterPendingSummary.pendingPKR), primaryCurrency, isPrivacyMasked)}
+                </span>
+              ) : (
+                <span className="px-2 py-0.5 rounded-full bg-emerald-950/80 text-emerald-300 border border-emerald-700/60 font-bold">
+                  All Cleared
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
